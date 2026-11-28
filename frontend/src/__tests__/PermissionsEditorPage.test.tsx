@@ -92,16 +92,15 @@ describe('Subject permission editor', () => {
     mount(); await screen.findByLabelText('أنظمة الشركة — عرض');
     fireEvent.click(screen.getByRole('tab', { name: 'صلاحيات الوثائق' }));
     await screen.findByText('وثيقة تجريبية 1');
-    fireEvent.click(screen.getByRole('button', { name: 'الملفات' }));
     fireEvent.click(screen.getByLabelText('وثيقة تجريبية 1 — تنزيل الملفات'));
     expect(screen.getByLabelText('وثيقة تجريبية 1 — رفع الملفات')).toBeChecked();
-    fireEvent.click(screen.getByRole('button', { name: 'الاعتماد' }));
+    fireEvent.click(screen.getByRole('button', { name: 'الاعتماد والنشر' }));
     expect(screen.queryByLabelText('وثيقة تجريبية 1 — تنزيل الملفات')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'التالي' }));
     await screen.findByText('وثيقة تجريبية 2');
     fireEvent.click(screen.getByRole('button', { name: 'السابق' }));
     await screen.findByText('وثيقة تجريبية 1');
-    fireEvent.click(screen.getByRole('button', { name: 'الملفات' }));
+    fireEvent.click(screen.getByRole('button', { name: 'الوثيقة والملفات' }));
     expect(screen.getByLabelText('وثيقة تجريبية 1 — تنزيل الملفات')).not.toBeChecked();
     await confirmSave();
     await waitFor(() => expect(documentsApi.patchSubjectDocumentPermissions).toHaveBeenCalledWith('users', 'user-1', [

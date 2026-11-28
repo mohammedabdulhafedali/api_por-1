@@ -520,9 +520,10 @@ const COPY = {
     pubManual: 'Manual Controlled (MANUAL)',
     pubPostApproval: 'Post-Approval (POST_APPROVAL)',
     stateLabel: 'Document State',
-    stateActive: 'Active (ACTIVE)',
-    stateDraft: 'Draft (DRAFT)',
-    stateArchived: 'Archived (ARCHIVED)',
+    stateActive: 'Active',
+    stateDraft: 'Draft',
+    stateArchived: 'Archived',
+    tabOverview: 'Overview',
     tabDevelopers: 'Developers & Scope',
     tabFiles: 'Files',
     tabRevisions: 'Revisions',
@@ -2486,44 +2487,36 @@ export function IntegrationsPage({
             </section>
           ) : (
             <>
-              {/* Reference intHeader() top actions + header panel */}
-              <div className="page-actions">
-                <BackIconButton label={c.backBtn} onClick={() => setMode('list')} />
-              </div>
-
-              <div className="panel">
-                <div className="row between wrap">
+              {/* Compact unified integration header + inline back button & tabs */}
+              <div className="panel" style={{ marginBottom: 14 }}>
+                <div className="row between wrap" style={{ alignItems: 'center', gap: 12 }}>
                   <div>
-                    <div style={{ fontSize: '20px', fontWeight: 850 }}>{details.summary.derivedTitle}</div>
+                    <div style={{ fontSize: '19px', fontWeight: 850 }}>{details.summary.derivedTitle}</div>
                     <div className="item-sub">
-                      {`${c.groupLabel}: ${details.summary.apiGroupName} · `}
-                      {c.countsSummary(
-                        details.summary.versionsCount,
-                        details.revisionsCount,
-                        details.changeRequestsCount,
-                        details.publicationsCount
-                      )}
+                      {`${details.summary.apiGroupName} · ${details.summary.approvalRouteName}`}
                     </div>
                   </div>
-                  <div className="row wrap">
+                  <div className="row wrap" style={{ alignItems: 'center', gap: 10 }}>
                     <StatusBadge variant={formatStateBadge(details.summary.documentState).variant}>
                       {formatStateBadge(details.summary.documentState).label}
                     </StatusBadge>
+                    <BackIconButton label={c.backBtn} onClick={() => setMode('list')} />
                   </div>
                 </div>
 
                 {/* UI-09 Tab Navigation inside intHeader */}
-                <div className="tabs" style={{ marginTop: 18, marginBottom: 0 }}>
+                <div className="tabs" style={{ marginTop: 14, marginBottom: 0 }}>
                   {(
                     [
-                      ['files', c.tabFiles],
-                      ['revisions', c.tabRevisions],
-                      ['versions', c.tabVersions],
-                      ['changes', c.tabChanges],
-                      ['publishing', c.tabPublishing],
-                      ['audit', c.tabAudit],
-                    ] as Array<[DetailsTab, string]>
-                  ).map(([tabKey, label]) => {
+                      ['overview', c.tabOverview, null],
+                      ['files', c.tabFiles, null],
+                      ['revisions', c.tabRevisions, details.revisionsCount],
+                      ['versions', c.tabVersions, details.summary.versionsCount],
+                      ['changes', c.tabChanges, details.changeRequestsCount],
+                      ['publishing', c.tabPublishing, details.publicationsCount],
+                      ['audit', c.tabAudit, null],
+                    ] as Array<[DetailsTab, string, number | null]>
+                  ).map(([tabKey, label, count]) => {
                     const cleanLabel = label.replace(/\s*\(UI-\d+[A-Z]?\)/g, '');
                     return (
                       <button
@@ -2533,388 +2526,444 @@ export function IntegrationsPage({
                         className={`tab ${activeTab === tabKey ? 'active' : ''}`}
                         onClick={() => setActiveTab(tabKey)}
                       >
-                        {cleanLabel}
+                        {count !== null ? `${cleanLabel} (${count})` : cleanLabel}
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              {/* Persistent Read-Only Party & Governance Summary + Lifecycle Workflow */}
-              <div className="grid-2" style={{ marginBottom: 18 }}>
-                <div className="panel" style={{ marginBottom: 0 }}>
-                  <div className="panel-title" style={{ marginBottom: 10 }}>
-                    {lang === 'ar' ? 'بيانات التكامل' : 'Integration Information'}
-                  </div>
-                  <div className="grid-2">
-                    <div>
-                      <div className="field">
-                        <label>{c.providerLabel}</label>
-                        <div className="bold">{details.summary.providerName}</div>
-                      </div>
-                      <div className="field">
-                        <label>{c.groupLabel}</label>
-                        <div className="bold">{details.summary.apiGroupName}</div>
-                      </div>
-                    </div>
-                    <div>
-                      <div className="field">
-                        <label>{c.consumerLabel}</label>
-                        <div className="bold">{details.summary.consumerName}</div>
-                      </div>
-                      <div className="field">
-                        <label>{c.routeLabel}</label>
-                        <div className="bold">{details.summary.approvalRouteName}</div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="panel" style={{ marginBottom: 0 }}>
-                  <div className="panel-head" style={{ marginBottom: 6 }}>
-                    <div className="panel-title">
-                      {lang === 'ar' ? 'حالة دورة الحياة' : 'Lifecycle State'}
-                    </div>
-                    <Button variant="secondary" size="sm" onClick={() => setActiveTab('versions')}>
-                      {lang === 'ar' ? 'إدارة الإصدارات' : 'Manage Versions'}
-                    </Button>
-                  </div>
-                  <div className="workflow" style={{ marginBottom: 10 }}>
-                    <span className="step on">{lang === 'ar' ? 'وثيقة API' : 'API Doc'}</span>
-                    <span className="arrow">‹</span>
-                    <span className="step on">{lang === 'ar' ? 'تكامل' : 'Integration'}</span>
-                    <span className="arrow">‹</span>
-                    <span className={`step ${details.summary.versionsCount > 0 ? 'on' : ''}`}>
-                      {lang === 'ar' ? 'إصدار' : 'Version'}
-                    </span>
-                    <span className="arrow">‹</span>
-                    <span className={`step ${details.revisionsCount > 0 ? 'on' : ''}`}>
-                      {lang === 'ar' ? 'اعتماد' : 'Approval'}
-                    </span>
-                    <span className="arrow">‹</span>
-                    <span className={`step ${details.publicationsCount > 0 ? 'on' : ''}`}>
-                      {lang === 'ar' ? 'نشر' : 'Publish'}
-                    </span>
-                  </div>
-                  <div className="divider" />
-                  <div className="row wrap">
-                    <span className="chip">{`${details.summary.versionsCount} ${lang === 'ar' ? 'إصدار' : 'versions'}`}</span>
-                    <span className="chip">{`${details.changeRequestsCount} ${lang === 'ar' ? 'طلب تغيير' : 'changes'}`}</span>
-                    <span className="chip">{`${details.publicationsCount} ${lang === 'ar' ? 'إصدار منشور' : 'published'}`}</span>
-                  </div>
-                </div>
-              </div>
-
               <section className="surface-card panel">
 
               {/* Tab Content */}
+              {activeTab === 'overview' && (
+                <div className="grid-2">
+                  <div className="panel" style={{ marginBottom: 0 }}>
+                    <div className="panel-title" style={{ marginBottom: 10 }}>
+                      {lang === 'ar' ? 'بيانات التكامل' : 'Integration Information'}
+                    </div>
+                    <div className="grid-2">
+                      <div>
+                        <div className="field">
+                          <label>{c.providerLabel}</label>
+                          <div className="bold">{details.summary.providerName}</div>
+                        </div>
+                        <div className="field">
+                          <label>{c.groupLabel}</label>
+                          <div className="bold">{details.summary.apiGroupName}</div>
+                        </div>
+                      </div>
+                      <div>
+                        <div className="field">
+                          <label>{c.consumerLabel}</label>
+                          <div className="bold">{details.summary.consumerName}</div>
+                        </div>
+                        <div className="field">
+                          <label>{c.routeLabel}</label>
+                          <div className="bold">{details.summary.approvalRouteName}</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="panel" style={{ marginBottom: 0 }}>
+                    <div className="panel-head" style={{ marginBottom: 6 }}>
+                      <div className="panel-title">
+                        {lang === 'ar' ? 'حالة دورة الحياة' : 'Lifecycle State'}
+                      </div>
+                      <Button variant="secondary" size="sm" onClick={() => setActiveTab('versions')}>
+                        {lang === 'ar' ? 'إدارة الإصدارات' : 'Manage Versions'}
+                      </Button>
+                    </div>
+                    <div className="workflow" style={{ marginBottom: 10 }}>
+                      <span className="step on">{lang === 'ar' ? 'وثيقة API' : 'API Doc'}</span>
+                      <span className="arrow">‹</span>
+                      <span className="step on">{lang === 'ar' ? 'تكامل' : 'Integration'}</span>
+                      <span className="arrow">‹</span>
+                      <span className={`step ${details.summary.versionsCount > 0 ? 'on' : ''}`}>
+                        {lang === 'ar' ? 'إصدار' : 'Version'}
+                      </span>
+                      <span className="arrow">‹</span>
+                      <span className={`step ${details.revisionsCount > 0 ? 'on' : ''}`}>
+                        {lang === 'ar' ? 'اعتماد' : 'Approval'}
+                      </span>
+                      <span className="arrow">‹</span>
+                      <span className={`step ${details.publicationsCount > 0 ? 'on' : ''}`}>
+                        {lang === 'ar' ? 'نشر' : 'Publish'}
+                      </span>
+                    </div>
+                    <div className="divider" />
+                    <div className="row wrap">
+                      <span className="chip">{`${details.summary.versionsCount} ${lang === 'ar' ? 'إصدار' : 'versions'}`}</span>
+                      <span className="chip">{`${details.changeRequestsCount} ${lang === 'ar' ? 'طلب تغيير' : 'changes'}`}</span>
+                      <span className="chip">{`${details.publicationsCount} ${lang === 'ar' ? 'إصدار منشور' : 'published'}`}</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {activeTab === 'files' && (
                 <div>
-                  {details.requirementRules.length === 0 ? (
-                    <p className="card-subtitle">{c.emptyRules}</p>
-                  ) : (
-                    <div className="stack" style={{ marginBottom: 18 }}>
-                      {details.requirementRules.map((r) => (
-                        <div key={r.fileTypeId} className="item-card file-card">
-                          <div className="row between wrap">
-                            <div>
-                              <div className="row wrap">
-                                <strong>{r.fileTypeName}</strong>
-                                <StatusBadge
-                                  variant={
-                                    r.requirementMode.toUpperCase() === 'REQUIRED'
-                                      ? 'info'
-                                      : r.requirementMode.toUpperCase() === 'OPTIONAL'
-                                        ? 'neutral'
-                                        : 'warning'
-                                  }
-                                >
-                                  {formatModeLabel(r.requirementMode)}
-                                </StatusBadge>
-                                <span className="tag ltr-code">
-                                  {r.minCount} – {r.maxCount}
-                                </span>
+                  {canViewFilesGlobal ? (
+                    filesLoading ? (
+                      <LoadingState title={commonStrings.tableLoadingTitle} />
+                    ) : filesWorkspace ? (
+                      filesWorkspace.versions.length === 0 ? (
+                        <>
+                          {details.requirementRules.length > 0 && (
+                            <div className="slot-stat-box" style={{ marginBottom: 14 }}>
+                              <div className="slot-stat-label" style={{ marginBottom: 8 }}>
+                                {c.filesTabDesc}
                               </div>
-                              <div className="item-sub">
-                                <code className="ltr-code">{r.extensions.join(', ')}</code>
+                              <div className="badge-wrap-list">
+                                {details.requirementRules.map((r) => (
+                                  <StatusBadge
+                                    key={r.fileTypeId}
+                                    variant={
+                                      r.requirementMode.toUpperCase() === 'REQUIRED'
+                                        ? 'info'
+                                        : r.requirementMode.toUpperCase() === 'OPTIONAL'
+                                          ? 'neutral'
+                                          : 'warning'
+                                    }
+                                  >
+                                    <strong>{r.fileTypeName}</strong>
+                                    {` (${formatModeLabel(r.requirementMode)} · ${r.minCount}–${r.maxCount}) · ${r.extensions.join(', ')}`}
+                                  </StatusBadge>
+                                ))}
                               </div>
                             </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {canViewFilesGlobal && (
-                    <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 14 }}>
-                      <div className="card-header-row" style={{ marginBottom: 10 }}>
-                        <div>
-                          <h3 className="card-title heading-font">{c.filesWorkspaceTitle}</h3>
-                          {filesWorkspace && (
-                            <p className="card-subtitle" style={{ marginTop: 4 }}>
-                              <StatusBadge variant={filesWorkspace.scannerConfigured ? 'success' : 'warning'}>
-                                {lang === 'ar' ? filesWorkspace.scannerSummaryAr : filesWorkspace.scannerSummaryEn}
-                              </StatusBadge>
-                            </p>
                           )}
-                        </div>
-                        {filesWorkspace?.selectedRevision &&
-                          (filesWorkspace.selectedRevision.status === 'DRAFT' ||
-                            filesWorkspace.selectedRevision.status === 'RETURNED') &&
-                          filesWorkspace.canUploadFiles && (
-                            <Button variant="primary" size="sm" disabled={submitting} onClick={openUploadFile}>
-                              {c.filesUploadBtn}
-                            </Button>
-                          )}
-                      </div>
-
-                      {filesLoading ? (
-                        <LoadingState title={commonStrings.tableLoadingTitle} />
-                      ) : filesWorkspace ? (
+                          <p className="card-subtitle">{c.emptyVersions}</p>
+                        </>
+                      ) : (
                         <>
-                          {filesWorkspace.versions.length === 0 ? (
-                            <p className="card-subtitle">{c.emptyVersions}</p>
-                          ) : (
-                            <>
-                              <div className="button-row" style={{ marginBottom: 12, alignItems: 'flex-end' }}>
-                                <div style={{ minWidth: 220 }}>
-                                  <FormField id="ws-version-select" label={c.filesSelectVersionLabel}>
+                          {/* 1. Unified single-row toolbar: Version/Revision selectors + Action buttons */}
+                          <div
+                            className="row between wrap"
+                            style={{ gap: 12, alignItems: 'flex-end', marginBottom: 14 }}
+                          >
+                            <div className="row wrap" style={{ gap: 10, alignItems: 'flex-end' }}>
+                              <div style={{ minWidth: 190 }}>
+                                <FormField id="ws-version-select" label={c.filesSelectVersionLabel}>
+                                  <SelectInput
+                                    id="ws-version-select"
+                                    value={selectedWorkspaceVersionId}
+                                    onChange={(e) => {
+                                      const verId = e.target.value;
+                                      setSelectedWorkspaceVersionId(verId);
+                                      setSelectedWorkspaceRevisionId('');
+                                      if (details) {
+                                        void loadFilesWorkspaceTab(details.summary.id, verId);
+                                      }
+                                    }}
+                                    options={filesWorkspace.versions.map((v) => ({
+                                      value: v.id,
+                                      label: v.versionLabel,
+                                    }))}
+                                  />
+                                </FormField>
+                              </div>
+
+                              {filesWorkspace.revisions.length > 1 && filesWorkspace.selectedRevision && (
+                                <div style={{ minWidth: 185 }}>
+                                  <FormField id="ws-revision-select" label={c.colRevNumber}>
                                     <SelectInput
-                                      id="ws-version-select"
-                                      value={selectedWorkspaceVersionId}
+                                      id="ws-revision-select"
+                                      value={filesWorkspace.selectedRevision.id}
                                       onChange={(e) => {
-                                        const verId = e.target.value;
-                                        setSelectedWorkspaceVersionId(verId);
-                                        setSelectedWorkspaceRevisionId('');
+                                        const revId = e.target.value;
+                                        setSelectedWorkspaceRevisionId(revId);
                                         if (details) {
-                                          void loadFilesWorkspaceTab(details.summary.id, verId);
+                                          void loadFilesWorkspaceTab(
+                                            details.summary.id,
+                                            selectedWorkspaceVersionId || undefined,
+                                            revId
+                                          );
                                         }
                                       }}
-                                      options={filesWorkspace.versions.map((v) => ({
-                                        value: v.id,
-                                        label: v.versionLabel,
+                                      options={filesWorkspace.revisions.map((rev) => ({
+                                        value: rev.id,
+                                        label: `#${rev.revisionNumber} · ${rev.status}`,
                                       }))}
                                     />
                                   </FormField>
                                 </div>
+                              )}
 
-                                {filesWorkspace.revisions.length > 1 && filesWorkspace.selectedRevision && (
-                                  <div style={{ minWidth: 210 }}>
-                                    <FormField id="ws-revision-select" label={c.colRevNumber}>
-                                      <SelectInput
-                                        id="ws-revision-select"
-                                        value={filesWorkspace.selectedRevision.id}
-                                        onChange={(e) => {
-                                          const revId = e.target.value;
-                                          setSelectedWorkspaceRevisionId(revId);
-                                          if (details) {
-                                            void loadFilesWorkspaceTab(
-                                              details.summary.id,
-                                              selectedWorkspaceVersionId || undefined,
-                                              revId
-                                            );
-                                          }
-                                        }}
-                                        options={filesWorkspace.revisions.map((rev) => ({
-                                          value: rev.id,
-                                          label: `#${rev.revisionNumber} · ${rev.status}`,
-                                        }))}
-                                      />
-                                    </FormField>
-                                  </div>
-                                )}
-
-                                {filesWorkspace.selectedRevision ? (
-                                  <div className="button-row" style={{ alignItems: 'center' }}>
-                                    <StatusBadge
-                                      variant={
-                                        filesWorkspace.selectedRevision.status === 'APPROVED'
-                                          ? 'success'
-                                          : filesWorkspace.selectedRevision.status === 'DRAFT'
-                                            ? 'info'
-                                            : 'warning'
-                                      }
-                                    >
-                                      {c.filesDraftInfoBadge(
-                                        filesWorkspace.selectedRevision.revisionNumber,
-                                        filesWorkspace.selectedRevision.status
-                                      )}
-                                    </StatusBadge>
-
-                                    {(filesWorkspace.selectedRevision.status === 'DRAFT' ||
-                                      filesWorkspace.selectedRevision.status === 'RETURNED') &&
-                                      filesWorkspace.canSubmitRevision && (
-                                        <Button
-                                          variant="primary"
-                                          size="sm"
-                                          disabled={submitting || filesWorkspace.selectedRevision.isReadyForSubmission === false}
-                                          onClick={() =>
-                                            promptSubmitRevision(
-                                              filesWorkspace.selectedRevision!.id,
-                                              filesWorkspace.selectedRevision!.revisionNumber
-                                            )
-                                          }
-                                        >
-                                          {c.submitRevisionBtn}
-                                        </Button>
-                                      )}
-
-                                    {filesWorkspace.canCreateWorkingCopy &&
-                                      filesWorkspace.revisions.some((r) => r.status === 'APPROVED') &&
-                                      !filesWorkspace.revisions.some((r) => r.status === 'DRAFT') && (
-                                        <Button
-                                          variant="secondary"
-                                          size="sm"
-                                          disabled={submitting}
-                                          onClick={() =>
-                                            openCreateWorkingCopy(
-                                              filesWorkspace.selectedRevision?.status === 'APPROVED'
-                                                ? filesWorkspace.selectedRevision.id
-                                                : undefined
-                                            )
-                                          }
-                                        >
-                                          {c.createWorkingCopyBtn}
-                                        </Button>
-                                      )}
-                                  </div>
-                                ) : (
-                                  filesWorkspace.canCreateDraftRevision &&
-                                  selectedWorkspaceVersionId && (
-                                    <Button
-                                      variant="secondary"
-                                      size="sm"
-                                      disabled={submitting}
-                                      onClick={() => void handleInitializeDraftRevision(selectedWorkspaceVersionId)}
-                                    >
-                                      {c.filesInitDraftBtn}
-                                    </Button>
-                                  )
-                                )}
-                              </div>
-
-                              {filesWorkspace.selectedRevision &&
-                                (filesWorkspace.selectedRevision.isProtected ??
-                                  (filesWorkspace.selectedRevision.status !== 'DRAFT' &&
-                                    filesWorkspace.selectedRevision.status !== 'RETURNED')) && (
-                                  <div
-                                    className="slot-stat-box"
-                                    style={{ marginBottom: 12, borderInlineStart: '4px solid var(--brand-gold, #c68d28)' }}
+                              {filesWorkspace.selectedRevision && (
+                                <div style={{ paddingBottom: 6 }}>
+                                  <StatusBadge
+                                    variant={
+                                      filesWorkspace.selectedRevision.status === 'APPROVED'
+                                        ? 'success'
+                                        : filesWorkspace.selectedRevision.status === 'DRAFT'
+                                          ? 'info'
+                                          : 'warning'
+                                    }
                                   >
-                                    <div className="slot-stat-label">{c.protectedTag}</div>
-                                    <div className="slot-stat-value" style={{ fontSize: '0.9rem' }}>
-                                      {c.protectedRevisionBanner(filesWorkspace.selectedRevision.status)}
-                                    </div>
-                                  </div>
-                                )}
-
-                              {filesWorkspace.selectedRevision?.status === 'RETURNED' && (
-                                <div
-                                  className="slot-stat-box"
-                                  style={{ marginBottom: 12, borderInlineStart: '4px solid var(--brand-gold, #c68d28)' }}
-                                >
-                                  <div className="slot-stat-label">{c.workflowReworkAlertTitle}</div>
-                                  {filesWorkspace.selectedRevision.latestDecisionNotes && (
-                                    <div className="slot-stat-value" style={{ fontSize: '0.9rem' }}>
-                                      {filesWorkspace.selectedRevision.latestDecisionNotes}
-                                    </div>
-                                  )}
-                                  <p className="card-subtitle" style={{ marginTop: 4, marginBottom: 0 }}>
-                                    {c.workflowReworkInstruction}
-                                  </p>
+                                    {c.filesDraftInfoBadge(
+                                      filesWorkspace.selectedRevision.revisionNumber,
+                                      filesWorkspace.selectedRevision.status
+                                    )}
+                                  </StatusBadge>
                                 </div>
                               )}
+                            </div>
 
-                              {filesWorkspace.selectedRevision &&
-                                filesWorkspace.selectedRevision.requirements.length > 0 && (
-                                  <div className="slot-stat-box" style={{ marginBottom: 12 }}>
-                                    <div className="slot-stat-label" style={{ marginBottom: 8 }}>
-                                      {c.requirementsChecklistTitle}
-                                    </div>
-                                    <div className="badge-wrap-list">
-                                      {filesWorkspace.selectedRevision.requirements.map((req) => {
-                                        const isDone =
-                                          req.isSatisfied ??
-                                          (req.requirementMode.toUpperCase() !== 'REQUIRED' ||
-                                            req.uploadedCleanCount >= req.minCount);
-                                        const exceeds = req.exceedsMaxCount ?? req.uploadedCleanCount > req.maxCount;
-                                        return (
-                                          <StatusBadge
-                                            key={req.fileTypeId}
-                                            variant={exceeds ? 'danger' : isDone ? 'success' : 'warning'}
-                                          >
-                                            {`${req.fileTypeName}: ${req.uploadedCleanCount}/${req.minCount}–${req.maxCount} (${
-                                              exceeds
-                                                ? c.reqExceedsBadge
-                                                : isDone
-                                                  ? c.reqSatisfiedBadge
-                                                  : c.reqMissingBadge
-                                            })`}
-                                          </StatusBadge>
-                                        );
-                                      })}
-                                    </div>
-                                    {filesWorkspace.selectedRevision.status === 'DRAFT' &&
-                                      (lang === 'ar'
-                                        ? filesWorkspace.selectedRevision.submissionBlockersAr
-                                        : filesWorkspace.selectedRevision.submissionBlockersEn
-                                      )?.length ? (
-                                      <ul style={{ marginTop: 8, marginBottom: 0, paddingInlineStart: 18, fontSize: '0.86rem' }}>
-                                        {(lang === 'ar'
-                                          ? filesWorkspace.selectedRevision.submissionBlockersAr ?? []
-                                          : filesWorkspace.selectedRevision.submissionBlockersEn ?? []
-                                        ).map((blocker, idx) => (
-                                          <li key={idx}>{blocker}</li>
-                                        ))}
-                                      </ul>
-                                    ) : null}
-                                  </div>
-                                )}
+                            <div className="button-row" style={{ paddingBottom: 2 }}>
+                              {filesWorkspace.selectedRevision ? (
+                                <>
+                                  {(filesWorkspace.selectedRevision.status === 'DRAFT' ||
+                                    filesWorkspace.selectedRevision.status === 'RETURNED') &&
+                                    filesWorkspace.canUploadFiles && (
+                                      <Button
+                                        variant="primary"
+                                        size="sm"
+                                        disabled={submitting}
+                                        onClick={openUploadFile}
+                                      >
+                                        {c.filesUploadBtn}
+                                      </Button>
+                                    )}
 
-                              {verifiedDownloadNotice && (
-                                <div className="slot-stat-box" style={{ marginBottom: 12 }}>
-                                  <div className="slot-stat-value" style={{ fontSize: '0.88rem' }}>
-                                    {verifiedDownloadNotice}
-                                  </div>
-                                </div>
-                              )}
+                                  {(filesWorkspace.selectedRevision.status === 'DRAFT' ||
+                                    filesWorkspace.selectedRevision.status === 'RETURNED') &&
+                                    filesWorkspace.canSubmitRevision && (
+                                      <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        disabled={
+                                          submitting ||
+                                          filesWorkspace.selectedRevision.isReadyForSubmission === false
+                                        }
+                                        onClick={() =>
+                                          promptSubmitRevision(
+                                            filesWorkspace.selectedRevision!.id,
+                                            filesWorkspace.selectedRevision!.revisionNumber
+                                          )
+                                        }
+                                      >
+                                        {c.submitRevisionBtn}
+                                      </Button>
+                                    )}
 
-                               {!filesWorkspace.selectedRevision ? (
-                                <p className="card-subtitle">{c.filesNoDraftNote}</p>
-                              ) : filesWorkspace.files.length === 0 ? (
-                                <p className="card-subtitle">{c.filesEmptyList}</p>
+                                  {filesWorkspace.canCreateWorkingCopy &&
+                                    filesWorkspace.revisions.some((r) => r.status === 'APPROVED') &&
+                                    !filesWorkspace.revisions.some((r) => r.status === 'DRAFT') && (
+                                      <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        disabled={submitting}
+                                        onClick={() =>
+                                          openCreateWorkingCopy(
+                                            filesWorkspace.selectedRevision?.status === 'APPROVED'
+                                              ? filesWorkspace.selectedRevision.id
+                                              : undefined
+                                          )
+                                        }
+                                      >
+                                        {c.createWorkingCopyBtn}
+                                      </Button>
+                                    )}
+                                </>
                               ) : (
-                                <div className="stack">
+                                filesWorkspace.canCreateDraftRevision &&
+                                selectedWorkspaceVersionId && (
+                                  <Button
+                                    variant="primary"
+                                    size="sm"
+                                    disabled={submitting}
+                                    onClick={() =>
+                                      void handleInitializeDraftRevision(selectedWorkspaceVersionId)
+                                    }
+                                  >
+                                    {c.filesInitDraftBtn}
+                                  </Button>
+                                )
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Subtle scanner notice only when unconfigured */}
+                          {!filesWorkspace.scannerConfigured && (
+                            <div style={{ marginBottom: 12 }}>
+                              <StatusBadge variant="warning">
+                                {lang === 'ar' ? filesWorkspace.scannerSummaryAr : filesWorkspace.scannerSummaryEn}
+                              </StatusBadge>
+                            </div>
+                          )}
+
+                          {/* 2. Single unified requirements strip (merged rules + live checklist) */}
+                          {filesWorkspace.selectedRevision &&
+                          filesWorkspace.selectedRevision.requirements.length > 0 ? (
+                            <div className="slot-stat-box" style={{ marginBottom: 14 }}>
+                              <div className="slot-stat-label" style={{ marginBottom: 8 }}>
+                                {c.requirementsChecklistTitle}
+                              </div>
+                              <div className="badge-wrap-list">
+                                {filesWorkspace.selectedRevision.requirements.map((req) => {
+                                  const ruleExt = details.requirementRules.find(
+                                    (r) => r.fileTypeId === req.fileTypeId
+                                  )?.extensions;
+                                  const isDone =
+                                    req.isSatisfied ??
+                                    (req.requirementMode.toUpperCase() !== 'REQUIRED' ||
+                                      req.uploadedCleanCount >= req.minCount);
+                                  const exceeds =
+                                    req.exceedsMaxCount ?? req.uploadedCleanCount > req.maxCount;
+                                  return (
+                                    <StatusBadge
+                                      key={req.fileTypeId}
+                                      variant={exceeds ? 'danger' : isDone ? 'success' : 'warning'}
+                                    >
+                                      {`${req.fileTypeName}${ruleExt?.length ? ` (${ruleExt.join(', ')})` : ''}: ${req.uploadedCleanCount}/${req.minCount}–${req.maxCount} (${
+                                        exceeds
+                                          ? c.reqExceedsBadge
+                                          : isDone
+                                            ? c.reqSatisfiedBadge
+                                            : c.reqMissingBadge
+                                      })`}
+                                    </StatusBadge>
+                                  );
+                                })}
+                              </div>
+                              {filesWorkspace.selectedRevision.status === 'DRAFT' &&
+                                (lang === 'ar'
+                                  ? filesWorkspace.selectedRevision.submissionBlockersAr
+                                  : filesWorkspace.selectedRevision.submissionBlockersEn
+                                )?.length ? (
+                                <ul
+                                  style={{
+                                    marginTop: 8,
+                                    marginBottom: 0,
+                                    paddingInlineStart: 18,
+                                    fontSize: '0.85rem',
+                                  }}
+                                >
+                                  {(lang === 'ar'
+                                    ? filesWorkspace.selectedRevision.submissionBlockersAr ?? []
+                                    : filesWorkspace.selectedRevision.submissionBlockersEn ?? []
+                                  ).map((blocker, idx) => (
+                                    <li key={idx}>{blocker}</li>
+                                  ))}
+                                </ul>
+                              ) : null}
+                            </div>
+                          ) : details.requirementRules.length > 0 ? (
+                            <div className="slot-stat-box" style={{ marginBottom: 14 }}>
+                              <div className="slot-stat-label" style={{ marginBottom: 8 }}>
+                                {c.filesTabDesc}
+                              </div>
+                              <div className="badge-wrap-list">
+                                {details.requirementRules.map((r) => (
+                                  <StatusBadge
+                                    key={r.fileTypeId}
+                                    variant={
+                                      r.requirementMode.toUpperCase() === 'REQUIRED'
+                                        ? 'info'
+                                        : r.requirementMode.toUpperCase() === 'OPTIONAL'
+                                          ? 'neutral'
+                                          : 'warning'
+                                    }
+                                  >
+                                    <strong>{r.fileTypeName}</strong>
+                                    {` (${formatModeLabel(r.requirementMode)} · ${r.minCount}–${r.maxCount}) · ${r.extensions.join(', ')}`}
+                                  </StatusBadge>
+                                ))}
+                              </div>
+                            </div>
+                          ) : null}
+
+                          {filesWorkspace.selectedRevision &&
+                            (filesWorkspace.selectedRevision.isProtected ??
+                              (filesWorkspace.selectedRevision.status !== 'DRAFT' &&
+                                filesWorkspace.selectedRevision.status !== 'RETURNED')) && (
+                              <div
+                                className="slot-stat-box"
+                                style={{
+                                  marginBottom: 12,
+                                  borderInlineStart: '4px solid var(--brand-gold, #c68d28)',
+                                }}
+                              >
+                                <div className="slot-stat-label">{c.protectedTag}</div>
+                                <div className="slot-stat-value" style={{ fontSize: '0.88rem' }}>
+                                  {c.protectedRevisionBanner(filesWorkspace.selectedRevision.status)}
+                                </div>
+                              </div>
+                            )}
+
+                          {filesWorkspace.selectedRevision?.status === 'RETURNED' && (
+                            <div
+                              className="slot-stat-box"
+                              style={{
+                                marginBottom: 12,
+                                borderInlineStart: '4px solid var(--brand-gold, #c68d28)',
+                              }}
+                            >
+                              <div className="slot-stat-label">{c.workflowReworkAlertTitle}</div>
+                              {filesWorkspace.selectedRevision.latestDecisionNotes && (
+                                <div className="slot-stat-value" style={{ fontSize: '0.88rem' }}>
+                                  {filesWorkspace.selectedRevision.latestDecisionNotes}
+                                </div>
+                              )}
+                              <p className="card-subtitle" style={{ marginTop: 4, marginBottom: 0 }}>
+                                {c.workflowReworkInstruction}
+                              </p>
+                            </div>
+                          )}
+
+                          {verifiedDownloadNotice && (
+                            <div className="slot-stat-box" style={{ marginBottom: 12 }}>
+                              <div className="slot-stat-value" style={{ fontSize: '0.86rem' }}>
+                                {verifiedDownloadNotice}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* 3. Clean uploaded files table */}
+                          {!filesWorkspace.selectedRevision ? (
+                            <p className="card-subtitle">{c.filesNoDraftNote}</p>
+                          ) : filesWorkspace.files.length === 0 ? (
+                            <p className="card-subtitle">{c.filesEmptyList}</p>
+                          ) : (
+                            <div className="table-scroll">
+                              <table className="data-table">
+                                <thead>
+                                  <tr>
+                                    <th>{lang === 'ar' ? 'الملف' : 'File'}</th>
+                                    <th>{c.colFileType}</th>
+                                    <th>{lang === 'ar' ? 'حالة الفحص' : 'Scan Status'}</th>
+                                    <th>{c.colActions}</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
                                   {filesWorkspace.files.map((f) => {
                                     const isDocx = f.originalName.toLowerCase().endsWith('.docx');
                                     return (
-                                      <div key={f.id} className="file-entry">
-                                        <div className="row between wrap">
-                                          <div>
-                                            <div className="row wrap">
-                                              <strong>{f.originalName}</strong>
-                                              <span className="tag">{f.fileTypeName}</span>
-                                              {renderScanStatusBadge(f.scanStatus)}
-                                              <StatusBadge variant={f.isQuarantined ? 'warning' : 'neutral'}>
-                                                {f.isQuarantined ? c.tierQuarantine : c.tierPrivate}
-                                              </StatusBadge>
-                                            </div>
-                                            <div className="item-sub" style={{ marginTop: 4 }}>
-                                              <code className="ltr-code">{formatFileSize(f.sizeBytes)}</code>
-                                              {' · '}
-                                              <code className="ltr-code">{f.sha256.slice(0, 16)}…</code>
-                                            </div>
+                                      <tr key={f.id}>
+                                        <td>
+                                          <strong>{f.originalName}</strong>
+                                          <div className="muted-cell-text">
+                                            <span className="ltr-code">{formatFileSize(f.sizeBytes)}</span>
                                           </div>
+                                        </td>
+                                        <td>
+                                          <span className="tag">{f.fileTypeName}</span>
+                                        </td>
+                                        <td>{renderScanStatusBadge(f.scanStatus)}</td>
+                                        <td>
                                           <div className="button-row">
-                                            {f.scanStatus === 'PENDING_SCAN' && (filesWorkspace.canRescanFiles ?? filesWorkspace.canUploadFiles) && (
-                                              <Button
-                                                variant="secondary"
-                                                size="sm"
-                                                disabled={submitting}
-                                                onClick={() => void handleRescanFile(f)}
-                                              >
-                                                {c.rescanBtn}
-                                              </Button>
-                                            )}
+                                            {f.scanStatus === 'PENDING_SCAN' &&
+                                              (filesWorkspace.canRescanFiles ?? filesWorkspace.canUploadFiles) && (
+                                                <Button
+                                                  variant="secondary"
+                                                  size="sm"
+                                                  disabled={submitting}
+                                                  onClick={() => void handleRescanFile(f)}
+                                                >
+                                                  {c.rescanBtn}
+                                                </Button>
+                                              )}
                                             {f.isAvailableForUse && filesWorkspace.canDownloadFiles && (
                                               <a
                                                 className="btn btn-outline btn-sm"
@@ -2929,7 +2978,8 @@ export function IntegrationsPage({
                                             )}
                                             {f.isAvailableForUse &&
                                               isDocx &&
-                                              (filesWorkspace.canGenerateWordDerivatives ?? filesWorkspace.canUploadFiles) && (
+                                              (filesWorkspace.canGenerateWordDerivatives ??
+                                                filesWorkspace.canUploadFiles) && (
                                                 <Button
                                                   variant="secondary"
                                                   size="sm"
@@ -2952,96 +3002,107 @@ export function IntegrationsPage({
                                                 </Button>
                                               )}
                                           </div>
-                                        </div>
-                                      </div>
+                                        </td>
+                                      </tr>
                                     );
                                   })}
-                                </div>
-                              )}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
 
-                              {(filesWorkspace.wordDerivatives ?? []).length > 0 && (
-                                <div style={{ marginTop: 18, borderTop: '1px solid var(--border-subtle)', paddingTop: 14 }}>
-                                  <h4 className="card-title heading-font" style={{ marginBottom: 10 }}>{c.wordDerivativesTitle}</h4>
-                                  <div style={{ display: 'grid', gap: 10 }}>
-                                    {(filesWorkspace.wordDerivatives ?? []).map((wd) => {
-                                      const statusBadge =
-                                        wd.status === 'VERIFIED' ? (
-                                          <StatusBadge variant="success">{c.wordStatusVerified}</StatusBadge>
-                                        ) : wd.status === 'NO_RECOGNIZED_FIELDS' ? (
-                                          <StatusBadge variant="warning">{c.wordStatusNoFields}</StatusBadge>
-                                        ) : wd.status === 'PENDING_SCAN' ? (
-                                          <StatusBadge variant="warning">{c.wordStatusPending}</StatusBadge>
-                                        ) : (
-                                          <StatusBadge variant="danger">{c.wordStatusFailed}</StatusBadge>
-                                        );
-                                      const matchingSourceFile = filesWorkspace.files.find(
-                                        (f) => f.id === wd.revisionFileId
-                                      );
-                                      const derivedName = matchingSourceFile
-                                        ? `${matchingSourceFile.originalName.replace(/\.docx$/i, '')}-governance-updated.docx`
-                                        : 'governance-updated.docx';
+                          {/* Simplified Word derivatives summary */}
+                          {(filesWorkspace.wordDerivatives ?? []).length > 0 && (
+                            <div
+                              style={{
+                                marginTop: 16,
+                                borderTop: '1px solid var(--border-subtle)',
+                                paddingTop: 12,
+                              }}
+                            >
+                              <h4 className="card-title heading-font" style={{ marginBottom: 10 }}>
+                                {c.wordDerivativesTitle}
+                              </h4>
+                              <div className="stack">
+                                {(filesWorkspace.wordDerivatives ?? []).map((wd) => {
+                                  const statusBadge =
+                                    wd.status === 'VERIFIED' ? (
+                                      <StatusBadge variant="success">{c.wordStatusVerified}</StatusBadge>
+                                    ) : wd.status === 'NO_RECOGNIZED_FIELDS' ? (
+                                      <StatusBadge variant="warning">{c.wordStatusNoFields}</StatusBadge>
+                                    ) : wd.status === 'PENDING_SCAN' ? (
+                                      <StatusBadge variant="warning">{c.wordStatusPending}</StatusBadge>
+                                    ) : (
+                                      <StatusBadge variant="danger">{c.wordStatusFailed}</StatusBadge>
+                                    );
+                                  const matchingSourceFile = filesWorkspace.files.find(
+                                    (f) => f.id === wd.revisionFileId
+                                  );
+                                  const derivedName = matchingSourceFile
+                                    ? `${matchingSourceFile.originalName.replace(/\.docx$/i, '')}-governance-updated.docx`
+                                    : 'governance-updated.docx';
 
-                                      return (
-                                        <div key={wd.id} className="slot-stat-box">
-                                          <div className="card-header-row" style={{ marginBottom: 6 }}>
-                                            <div className="badge-wrap-list">
-                                              {statusBadge}
-                                              <StatusBadge variant="neutral">
-                                                {`${c.wordStrategyLabel}: ${wd.templateKindDetected}`}
-                                              </StatusBadge>
-                                              <StatusBadge variant="info">
-                                                {`${c.wordFieldsCountLabel}: ${wd.fieldsUpdatedCount}`}
-                                              </StatusBadge>
-                                            </div>
-                                            {wd.isPublishable && filesWorkspace.canDownloadFiles ? (
-                                              <Button
-                                                variant="primary"
-                                                size="sm"
-                                                disabled={submitting}
-                                                onClick={() => void handleDownloadWordDerivative(wd, derivedName)}
-                                              >
-                                                {c.wordDownloadDerivedBtn}
-                                              </Button>
-                                            ) : (
-                                              <StatusBadge variant="danger">{c.wordBlockedDownloadTag}</StatusBadge>
-                                            )}
-                                          </div>
-                                          <div style={{ fontSize: '0.84rem', display: 'grid', gap: 4 }}>
-                                            <div>
-                                              {c.wordSourceShaLabel}:{' '}
-                                              <code className="ltr-code">{wd.sourceSha256}</code>
-                                            </div>
-                                            {wd.derivedSha256 && (
-                                              <div>
-                                                {c.wordDerivedShaLabel}:{' '}
-                                                <code className="ltr-code">{wd.derivedSha256}</code>
-                                              </div>
-                                            )}
-                                            {wd.matchedFields.length > 0 && (
-                                              <div className="badge-wrap-list" style={{ marginTop: 4 }}>
-                                                {wd.matchedFields.map((mf, i) => (
-                                                  <StatusBadge key={`${mf.fieldKey}-${i}`} variant="neutral">
-                                                    {`${mf.fieldKey} (${mf.mechanism} · ${mf.location})`}
-                                                  </StatusBadge>
-                                                ))}
-                                              </div>
-                                            )}
-                                            {wd.validationErrors.length > 0 && (
-                                              <div style={{ color: 'var(--status-danger, #b42318)' }}>
-                                                {wd.validationErrors.join(' · ')}
-                                              </div>
-                                            )}
-                                          </div>
+                                  return (
+                                    <div key={wd.id} className="slot-stat-box">
+                                      <div className="row between wrap" style={{ alignItems: 'center', gap: 10 }}>
+                                        <div className="badge-wrap-list">
+                                          {statusBadge}
+                                          <StatusBadge variant="info">
+                                            {`${c.wordFieldsCountLabel}: ${wd.fieldsUpdatedCount}`}
+                                          </StatusBadge>
                                         </div>
-                                      );
-                                    })}
-                                  </div>
-                                </div>
-                              )}
-                            </>
+                                        {wd.isPublishable && filesWorkspace.canDownloadFiles ? (
+                                          <Button
+                                            variant="primary"
+                                            size="sm"
+                                            disabled={submitting}
+                                            onClick={() => void handleDownloadWordDerivative(wd, derivedName)}
+                                          >
+                                            {c.wordDownloadDerivedBtn}
+                                          </Button>
+                                        ) : (
+                                          <StatusBadge variant="danger">{c.wordBlockedDownloadTag}</StatusBadge>
+                                        )}
+                                      </div>
+                                      {wd.validationErrors.length > 0 && (
+                                        <div
+                                          style={{
+                                            marginTop: 6,
+                                            fontSize: '0.84rem',
+                                            color: 'var(--status-danger, #b42318)',
+                                          }}
+                                        >
+                                          {wd.validationErrors.join(' · ')}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
                           )}
                         </>
-                      ) : null}
+                      )
+                    ) : null
+                  ) : details.requirementRules.length === 0 ? (
+                    <p className="card-subtitle">{c.emptyRules}</p>
+                  ) : (
+                    <div className="badge-wrap-list">
+                      {details.requirementRules.map((r) => (
+                        <StatusBadge
+                          key={r.fileTypeId}
+                          variant={
+                            r.requirementMode.toUpperCase() === 'REQUIRED'
+                              ? 'info'
+                              : r.requirementMode.toUpperCase() === 'OPTIONAL'
+                                ? 'neutral'
+                                : 'warning'
+                          }
+                        >
+                          <strong>{r.fileTypeName}</strong>
+                          {` (${formatModeLabel(r.requirementMode)} · ${r.minCount}–${r.maxCount}) · ${r.extensions.join(', ')}`}
+                        </StatusBadge>
+                      ))}
                     </div>
                   )}
                 </div>

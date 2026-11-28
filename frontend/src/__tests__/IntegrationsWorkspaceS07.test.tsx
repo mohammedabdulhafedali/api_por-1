@@ -188,6 +188,7 @@ describe('Sprint S07 Integrations Details/Tabs, Developer Scope & Unified Locali
     expect(captured.devSaved).toBe(false);
 
     // U01 Language Switch AR -> EN seamlessly updates details view & topbar
+    fireEvent.click(screen.getByRole('button', { name: 'ملخص' }));
     fireEvent.click(screen.getByRole('button', { name: 'تبديل لغة الواجهة' }));
     expect(await screen.findByText('Integration Information')).toBeInTheDocument();
   });
