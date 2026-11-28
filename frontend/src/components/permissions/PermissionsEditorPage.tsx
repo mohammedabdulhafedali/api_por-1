@@ -2,8 +2,6 @@ import { DOCUMENT_GROUPS } from '../../utils/documentPermissionGroups';
 import {
   DOCUMENT_PERMISSION_DEPENDENCIES,
   DOCUMENT_TO_SYSTEM_PREREQUISITES,
-  PERMISSION_PRESETS,
-  PermissionPreset,
   SYSTEM_CODE_LABELS_AR,
   SYSTEM_PERMISSION_DEPENDENCIES,
 } from '../../utils/permissionPresets';
@@ -408,33 +406,6 @@ export function PermissionsEditorPage({
     });
   }
 
-  function applySystemPreset(preset: PermissionPreset) {
-    if (!canManageSystem) return;
-    const ids = preset.systemCodes
-      .map((code) => permissionByCode.get(code.toLowerCase())?.id)
-      .filter((id): id is string => Boolean(id));
-    if (ids.length > 0) {
-      setSystemPermissionIds(ids, true);
-    }
-  }
-
-  function applyDocumentPreset(preset: PermissionPreset) {
-    if (!canManageDocuments || !documents?.items.length) return;
-    const availableCodes = new Set(documents.permissions.map((p) => p.code));
-    const ids: string[] = [];
-    for (const row of documents.items) {
-      if (!row.canManage) continue;
-      for (const code of preset.documentCodes) {
-        if (availableCodes.has(code)) {
-          ids.push(cellKey(row.documentId, code));
-        }
-      }
-    }
-    if (ids.length > 0) {
-      updateDocuments(ids, true);
-    }
-  }
-
   // Live cross-tab diagnostic: detect enabled document permissions missing their required system permissions
   const missingSystemPrereqs = useMemo(() => {
     if (!documents?.items.length || !catalog) return [];
@@ -605,23 +576,6 @@ export function PermissionsEditorPage({
               />
             ) : (
               <>
-                {canManageSystem && (
-                  <div className="permissions-groups" aria-label={t('قوالب تعبئة سريعة للنظام', 'System quick presets')} style={{ marginBottom: 10 }}>
-                    {PERMISSION_PRESETS.map((preset) => (
-                      <Button
-                        key={preset.id}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={saving}
-                        onClick={() => applySystemPreset(preset)}
-                      >
-                        {ar ? preset.ar : preset.en}
-                      </Button>
-                    ))}
-                  </div>
-                )}
-
                 <div className="permissions-groups" aria-label={t('أقسام النظام', 'System sections')}>
                   {sections.map((s) => (
                     <button
@@ -673,23 +627,6 @@ export function PermissionsEditorPage({
               </p>
             ) : (
               <>
-                {canManageDocuments && (
-                  <div className="permissions-groups" aria-label={t('قوالب تعبئة سريعة للوثائق', 'Document quick presets')} style={{ marginBottom: 10 }}>
-                    {PERMISSION_PRESETS.map((preset) => (
-                      <Button
-                        key={preset.id}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={saving || !documents?.items.length}
-                        onClick={() => applyDocumentPreset(preset)}
-                      >
-                        {ar ? preset.ar : preset.en}
-                      </Button>
-                    ))}
-                  </div>
-                )}
-
                 {missingSystemPrereqs.length > 0 && (
                   <div
                     className="slot-stat-box"
