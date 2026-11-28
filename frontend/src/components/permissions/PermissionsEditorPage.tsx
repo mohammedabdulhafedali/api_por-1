@@ -278,13 +278,16 @@ export function PermissionsEditorPage({
       continue;
     }
     const permissions = systemPermissions.filter((p) => p.screenId === screen.id);
+    const screenTitle = ar && permissions.some((p) => p.code.startsWith('revisions.'))
+      ? 'نسخ التوثيق'
+      : ar ? screen.titleAr : screen.titleEn;
     const cells: Record<string, PermissionMatrixCell> = {};
     for (const permission of permissions) {
       if (!systemColumns.some((c) => c.id === permission.columnId)) continue;
       if (cells[permission.columnId]) {
         systemRows.push({
           id: permission.id,
-          title: `${ar ? screen.titleAr : screen.titleEn} (${t('إضافية', 'additional')})`,
+          title: `${screenTitle} (${t('إضافية', 'additional')})`,
           cells: { [permission.columnId]: generalCell(permission) },
         });
       } else {
@@ -292,7 +295,7 @@ export function PermissionsEditorPage({
       }
     }
     if (Object.keys(cells).length) {
-      systemRows.push({ id: screen.id, title: ar ? screen.titleAr : screen.titleEn, cells });
+      systemRows.push({ id: screen.id, title: screenTitle, cells });
     }
   }
 
@@ -712,7 +715,7 @@ export function PermissionsEditorPage({
                 ) : (
                   <PermissionMatrixTable
                     rows={documentRows}
-                    columns={docColumns.map((p) => ({ id: p.code, label: ar ? p.labelAr : p.labelEn }))}
+                    columns={docColumns.map((p) => ({ id: p.code, label: ar ? ({ 'doc.revisions.create': 'إنشاء مسودة توثيق', 'doc.revisions.submit': 'إرسال التوثيق للاعتماد' } as Record<string, string>)[p.code] ?? p.labelAr : p.labelEn }))}
                     rowLabel={t('الوثيقة / مجموعة API', 'Document / API group')}
                     disabled={!canManageDocuments || saving}
                     labels={tableLabels}
