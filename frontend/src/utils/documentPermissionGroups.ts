@@ -19,7 +19,7 @@ export const DOCUMENT_GROUPS = [
   },
   {
     id: 'versions_changes',
-    ar: 'الإصدارات والمراجعات والتغيير',
+    ar: 'الإصدارات ونسخ التوثيق والتغيير',
     en: 'Versions, Revisions & Changes',
     codes: [
       'doc.versions.create',
