@@ -39,8 +39,6 @@ export interface UpdateUserPayload {
   fullName?: string;
   username?: string;
   isActive?: boolean;
-  consumerEntityId?: string | null;
-  clearConsumerEntity?: boolean;
 }
 
 export async function listUsers(params: {
@@ -93,6 +91,7 @@ export async function createUserAccount(
       email: payload.email.trim(),
       consumerEntityId: payload.consumerEntityId?.trim() || null,
       triggerActivationToken: payload.triggerActivationToken,
+      initialPassword: payload.initialPassword || undefined,
       roleIds: payload.roleIds ?? [],
     }),
   });

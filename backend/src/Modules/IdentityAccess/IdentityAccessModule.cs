@@ -341,6 +341,31 @@ public sealed class IdentityAccessModule : IBackendModule
             .Produces<AuthenticatedUserResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status401Unauthorized);
 
+        // Self-service profile update: PATCH /api/v1/me (active session + CSRF -> user updates own FullName/Username/Email)
+        endpoints.MapPatch("/me", async (
+                UpdateOwnProfileRequest request,
+                HttpContext httpContext,
+                IIdentityAuthService authService,
+                CancellationToken cancellationToken) =>
+            {
+                var updated = await authService.UpdateOwnProfileAsync(
+                    httpContext.User,
+                    request,
+                    httpContext.TraceIdentifier,
+                    cancellationToken);
+                return Results.Ok(updated);
+            })
+            .WithTags("Authentication & Sessions (I01)")
+            .RequireActiveSession()
+            .WithCsrfValidation()
+            .WithRequestValidation<UpdateOwnProfileRequest>()
+            .WithName("UpdateOwnProfile")
+            .Produces<AuthenticatedUserResponse>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
         // API-097: POST /api/v1/auth/password/change (session + CSRF + current password -> revokes sessions -> 204)
         authGroup.MapPost("/password/change", async (
                 ChangePasswordRequest request,

@@ -6,13 +6,11 @@ import {
   createUserAccount,
   deleteUserAccount,
   listUsers,
-  triggerUserActivationOrReset,
   updateUserAccount,
 } from '../../api/usersApi';
 import { AppLanguage, UI_STRINGS } from '../../constants/uiBaseline';
 import { UserPermissionsMatrixPage } from './UserPermissionsMatrixPage';
 import {
-  Button,
   CentralModalDialog,
   DataTable,
   DataTableColumn,
@@ -27,7 +25,7 @@ import {
   TextInput,
 } from '../ui';
 
-type PageMode = 'list' | 'create' | 'edit' | 'assign-roles' | 'permissions';
+type PageMode = 'list' | 'create' | 'assign-roles' | 'permissions';
 
 interface ModalState {
   variant: 'success' | 'error' | 'confirm';
@@ -249,7 +247,6 @@ export function UsersManagementPage({
   const canCreate = permissions.some((p) => p.toLowerCase() === 'users.create');
   const canEdit = permissions.some((p) => p.toLowerCase() === 'users.edit');
   const canDelete = permissions.some((p) => p.toLowerCase() === 'users.delete');
-  const canReset = permissions.some((p) => p.toLowerCase() === 'users.password.reset');
   const canAssignRoles = permissions.some((p) => p.toLowerCase() === 'users.assign_roles');
   const canViewPermissions = permissions.some((p) => p.toLowerCase() === 'permissions.view');
   const canManagePermissions = permissions.some((p) => p.toLowerCase() === 'permissions.manage');
@@ -266,14 +263,11 @@ export function UsersManagementPage({
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<{ message: string; traceId?: string } | null>(null);
 
-  // Standalone create / edit / multi-role assignment form state
+  // Standalone create / multi-role assignment form state
   const [formFullName, setFormFullName] = useState('');
   const [formUsername, setFormUsername] = useState('');
   const [formEmail, setFormEmail] = useState('');
   const [formInitialPassword, setFormInitialPassword] = useState('');
-  const [formConsumerEntityId, setFormConsumerEntityId] = useState('');
-  const [formIsActive, setFormIsActive] = useState(true);
-  const [formTriggerActivation, setFormTriggerActivation] = useState(false);
   const [availableRoles, setAvailableRoles] = useState<RoleDetails[]>([]);
   const [rolesLoading, setRolesLoading] = useState(false);
   const [rolesLoadError, setRolesLoadError] = useState<string | null>(null);
@@ -348,9 +342,7 @@ export function UsersManagementPage({
     setFormFullName('');
     setFormUsername('');
     setFormEmail('');
-    setFormConsumerEntityId('');
-    setFormIsActive(true);
-    setFormTriggerActivation(canReset);
+    setFormInitialPassword('');
     setSelectedRoleIds([]);
     setRolesLoadError(null);
     setFieldErrors({});
@@ -358,17 +350,6 @@ export function UsersManagementPage({
     if (canAssignRoles) {
       void loadAvailableRoles();
     }
-  };
-
-  const openEditPage = (user: UserSummary) => {
-    setEditingUser(user);
-    setFormFullName(user.fullName);
-    setFormUsername(user.username ?? '');
-    setFormEmail(user.email);
-    setFormConsumerEntityId(user.consumerEntityId ?? '');
-    setFormIsActive(user.isActive);
-    setFieldErrors({});
-    setMode('edit');
   };
 
   const openAssignRolesPage = (user: UserSummary) => {
@@ -391,6 +372,9 @@ export function UsersManagementPage({
     if (formFullName.trim().length < 2) errs.fullName = copy.requiredNameError;
     if (formUsername.trim().length < 2) errs.username = copy.requiredUsernameError;
     if (!formEmail.trim()) errs.email = copy.requiredEmailError;
+    if (!formInitialPassword.trim()) {
+      errs.initialPassword = lang === 'ar' ? 'يرجى إدخال كلمة المرور الأولية.' : 'Initial password is required.';
+    }
 
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
@@ -408,9 +392,9 @@ export function UsersManagementPage({
           fullName: formFullName,
           username: formUsername.trim(),
           email: formEmail,
-          consumerEntityId: formConsumerEntityId.trim() || null,
-          triggerActivationToken: formTriggerActivation && canReset,
-          initialPassword: formInitialPassword ? formInitialPassword : undefined,
+          consumerEntityId: null,
+          triggerActivationToken: false,
+          initialPassword: formInitialPassword,
           roleIds: canAssignRoles ? selectedRoleIds : [],
         },
         lang
@@ -463,58 +447,6 @@ export function UsersManagementPage({
     }
   };
 
-  const handleSaveEdit = async () => {
-    if (!editingUser) return;
-    const errs: Record<string, string> = {};
-    if (formFullName.trim().length < 2) errs.fullName = copy.requiredNameError;
-    if (formUsername.trim() && formUsername.trim().length < 2) {
-      errs.username = copy.requiredUsernameError;
-    }
-
-    if (Object.keys(errs).length > 0) {
-      setFieldErrors(errs);
-      setModal({
-        variant: 'error',
-        title: copy.validationTitle,
-        message: copy.validationMessage,
-      });
-      return;
-    }
-
-    try {
-      await updateUserAccount(
-        editingUser.id,
-        {
-          fullName: formFullName.trim(),
-          username: formUsername.trim() || undefined,
-          isActive: formIsActive,
-          consumerEntityId: formConsumerEntityId.trim() || null,
-          clearConsumerEntity: !formConsumerEntityId.trim() && Boolean(editingUser.consumerEntityId),
-        },
-        lang
-      );
-      setMode('list');
-      setModal({
-        variant: 'success',
-        title: copy.editSuccessTitle,
-        message: copy.editSuccessMsg,
-      });
-      await loadDirectory();
-      onPermissionsChanged?.();
-    } catch (err) {
-      if (err instanceof ApiProblemError && err.status === 401) {
-        onSessionExpired();
-        return;
-      }
-      const apiErr = err instanceof ApiProblemError ? err : null;
-      setModal({
-        variant: 'error',
-        title: apiErr?.title ?? copy.validationTitle,
-        message: apiErr?.message ?? copy.validationMessage,
-      });
-    }
-  };
-
   const handleToggleActive = (user: UserSummary) => {
     const nextState = !user.isActive;
     setModal({
@@ -530,35 +462,6 @@ export function UsersManagementPage({
             message: copy.editSuccessMsg,
           });
           await loadDirectory();
-        } catch (err) {
-          if (err instanceof ApiProblemError && err.status === 401) {
-            onSessionExpired();
-            return;
-          }
-          const apiErr = err instanceof ApiProblemError ? err : null;
-          setModal({
-            variant: 'error',
-            title: apiErr?.title ?? copy.validationTitle,
-            message: apiErr?.message ?? copy.validationMessage,
-          });
-        }
-      },
-    });
-  };
-
-  const handleTriggerReset = (user: UserSummary) => {
-    setModal({
-      variant: 'confirm',
-      title: copy.resetConfirmTitle,
-      message: copy.resetConfirmMsg,
-      onConfirmAction: async () => {
-        try {
-          await triggerUserActivationOrReset(user.id, lang);
-          setModal({
-            variant: 'success',
-            title: copy.resetSuccessTitle,
-            message: copy.resetSuccessMsg,
-          });
         } catch (err) {
           if (err instanceof ApiProblemError && err.status === 401) {
             onSessionExpired();
@@ -656,20 +559,13 @@ export function UsersManagementPage({
         render: (row) => (
           <div className="row-actions">
             {canEdit && (
-              <>
-                <RowActionButton
-                  icon="edit"
-                  label={copy.editBtn}
-                  onClick={() => openEditPage(row)}
-                />
-                <RowActionButton
-                  icon="power"
-                  label={row.isActive ? copy.deactivateBtn : copy.activateBtn}
-                  variant={row.isActive ? 'warning' : 'success'}
-                  disabled={row.id === currentUserId && row.isActive}
-                  onClick={() => handleToggleActive(row)}
-                />
-              </>
+              <RowActionButton
+                icon="power"
+                label={row.isActive ? copy.deactivateBtn : copy.activateBtn}
+                variant={row.isActive ? 'warning' : 'success'}
+                disabled={row.id === currentUserId && row.isActive}
+                onClick={() => handleToggleActive(row)}
+              />
             )}
             {canAssignRoles && (
               <RowActionButton
@@ -701,7 +597,7 @@ export function UsersManagementPage({
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [copy, canEdit, canDelete, canAssignRoles, canViewPermissions, canReset, currentUserId]
+    [copy, canEdit, canDelete, canAssignRoles, canViewPermissions, currentUserId]
   );
 
   const handleCloseOrConfirmModal = () => {
@@ -818,41 +714,16 @@ export function UsersManagementPage({
         />
       ) : (
         <StandaloneFormPage
-          modeBadgeLabel={
-            mode === 'create'
-              ? copy.createBadge
-              : mode === 'edit'
-                ? copy.editBadge
-                : copy.assignRolesBadge
-          }
-          formTitle={
-            mode === 'create'
-              ? copy.createTitle
-              : mode === 'edit'
-                ? copy.editTitle
-                : copy.assignRolesTitle
-          }
-          formSubtitle={
-            mode === 'create'
-              ? copy.createSubtitle
-              : mode === 'edit'
-                ? copy.editSubtitle
-                : copy.assignRolesSubtitle
-          }
+          modeBadgeLabel={mode === 'create' ? copy.createBadge : copy.assignRolesBadge}
+          formTitle={mode === 'create' ? copy.createTitle : copy.assignRolesTitle}
+          formSubtitle={mode === 'create' ? copy.createSubtitle : copy.assignRolesSubtitle}
           backButtonLabel={copy.backBtn}
-          submitButtonLabel={
-            mode === 'create'
-              ? copy.saveCreateBtn
-              : mode === 'edit'
-                ? copy.saveEditBtn
-                : copy.saveRolesBtn
-          }
+          submitButtonLabel={mode === 'create' ? copy.saveCreateBtn : copy.saveRolesBtn}
           cancelButtonLabel={copy.cancelBtn}
           onBack={() => setMode('list')}
           onCancel={() => setMode('list')}
           onSubmit={() => {
             if (mode === 'create') void handleSaveCreate();
-            else if (mode === 'edit') void handleSaveEdit();
             else void handleSaveAssignRoles();
           }}
         >
@@ -964,25 +835,30 @@ export function UsersManagementPage({
                   />
                 </FormField>
 
-                {mode === 'create' && (
-                  <FormField
+                <FormField
+                  id="user-initial-password-input"
+                  label={lang === 'ar' ? 'كلمة المرور الأولية' : 'Initial Password'}
+                  required
+                  error={fieldErrors.initialPassword}
+                  hint={lang === 'ar' ? '15 خانة على الأقل تشمل حروفًا كبيرة وصغيرة وأرقامًا ورموزًا.' : 'Minimum 15 characters with upper, lower, digit, and symbol.'}
+                >
+                  <TextInput
                     id="user-initial-password-input"
-                    label={lang === 'ar' ? 'كلمة المرور الأولية (اختياري للتفعيل الفوري)' : 'Initial Password (optional for immediate login)'}
-                  >
-                    <TextInput
-                      id="user-initial-password-input"
-                      type="password"
-                      ltrCode
-                      value={formInitialPassword}
-                      onChange={(e) => setFormInitialPassword(e.target.value)}
-                    />
-                  </FormField>
-                )}
+                    type="password"
+                    ltrCode
+                    value={formInitialPassword}
+                    hasError={Boolean(fieldErrors.initialPassword)}
+                    onChange={(e) => {
+                      setFormInitialPassword(e.target.value);
+                      setFieldErrors((prev) => ({ ...prev, initialPassword: '' }));
+                    }}
+                  />
+                </FormField>
 
                 <FormField
                   id="user-email-input"
                   label={copy.emailLabel}
-                  required={mode === 'create'}
+                  required
                   error={fieldErrors.email}
                 >
                   <TextInput
@@ -990,7 +866,6 @@ export function UsersManagementPage({
                     id="user-email-input"
                     type="email"
                     ltrCode
-                    disabled={mode === 'edit'}
                     value={formEmail}
                     hasError={Boolean(fieldErrors.email)}
                     onChange={(e) => {
@@ -999,47 +874,6 @@ export function UsersManagementPage({
                     }}
                   />
                 </FormField>
-
-                <FormField
-                  id="user-consumer-input"
-                  label={copy.consumerIdLabel}
-                >
-                  <TextInput
-                    id="user-consumer-input"
-                    ltrCode
-                    value={formConsumerEntityId}
-                    onChange={(e) => setFormConsumerEntityId(e.target.value)}
-                  />
-                </FormField>
-
-                {mode === 'create' && canReset && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingTop: 22 }}>
-                    <input
-                      id="user-trigger-activation"
-                      type="checkbox"
-                      checked={formTriggerActivation}
-                      onChange={(e) => setFormTriggerActivation(e.target.checked)}
-                    />
-                    <label htmlFor="user-trigger-activation" style={{ fontSize: 13.5 }}>
-                      {copy.triggerActivationLabel}
-                    </label>
-                  </div>
-                )}
-
-                {mode === 'edit' && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingTop: 22 }}>
-                    <input
-                      id="user-is-active"
-                      type="checkbox"
-                      disabled={editingUser?.id === currentUserId}
-                      checked={formIsActive}
-                      onChange={(e) => setFormIsActive(e.target.checked)}
-                    />
-                    <label htmlFor="user-is-active" style={{ fontSize: 13.5 }}>
-                      {copy.activeStatusLabel}
-                    </label>
-                  </div>
-                )}
               </div>
 
               {mode === 'create' && canAssignRoles && (

@@ -30,6 +30,12 @@ public interface IIdentityAuthService
         string traceId,
         CancellationToken cancellationToken = default);
 
+    Task<AuthenticatedUserResponse> UpdateOwnProfileAsync(
+        ClaimsPrincipal principal,
+        UpdateOwnProfileRequest request,
+        string traceId,
+        CancellationToken cancellationToken = default);
+
     Task ChangePasswordAsync(
         ClaimsPrincipal principal,
         ChangePasswordRequest request,

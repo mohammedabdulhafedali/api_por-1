@@ -6,6 +6,7 @@ import {
 } from './api/authApi';
 import { ChangePasswordView } from './components/auth/ChangePasswordView';
 import { LoginPage } from './components/auth/LoginPage';
+import { ProfileView } from './components/auth/ProfileView';
 import { ApprovalRoutesPage } from './components/configuration/ApprovalRoutesPage';
 import { ChangeTypesAndPoliciesPage } from './components/configuration/ChangeTypesAndPoliciesPage';
 import { RequirementTemplatesPage } from './components/configuration/RequirementTemplatesPage';
@@ -129,6 +130,7 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
     initialAuthenticatedUser === undefined
   );
   const [showChangePassword, setShowChangePassword] = useState<boolean>(false);
+  const [showProfile, setShowProfile] = useState<boolean>(false);
 
   // Single open collapsible section rule (PRD-06 & 02_UX_UI_v1.2.md)
   const [openGroupId, setOpenGroupId] = useState<string>(SIDEBAR_GROUPS[0].id);
@@ -478,13 +480,17 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
             : `${t.brandTitle} · ${activeNavItem.id}`
         }
         topbarPageTitle={
-          showChangePassword
+          showProfile
             ? lang === 'ar'
-              ? 'تغيير كلمة المرور'
-              : 'Change Password'
-            : activeNavItem.id === 'UI-17' && !sessionUser.permissions.includes('dashboard.view')
-              ? t.topbarPageTitle
-              : activeNavItem.label[lang]
+              ? 'بياناتي الشخصية'
+              : 'My Profile'
+            : showChangePassword
+              ? lang === 'ar'
+                ? 'تغيير كلمة المرور'
+                : 'Change Password'
+              : activeNavItem.id === 'UI-17' && !sessionUser.permissions.includes('dashboard.view')
+                ? t.topbarPageTitle
+                : activeNavItem.label[lang]
         }
         themeLightLabel={t.themeLight}
         themeDarkLabel={t.themeDark}
@@ -500,6 +506,7 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
         onToggleDesktopSidebar={() => setDesktopSidebarCollapsed((prev) => !prev)}
         onToggleGroup={handleToggleGroup}
         onSelectNavItem={(item) => {
+          setShowProfile(false);
           setShowChangePassword(false);
           setUserMenuOpen(false);
           handleSelectNavItem(item);
@@ -560,6 +567,18 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
                     className="user-profile-menu-item"
                     onClick={() => {
                       setUserMenuOpen(false);
+                      setShowChangePassword(false);
+                      setShowProfile(true);
+                    }}
+                  >
+                    {lang === 'ar' ? 'بياناتي الشخصية' : 'My Profile'}
+                  </button>
+                  <button
+                    type="button"
+                    className="user-profile-menu-item"
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      setShowProfile(false);
                       setShowChangePassword(true);
                     }}
                   >
@@ -581,7 +600,21 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
           </div>
         }
       >
-        {showChangePassword ? (
+        {showProfile ? (
+          <ProfileView
+            lang={lang}
+            user={sessionUser}
+            onBack={() => setShowProfile(false)}
+            onSessionExpired={() => {
+              setShowProfile(false);
+              setShowChangePassword(false);
+              setSessionUser(null);
+            }}
+            onProfileUpdated={(updated) => {
+              setSessionUser(updated);
+            }}
+          />
+        ) : showChangePassword ? (
           <ChangePasswordView
             lang={lang}
             userEmail={sessionUser.email}

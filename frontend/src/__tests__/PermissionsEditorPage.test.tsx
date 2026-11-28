@@ -132,4 +132,45 @@ describe('Subject permission editor', () => {
     expect(screen.getByRole('button', { name: 'حفظ' })).toBeDisabled();
     expect(documentsApi.getSubjectDocumentPermissions).toHaveBeenCalledWith('roles', 'role-1', 1, '', 'ar', expect.any(AbortSignal));
   });
+
+  it('hides retired developer-assignment permissions from system and document tabs', async () => {
+    vi.mocked(generalApi.getPermissionsCatalog).mockResolvedValue({
+      ...catalog,
+      columns: [...catalog.columns, { id: 'assign', labelAr: 'تعيين', labelEn: 'Assign' }],
+      screens: [
+        { id: 'docs', groupId: 'documents', groupLabelAr: 'وثائق API', groupLabelEn: 'Documents', titleAr: 'وثائق API', titleEn: 'API documents', technicalPath: '', applicableColumnIds: ['view', 'assign'] },
+      ],
+      permissions: [
+        { id: 'p-doc-view', code: 'api_documents.view', resource: 'api_documents', action: 'view', screenId: 'docs', groupId: 'documents', columnId: 'view' },
+        { id: 'p-doc-assign', code: 'api_documents.assign_developer', resource: 'api_documents', action: 'assign_developer', screenId: 'docs', groupId: 'documents', columnId: 'assign' },
+      ],
+    });
+    vi.mocked(generalApi.getRolePermissions).mockResolvedValue({
+      roleId: 'role-1', roleName: 'دور تجريبي', isActive: true, isPinned: false,
+      permissionIds: ['p-doc-view'], permissionCodes: ['api_documents.view'],
+    });
+    vi.mocked(documentsApi.getSubjectDocumentPermissions).mockResolvedValue({
+      page: 1, totalPages: 1, totalCount: 1,
+      permissions: [
+        { code: 'doc.view', actionKey: 'view', labelAr: 'عرض الوثيقة والتكامل', labelEn: 'View' },
+        { code: 'doc.assign', actionKey: 'assign', labelAr: 'تعيين المطورين', labelEn: 'Assign Developers' },
+      ],
+      items: [{
+        documentId: 'doc-1', title: 'وثيقة تجريبية 1', groupName: 'مجموعة', canManage: true,
+        cells: {
+          'doc.view': { decision: null, defaultAllowed: false, allowed: false, source: 'DENIED_DEFAULT' },
+          'doc.assign': { decision: null, defaultAllowed: false, allowed: false, source: 'DENIED_DEFAULT' },
+        },
+      }],
+    });
+
+    mount('roles');
+    expect(await screen.findByLabelText('وثائق API — عرض')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/تعيين/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'صلاحيات الوثائق' }));
+    await screen.findByText('وثيقة تجريبية 1');
+    expect(screen.queryByText('التكامل والمطورون')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/تعيين المطورين/)).not.toBeInTheDocument();
+  });
 });

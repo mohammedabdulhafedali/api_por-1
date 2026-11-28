@@ -471,10 +471,8 @@ public sealed class UserManagementService(
 
         var hasBusinessRefs =
             await dbContext.ApiDocuments.AsNoTracking().AnyAsync(d => d.CreatedBy == targetUserId, cancellationToken) ||
-            await dbContext.DocumentDevelopers.AsNoTracking().AnyAsync(d => d.UserId == targetUserId, cancellationToken) ||
             await dbContext.DocumentUserPermissions.AsNoTracking().AnyAsync(d => d.UserId == targetUserId, cancellationToken) ||
             await dbContext.Integrations.AsNoTracking().AnyAsync(i => i.CreatedBy == targetUserId, cancellationToken) ||
-            await dbContext.IntegrationDevelopers.AsNoTracking().AnyAsync(i => i.UserId == targetUserId, cancellationToken) ||
             await dbContext.DocumentRevisions.AsNoTracking().AnyAsync(r => r.CreatedBy == targetUserId, cancellationToken) ||
             await dbContext.RevisionFiles.AsNoTracking().AnyAsync(rf => rf.UploadedBy == targetUserId, cancellationToken) ||
             await dbContext.ChangeRequests.AsNoTracking().AnyAsync(cr => cr.RequestedBy == targetUserId, cancellationToken) ||

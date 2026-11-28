@@ -187,7 +187,7 @@ public sealed class VersionsFilesService(
             providerName,
             consumerName,
             apiGroupName,
-            CanCreateVersion: hasGeneralVersionCreate && hasDocVersionManage && isAssignedDev && access.Document.State != "ARCHIVED",
+            CanCreateVersion: hasGeneralVersionCreate && hasDocVersionManage && access.Document.State != "ARCHIVED",
             IsCurrentUserAssignedDeveloper: isAssignedDev,
             Versions: versions,
             TraceId: traceId);
@@ -204,12 +204,6 @@ public sealed class VersionsFilesService(
             actorPrincipal,
             integrationId,
             DocumentPermissionCatalog.VersionCreate,
-            "API_VERSION_CREATE_DENIED",
-            cancellationToken);
-
-        await RequireAssignedDeveloperAsync(
-            access.Actor.Id,
-            integration,
             "API_VERSION_CREATE_DENIED",
             cancellationToken);
 
@@ -334,9 +328,9 @@ public sealed class VersionsFilesService(
             integration.DocumentId,
             integration.ReferenceCode,
             derivedTitle,
-            CanCreateDraftRevision: hasRevisionsCreate && DocAllows(DocumentPermissionCatalog.RevisionCreate) && isAssignedDev && notArchived,
-            CanUploadFiles: hasFilesUpload && DocAllows(DocumentPermissionCatalog.FilesUpload) && isAssignedDev && notArchived,
-            CanDeleteFiles: hasFilesDelete && DocAllows(DocumentPermissionCatalog.FilesDelete) && isAssignedDev && notArchived,
+            CanCreateDraftRevision: hasRevisionsCreate && DocAllows(DocumentPermissionCatalog.RevisionCreate) && notArchived,
+            CanUploadFiles: hasFilesUpload && DocAllows(DocumentPermissionCatalog.FilesUpload) && notArchived,
+            CanDeleteFiles: hasFilesDelete && DocAllows(DocumentPermissionCatalog.FilesDelete) && notArchived,
             CanDownloadFiles: hasFilesDownload && DocAllows(DocumentPermissionCatalog.FilesDownload),
             IsCurrentUserAssignedDeveloper: isAssignedDev,
             ScannerConfigured: scannerInfo.IsConfigured,
@@ -348,12 +342,12 @@ public sealed class VersionsFilesService(
             SelectedRevision: selectedRevision,
             Files: files,
             TraceId: traceId,
-            CanSubmitRevision: hasRevisionsSubmit && DocAllows(DocumentPermissionCatalog.RevisionSubmit) && isAssignedDev && notArchived,
-            CanCreateWorkingCopy: hasRevisionsCreate && DocAllows(DocumentPermissionCatalog.RevisionCreate) && isAssignedDev && notArchived,
+            CanSubmitRevision: hasRevisionsSubmit && DocAllows(DocumentPermissionCatalog.RevisionSubmit) && notArchived,
+            CanCreateWorkingCopy: hasRevisionsCreate && DocAllows(DocumentPermissionCatalog.RevisionCreate) && notArchived,
             ApprovedChangeRequests: approvedChangeRequests,
             WordDerivatives: wordDerivatives,
-            CanRescanFiles: hasFilesUpload && DocAllows(DocumentPermissionCatalog.FilesRescan) && isAssignedDev && notArchived,
-            CanGenerateWordDerivatives: hasFilesUpload && DocAllows(DocumentPermissionCatalog.WordGenerate) && isAssignedDev && notArchived);
+            CanRescanFiles: hasFilesUpload && DocAllows(DocumentPermissionCatalog.FilesRescan) && notArchived,
+            CanGenerateWordDerivatives: hasFilesUpload && DocAllows(DocumentPermissionCatalog.WordGenerate) && notArchived);
     }
 
     public async Task<IReadOnlyList<DocumentRevisionDto>> GetVersionRevisionsAsync(
@@ -403,12 +397,6 @@ public sealed class VersionsFilesService(
             actorPrincipal,
             version.IntegrationId,
             DocumentPermissionCatalog.RevisionCreate,
-            "REVISION_CREATE_DENIED",
-            cancellationToken);
-
-        await RequireAssignedDeveloperAsync(
-            access.Actor.Id,
-            integration,
             "REVISION_CREATE_DENIED",
             cancellationToken);
 
@@ -670,10 +658,10 @@ public sealed class VersionsFilesService(
             DocumentId: integration.DocumentId,
             ReferenceCode: integration.ReferenceCode,
             DerivedTitle: derivedTitle,
-            CanSubmit: hasRevisionsSubmit && DocAllows(DocumentPermissionCatalog.RevisionSubmit) && isAssignedDev && notArchived && !revDto.IsProtected,
-            CanCreateWorkingCopy: hasRevisionsCreate && DocAllows(DocumentPermissionCatalog.RevisionCreate) && isAssignedDev && notArchived,
-            CanUploadFiles: hasFilesUpload && DocAllows(DocumentPermissionCatalog.FilesUpload) && isAssignedDev && notArchived && !revDto.IsProtected,
-            CanDeleteFiles: hasFilesDelete && DocAllows(DocumentPermissionCatalog.FilesDelete) && isAssignedDev && notArchived && !revDto.IsProtected,
+            CanSubmit: hasRevisionsSubmit && DocAllows(DocumentPermissionCatalog.RevisionSubmit) && notArchived && !revDto.IsProtected,
+            CanCreateWorkingCopy: hasRevisionsCreate && DocAllows(DocumentPermissionCatalog.RevisionCreate) && notArchived,
+            CanUploadFiles: hasFilesUpload && DocAllows(DocumentPermissionCatalog.FilesUpload) && notArchived && !revDto.IsProtected,
+            CanDeleteFiles: hasFilesDelete && DocAllows(DocumentPermissionCatalog.FilesDelete) && notArchived && !revDto.IsProtected,
             CanDownloadFiles: hasFilesDownload && DocAllows(DocumentPermissionCatalog.FilesDownload),
             Files: files,
             WordDerivatives: wordDerivatives,
@@ -1937,38 +1925,9 @@ public sealed class VersionsFilesService(
             auditOperationOnDeny,
             cancellationToken);
 
-        if (requireAssignedDeveloper)
-        {
-            await RequireAssignedDeveloperAsync(access.Actor.Id, integration, auditOperationOnDeny, cancellationToken);
-        }
+        _ = requireAssignedDeveloper;
 
         return (access, integration, version, revision);
-    }
-
-    private async Task RequireAssignedDeveloperAsync(
-        Guid actorId,
-        IntegrationEntity integration,
-        string auditOp,
-        CancellationToken cancellationToken)
-    {
-        var isAssigned = await documentAuthorization.IsUserAssignedDeveloperAsync(
-            actorId, integration.DocumentId, integration.Id, cancellationToken);
-
-        if (!isAssigned)
-        {
-            await serverAuthorization.WriteAuditEventAsync(
-                actorId,
-                auditOp,
-                "INTEGRATION",
-                integration.Id,
-                "DENIED",
-                new { reason = "NOT_ASSIGNED_DEVELOPER", integrationId = integration.Id, integration.DocumentId },
-                cancellationToken);
-
-            throw ApiContractException.Forbidden(
-                messageAr: "يتطلب هذا الإجراء أن يكون المستخدم معيّنًا مطوّرًا مسؤولًا على التكامل أو الوثيقة (تعيين المطور مستقل عن الصلاحيات العامة).",
-                messageEn: "This operation requires the user to be explicitly assigned as a developer on the integration or API document.");
-        }
     }
 
     private async Task<IReadOnlyList<ApiVersionDto>> LoadApiVersionDtosAsync(

@@ -110,3 +110,45 @@ public sealed record CompletePasswordResetRequest
     public string NewPassword { get; init; } = string.Empty;
 }
 
+public sealed record UpdateOwnProfileRequest : IValidatableObject
+{
+    [Required(ErrorMessage = "الاسم الكامل مطلوب / Full name is required.")]
+    [MinLength(2, ErrorMessage = "يجب ألا يقل الاسم عن حرفين / Full name must be at least 2 characters.")]
+    [MaxLength(200)]
+    public string FullName { get; init; } = string.Empty;
+
+    [Required(ErrorMessage = "اسم المستخدم مطلوب / Username is required.")]
+    [MinLength(2, ErrorMessage = "اسم المستخدم يجب ألا يقل عن حرفين / Username must be at least 2 characters.")]
+    [MaxLength(100)]
+    public string Username { get; init; } = string.Empty;
+
+    [Required(ErrorMessage = "البريد الإلكتروني مطلوب / Email is required.")]
+    [EmailAddress(ErrorMessage = "صيغة البريد الإلكتروني غير صالحة / Invalid email format.")]
+    [MaxLength(320)]
+    public string Email { get; init; } = string.Empty;
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (string.IsNullOrWhiteSpace(FullName) || FullName.Trim().Length < 2)
+        {
+            yield return new ValidationResult(
+                "الاسم الكامل مطلوب (حرفان على الأقل) / Full name must be at least 2 characters.",
+                [nameof(FullName)]);
+        }
+
+        if (string.IsNullOrWhiteSpace(Username) || Username.Trim().Length < 2)
+        {
+            yield return new ValidationResult(
+                "اسم المستخدم مطلوب (حرفان على الأقل) / Username must be at least 2 characters.",
+                [nameof(Username)]);
+        }
+
+        if (string.IsNullOrWhiteSpace(Email))
+        {
+            yield return new ValidationResult(
+                "البريد الإلكتروني مطلوب / Email is required.",
+                [nameof(Email)]);
+        }
+    }
+}
+

@@ -182,6 +182,82 @@ public sealed class LocalIdentityAuthService(
             Username: user.Username);
     }
 
+    public async Task<AuthenticatedUserResponse> UpdateOwnProfileAsync(
+        ClaimsPrincipal principal,
+        UpdateOwnProfileRequest request,
+        string traceId,
+        CancellationToken cancellationToken = default)
+    {
+        var user = await authHelper.RequireActiveAuthenticatedUserAsync(principal, cancellationToken);
+
+        var nextFullName = request.FullName.Trim();
+        var nextUsername = request.Username.Trim();
+        var nextNormalizedUsername = userManager.NormalizeName(nextUsername) ?? nextUsername.ToUpperInvariant();
+        var nextEmail = request.Email.Trim();
+        var nextNormalizedEmail = userManager.NormalizeEmail(nextEmail) ?? nextEmail.ToUpperInvariant();
+
+        if (!string.Equals(user.NormalizedUsername, nextNormalizedUsername, StringComparison.Ordinal))
+        {
+            var usernameTaken = await dbContext.Users.AsNoTracking()
+                .AnyAsync(u => u.Id != user.Id && u.NormalizedUsername == nextNormalizedUsername, cancellationToken);
+            if (usernameTaken)
+            {
+                throw ApiContractException.Conflict(
+                    messageAr: "يوجد حساب مستخدم آخر مسجل باسم المستخدم هذا.",
+                    messageEn: "Another user account with this username already exists.");
+            }
+        }
+
+        if (!string.Equals(user.NormalizedEmail, nextNormalizedEmail, StringComparison.Ordinal))
+        {
+            var emailTaken = await dbContext.Users.AsNoTracking()
+                .AnyAsync(u => u.Id != user.Id && u.NormalizedEmail == nextNormalizedEmail, cancellationToken);
+            if (emailTaken)
+            {
+                throw ApiContractException.Conflict(
+                    messageAr: "يوجد حساب مستخدم آخر مسجل بهذا البريد الإلكتروني.",
+                    messageEn: "Another user account with this email address already exists.");
+            }
+        }
+
+        user.FullName = nextFullName;
+        user.Username = nextUsername;
+        user.NormalizedUsername = nextNormalizedUsername;
+        user.Email = nextEmail;
+        user.NormalizedEmail = nextNormalizedEmail;
+
+        var updateResult = await userManager.UpdateAsync(user);
+        if (!updateResult.Succeeded)
+        {
+            throw ApiContractException.Conflict(
+                messageAr: "تعذر تحديث بياناتك الشخصية بسبب تعارض متزامن.",
+                messageEn: "Unable to update profile due to a concurrent modification.");
+        }
+
+        await authHelper.WriteAuditEventAsync(
+            actorUserId: user.Id,
+            operation: "USER_PROFILE_UPDATED",
+            resourceKind: "USER",
+            resourceId: user.Id,
+            result: "SUCCESS",
+            summary: new { selfService = true },
+            cancellationToken);
+
+        var (roles, permissions) = await authHelper.ResolveRolesAndEffectivePermissionsAsync(user.Id, cancellationToken);
+
+        return new AuthenticatedUserResponse(
+            Id: user.Id,
+            FullName: user.FullName,
+            Email: user.Email,
+            IsActive: user.IsActive,
+            ConsumerEntityId: user.ConsumerEntityId,
+            AuthProvider: ProviderName,
+            Roles: roles,
+            Permissions: permissions,
+            TraceId: traceId,
+            Username: user.Username);
+    }
+
     public async Task ChangePasswordAsync(
         ClaimsPrincipal principal,
         ChangePasswordRequest request,

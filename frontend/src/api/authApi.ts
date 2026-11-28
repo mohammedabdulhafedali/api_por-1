@@ -124,6 +124,34 @@ export async function fetchCurrentIdentity(lang: AppLanguage): Promise<Authentic
   return (await response.json()) as AuthenticatedUser;
 }
 
+export async function updateOwnProfile(
+  payload: { fullName: string; username: string; email: string },
+  lang: AppLanguage
+): Promise<AuthenticatedUser> {
+  const csrf = await fetchCsrfToken(lang);
+
+  const response = await fetch('/api/v1/me', {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept-Language': lang,
+      [csrf.headerName]: csrf.token,
+    },
+    body: JSON.stringify({
+      fullName: payload.fullName.trim(),
+      username: payload.username.trim(),
+      email: payload.email.trim(),
+    }),
+  });
+
+  if (!response.ok) {
+    throw await parseProblemError(response, lang);
+  }
+
+  return (await response.json()) as AuthenticatedUser;
+}
+
 export async function loginWithLocalIdentity(
   username: string,
   password: string,

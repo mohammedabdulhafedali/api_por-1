@@ -578,5 +578,104 @@ public sealed class VersionsFilesS08IntegrationTests
             if (Directory.Exists(storageDir)) Directory.Delete(storageDir, true);
         }
     }
+
+    [Fact]
+    public async Task PermissionUnification_AuthorizedUserWithoutDeveloperAssignment_CanCreateVersionAndRevision()
+    {
+        await ResetIsolatedDatabaseAsync();
+        var (factory, spy, dpDir, storageDir) = CreateFactory(clamAvHost: null);
+
+        try
+        {
+            var (adminId, client, csrf) = await BootstrapAndLoginAdminAsync(factory, spy);
+            var (integrationId, _, mdFtId, _) = await SeedIntegrationScenarioAsync(client, csrf, adminId);
+
+            // Fetch document id of the seeded integration and clear assigned developers completely
+            var (_, intDetails) = await SendJsonAsync(client, csrf, HttpMethod.Get, $"/api/v1/integrations/{integrationId}");
+            var docId = intDetails!.RootElement.GetProperty("summary").GetProperty("documentId").GetGuid();
+            var (clearDevCode, _) = await SendJsonAsync(client, csrf, HttpMethod.Put,
+                $"/api/v1/integrations/{integrationId}/developers",
+                new { developerUserIds = Array.Empty<Guid>() });
+            Assert.Equal(HttpStatusCode.OK, clearDevCode);
+
+            // Create a role with general permissions ONLY (no developer assignment anywhere)
+            var (roleCode, roleDoc) = await SendJsonAsync(client, csrf, HttpMethod.Post, "/api/v1/roles",
+                new { name = "UnifiedDevRole" });
+            Assert.Equal(HttpStatusCode.Created, roleCode);
+            var roleId = roleDoc!.RootElement.GetProperty("id").GetGuid();
+
+            var (_, permsDoc) = await SendJsonAsync(client, csrf, HttpMethod.Get, "/api/v1/permissions");
+            var permIdsByCode = permsDoc!.RootElement.GetProperty("permissions").EnumerateArray()
+                .ToDictionary(p => p.GetProperty("code").GetString()!, p => p.GetProperty("id").GetGuid(), StringComparer.OrdinalIgnoreCase);
+
+            await SendJsonAsync(client, csrf, HttpMethod.Put, $"/api/v1/roles/{roleId}/permissions", new
+            {
+                permissionIds = new[]
+                {
+                    permIdsByCode["integrations.view"],
+                    permIdsByCode["versions.view"],
+                    permIdsByCode["versions.create"],
+                    permIdsByCode["revisions.view"],
+                    permIdsByCode["revisions.create"],
+                    permIdsByCode["files.view"],
+                    permIdsByCode["files.upload"],
+                }
+            });
+
+            var unifiedUserEmail = $"unified-dev-{Guid.NewGuid():N}@api-governance.local";
+            var (uCode, uDoc) = await SendJsonAsync(client, csrf, HttpMethod.Post, "/api/v1/users",
+                new { email = unifiedUserEmail, fullName = "Unified Role User", roleIds = new[] { roleId }, triggerActivationToken = true });
+            Assert.Equal(HttpStatusCode.Created, uCode);
+            var unifiedUserId = uDoc!.RootElement.GetProperty("id").GetGuid();
+            var tok = spy.Deliveries.Last(d => d.TargetUserId == unifiedUserId).SingleUseToken;
+
+            // Grant document-level ACL via Unified Role (not assigned as developer!)
+            var creatorGrants = ApiGovernance.Shared.Security.DocumentPermissionCatalog.All
+                .Select(p => new { userId = adminId, permissionCode = p.Code, decision = "GRANT" })
+                .ToArray();
+            var roleGrants = new[]
+            {
+                new { roleId, permissionCode = "doc.view", decision = "GRANT" },
+                new { roleId, permissionCode = "doc.versions.create", decision = "GRANT" },
+                new { roleId, permissionCode = "doc.revisions.create", decision = "GRANT" },
+                new { roleId, permissionCode = "doc.files.view", decision = "GRANT" },
+                new { roleId, permissionCode = "doc.files.upload", decision = "GRANT" },
+            };
+            var (aclCode, _) = await SendJsonAsync(client, csrf, HttpMethod.Put, $"/api/v1/api-documents/{docId}/access",
+                new { rolePermissions = roleGrants, userPermissions = creatorGrants });
+            Assert.Equal(HttpStatusCode.OK, aclCode);
+
+            var userClient = CreateCookieClient(factory);
+            var userCsrf = await FetchCsrfAsync(userClient);
+            const string userPass = "Unified#Role2026!";
+            Assert.Equal(HttpStatusCode.NoContent, (await SendJsonAsync(userClient, userCsrf, HttpMethod.Post,
+                "/api/v1/auth/password/reset/complete", new { email = unifiedUserEmail, token = tok, newPassword = userPass })).Status);
+            Assert.Equal(HttpStatusCode.OK, (await SendJsonAsync(userClient, userCsrf, HttpMethod.Post,
+                "/api/v1/auth/login", new { email = unifiedUserEmail, password = userPass })).Status);
+            userCsrf = await FetchCsrfAsync(userClient);
+
+            // Without any developer assignment, user can create version, create revision, and upload file via permissions alone
+            var (verCode, verDoc) = await SendJsonAsync(userClient, userCsrf, HttpMethod.Post,
+                $"/api/v1/integrations/{integrationId}/versions",
+                new { versionLabel = "v1-permissions-only" });
+            Assert.Equal(HttpStatusCode.Created, verCode);
+            var versionId = verDoc!.RootElement.GetProperty("id").GetGuid();
+
+            var (revCode, revDoc) = await SendJsonAsync(userClient, userCsrf, HttpMethod.Post,
+                $"/api/v1/versions/{versionId}/revisions");
+            Assert.Equal(HttpStatusCode.Created, revCode);
+            var revisionId = revDoc!.RootElement.GetProperty("id").GetGuid();
+
+            var (uploadCode, _) = await UploadMultipartAsync(userClient, userCsrf, $"/api/v1/revisions/{revisionId}/files",
+                mdFtId, "guide.md", Encoding.UTF8.GetBytes("# Unified Permissions"), "text/markdown");
+            Assert.Equal(HttpStatusCode.Accepted, uploadCode);
+        }
+        finally
+        {
+            await factory.DisposeAsync();
+            if (Directory.Exists(dpDir)) Directory.Delete(dpDir, true);
+            if (Directory.Exists(storageDir)) Directory.Delete(storageDir, true);
+        }
+    }
 }
 

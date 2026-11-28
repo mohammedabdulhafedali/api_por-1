@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { AuthenticatedUser } from '../api/authApi';
@@ -166,48 +166,30 @@ describe('Sprint S07 Integrations Details/Tabs, Developer Scope & Unified Locali
     vi.stubGlobal('fetch', fetchMock);
     render(<App initialAuthenticatedUser={S07_USER} />);
 
-    // Open UI-22 Integrations list (top bar updates to UI-22!)
-    fireEvent.click(screen.getByRole('button', { name: /التكاملات/ }));
-    fireEvent.click(screen.getByRole('button', { name: /قائمة التكاملات/ }));
+    // UI-22 Integrations list is already active for S07_USER
+    expect(await screen.findByText('PaymentCore ← شريك تجريبي ب')).toBeInTheDocument();
+    expect(screen.queryByText('INT-PAY-2026')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'المطورون' })).not.toBeInTheDocument();
 
-    expect(await screen.findByText('INT-PAY-2026')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: 'قائمة التكاملات' })).toBeInTheDocument();
-
-    // Open UI-09 Details & 6 Tabs
-    fireEvent.click(screen.getByRole('button', { name: 'التفاصيل والتبويبات (UI-09)' }));
-    expect(await screen.findByText(/المطورون المكلّفون على هذا التكامل/)).toBeInTheDocument();
-
-    // Verify all 6 tabs render live metadata
-    fireEvent.click(screen.getByRole('button', { name: 'الملفات (UI-10)' }));
+    // Open UI-09 Details (opens directly on Files tab without Developers tab)
+    fireEvent.click(screen.getByRole('button', { name: 'التفاصيل' }));
     expect(await screen.findByText('مواصفة OpenAPI')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'المطورون والنطاق' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'المراجعات (UI-11)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'المراجعات' }));
     expect(await screen.findByText('المراجعة المعمارية')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'طلبات التغيير (UI-13)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'طلبات التغيير' }));
     expect(await screen.findByText('تحديث حزمة API')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'السجل والنشر (UI-14)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'السجل' }));
     expect(await screen.findByText('INTEGRATION_CREATED')).toBeInTheDocument();
 
-    // Back to Developers tab and open StandaloneFormPage (never Modal) for D05 assignment
-    fireEvent.click(screen.getByRole('button', { name: 'المطورون والنطاق' }));
-    fireEvent.click(screen.getByRole('button', { name: 'إدارة المطورين (D05)' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-
-    const devCheckbox = await screen.findByRole('checkbox', { name: /سارة المطور/ });
-    fireEvent.click(devCheckbox);
-    fireEvent.click(screen.getByRole('button', { name: 'حفظ مطوري التكامل' }));
-
-    const dlg = await screen.findByRole('dialog');
-    expect(within(dlg).getByText('تم تحديث مطوري التكامل')).toBeInTheDocument();
-    fireEvent.click(within(dlg).getByRole('button', { name: 'إغلاق نافذة الرسالة' }));
-    expect(captured.devSaved).toBe(true);
-    expect(captured.assignedIds).toContain('dev-s07-1');
+    expect(captured.devSaved).toBe(false);
 
     // U01 Language Switch AR -> EN seamlessly updates details view & topbar
-    fireEvent.click(screen.getByRole('button', { name: 'EN' }));
-    expect(await screen.findByText('Assigned Integration Developers (D05)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'تبديل لغة الواجهة' }));
+    expect(await screen.findByText('Integration Information')).toBeInTheDocument();
   });
 });
 

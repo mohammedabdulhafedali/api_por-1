@@ -3,15 +3,12 @@ import { ApiProblemError } from '../../api/authApi';
 import {
   EligibleIntegrationDocument,
   IntegrationDetailsResponse,
-  IntegrationDeveloperItem,
   IntegrationItem,
   createIntegration,
   deleteIntegration,
   getIntegrationDetails,
   listEligibleIntegrationDocuments,
-  listIntegrationAssignableUsers,
   listIntegrations,
-  replaceIntegrationDevelopers,
 } from '../../api/documentsAndIntegrationsApi';
 import {
   createDraftDocumentRevision,
@@ -94,7 +91,6 @@ type PageMode =
   | 'list'
   | 'create'
   | 'details'
-  | 'assign-devs'
   | 'create-version'
   | 'upload-file'
   | 'create-working-copy'
@@ -104,7 +100,7 @@ type PageMode =
   | 'edit-change-request'
   | 'notifications'
   | 'publish-revision';
-type DetailsTab = 'developers' | 'files' | 'revisions' | 'versions' | 'changes' | 'publishing' | 'audit';
+type DetailsTab = 'overview' | 'files' | 'revisions' | 'versions' | 'changes' | 'publishing' | 'audit';
 
 interface ModalState {
   variant: 'success' | 'warning' | 'error' | 'confirm';
@@ -123,7 +119,7 @@ const COPY = {
     noCreateTitle: 'صلاحية إنشاء التكامل غير متوفرة',
     noCreateDesc: 'يتطلب إنشاء تكامل جديد توفر صلاحية integrations.create.',
     addBtn: 'إضافة تكامل',
-    searchPlaceholder: 'ابحث بالرمز المرجعي أو عنوان الوثيقة أو مجموعة API...',
+    searchPlaceholder: 'ابحث بعنوان الوثيقة أو مجموعة API...',
     searchAria: 'البحث في التكاملات',
     scopeFilterAria: 'تصفية حسب نطاق التكليف',
     scopeAll: 'كل التكاملات المصرح بعرضها',
@@ -468,7 +464,7 @@ const COPY = {
     noCreateTitle: 'Missing integration create permission',
     noCreateDesc: 'Creating an integration requires integrations.create permission.',
     addBtn: 'Create Integration',
-    searchPlaceholder: 'Search by reference code, document title, or API group...',
+    searchPlaceholder: 'Search by document title or API group...',
     searchAria: 'Search integrations',
     scopeFilterAria: 'Filter by developer scope',
     scopeAll: 'All visible integrations',
@@ -819,7 +815,6 @@ export function IntegrationsPage({
   const canViewGlobal = permSet.has('integrations.view');
   const canCreateGlobal = permSet.has('integrations.create');
   const canDeleteGlobal = permSet.has('integrations.delete');
-  const canAssignGlobal = permSet.has('integrations.assign_developer');
   const canViewVersionsGlobal = permSet.has('versions.view');
   const canViewFilesGlobal = permSet.has('files.view');
   const canViewWorkflowsGlobal = permSet.has('workflows.view');
@@ -833,9 +828,8 @@ export function IntegrationsPage({
     setMode(initialMode);
   }, [initialMode]);
 
-  const [activeTab, setActiveTab] = useState<DetailsTab>('developers');
+  const [activeTab, setActiveTab] = useState<DetailsTab>('files');
   const [searchQuery, setSearchQuery] = useState('');
-  const [scopeFilter, setScopeFilter] = useState('');
   const [page, setPage] = useState(1);
   const [items, setItems] = useState<IntegrationItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -846,10 +840,7 @@ export function IntegrationsPage({
   const [modal, setModal] = useState<ModalState | null>(null);
 
   const [eligibleDocs, setEligibleDocs] = useState<EligibleIntegrationDocument[]>([]);
-  const [assignableUsers, setAssignableUsers] = useState<Array<{ id: string; fullName: string; email: string }>>([]);
   const [selectedDocId, setSelectedDocId] = useState('');
-  const [refCode, setRefCode] = useState('');
-  const [selectedDevIds, setSelectedDevIds] = useState<Set<string>>(new Set());
   const [details, setDetails] = useState<IntegrationDetailsResponse | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -929,9 +920,8 @@ export function IntegrationsPage({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const assignedToMe = scopeFilter === 'assigned' ? true : null;
       const res = await listIntegrations(
-        { page, pageSize: 10, search: searchQuery, assignedToMe },
+        { page, pageSize: 10, search: searchQuery, assignedToMe: null },
         lang
       );
       setItems(res.items);
@@ -946,22 +936,18 @@ export function IntegrationsPage({
     } finally {
       setLoading(false);
     }
-  }, [canViewGlobal, lang, onSessionExpired, page, scopeFilter, searchQuery]);
+  }, [canViewGlobal, lang, onSessionExpired, page, searchQuery]);
 
   const loadCreateLookups = useCallback(async () => {
-    if (!canCreateGlobal && !canViewGlobal) return;
+    if (!canCreateGlobal) return;
     try {
-      const [docs, users] = await Promise.all([
-        canCreateGlobal ? listEligibleIntegrationDocuments(lang) : Promise.resolve([]),
-        canViewGlobal || canCreateGlobal ? listIntegrationAssignableUsers(lang) : Promise.resolve([]),
-      ]);
+      const docs = await listEligibleIntegrationDocuments(lang);
       setEligibleDocs(docs);
-      setAssignableUsers(users);
       setSelectedDocId((prev) => prev || docs[0]?.documentId || '');
     } catch {
       // Secondary load failures surface on save attempt
     }
-  }, [canCreateGlobal, canViewGlobal, lang]);
+  }, [canCreateGlobal, lang]);
 
   useEffect(() => {
     void loadIntegrations();
@@ -973,8 +959,6 @@ export function IntegrationsPage({
 
   const openCreate = () => {
     setFormError(null);
-    setRefCode('');
-    setSelectedDevIds(new Set());
     void loadCreateLookups();
     setMode('create');
   };
@@ -1142,7 +1126,7 @@ export function IntegrationsPage({
     selectedWorkspaceVersionId,
   ]);
 
-  const openDetails = async (integrationId: string, initialTab: DetailsTab = 'developers') => {
+  const openDetails = async (integrationId: string, initialTab: DetailsTab = 'files') => {
     setMode('details');
     setActiveTab(initialTab);
     setVersionsData(null);
@@ -1157,27 +1141,6 @@ export function IntegrationsPage({
     } catch (err) {
       setMode('list');
       handleApiError(err, c.detailsTitle);
-    } finally {
-      setDetailsLoading(false);
-    }
-  };
-
-  const openAssignDevelopers = async (row: IntegrationItem) => {
-    setSelectedDevIds(new Set((row.assignedDevelopers ?? []).map((d) => d.userId)));
-    setFormError(null);
-    setMode('assign-devs');
-    setDetailsLoading(true);
-    try {
-      const full = await getIntegrationDetails(row.id, lang);
-      setDetails(full);
-      setSelectedDevIds(new Set(full.summary.assignedDevelopers.map((d) => d.userId)));
-      if (assignableUsers.length === 0) {
-        const users = await listIntegrationAssignableUsers(lang);
-        setAssignableUsers(users);
-      }
-    } catch (err) {
-      setMode('list');
-      handleApiError(err, c.assignTitle);
     } finally {
       setDetailsLoading(false);
     }
@@ -1200,8 +1163,7 @@ export function IntegrationsPage({
       await createIntegration(
         {
           documentId: selectedDocId,
-          referenceCode: refCode.trim() ? refCode.trim() : null,
-          developerUserIds: Array.from(selectedDevIds),
+          referenceCode: null,
         },
         lang
       );
@@ -1210,24 +1172,6 @@ export function IntegrationsPage({
       await Promise.all([loadIntegrations(), loadCreateLookups()]);
     } catch (err) {
       handleApiError(err, c.createTitle);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleSaveDevelopers = async () => {
-    if (!details) return;
-    setSubmitting(true);
-    try {
-      await replaceIntegrationDevelopers(details.summary.id, Array.from(selectedDevIds), lang);
-      setModal({ variant: 'success', title: c.devsUpdatedTitle, message: c.devsUpdatedMsg });
-      const refreshed = await getIntegrationDetails(details.summary.id, lang);
-      setDetails(refreshed);
-      setMode('details');
-      setActiveTab('developers');
-      await loadIntegrations();
-    } catch (err) {
-      handleApiError(err, c.assignTitle);
     } finally {
       setSubmitting(false);
     }
@@ -1938,11 +1882,6 @@ export function IntegrationsPage({
 
   const integrationColumns: DataTableColumn<IntegrationItem>[] = [
     {
-      key: 'ref',
-      header: c.colRef,
-      render: (row) => <code className="ltr-code">{row.referenceCode}</code>,
-    },
-    {
       key: 'doc',
       header: c.colDoc,
       render: (row) => <strong>{row.derivedTitle}</strong>,
@@ -1951,18 +1890,6 @@ export function IntegrationsPage({
       key: 'group',
       header: c.colGroup,
       render: (row) => <span>{row.apiGroupName}</span>,
-    },
-    {
-      key: 'devs',
-      header: c.colDevs,
-      render: (row) =>
-        (row.assignedDevelopers ?? []).length === 0 ? (
-          <span className="smalltxt dim">{c.noDevsLabel}</span>
-        ) : (
-          <span className="smalltxt">
-            {(row.assignedDevelopers ?? []).map((dev) => dev.fullName).join('، ')}
-          </span>
-        ),
     },
     {
       key: 'versions',
@@ -1989,13 +1916,6 @@ export function IntegrationsPage({
               label={c.detailsBtn}
               onClick={() => void openDetails(row.id)}
             />
-            {canAssignGlobal && myDocPerms.has('doc.assign') && (
-              <RowActionButton
-                icon="users"
-                label={c.assignDevsBtn}
-                onClick={() => void openAssignDevelopers(row)}
-              />
-            )}
             {canDeleteGlobal && myDocPerms.has('doc.manage_integration') && (
               <RowActionButton
                 icon="trash"
@@ -2011,39 +1931,12 @@ export function IntegrationsPage({
     },
   ];
 
-  const renderDeveloperRow = (dev: IntegrationDeveloperItem) => (
-    <tr key={dev.userId}>
-      <td>
-        <strong>{dev.fullName}</strong>
-        <div className="muted-cell-text">
-          <code className="ltr-code">{dev.email}</code>
-        </div>
-      </td>
-      <td>
-        <div className="badge-wrap-list">
-          <StatusBadge variant={dev.hasDocView ? 'success' : 'danger'}>
-            {`${c.aclView}: ${dev.hasDocView ? '✓' : '✕'}`}
-          </StatusBadge>
-          <StatusBadge variant={dev.hasDocFilesManage ? 'success' : 'neutral'}>
-            {`${c.aclFiles}: ${dev.hasDocFilesManage ? '✓' : '✕'}`}
-          </StatusBadge>
-          <StatusBadge variant={dev.hasDocVersionManage ? 'success' : 'neutral'}>
-            {`${c.aclVersions}: ${dev.hasDocVersionManage ? '✓' : '✕'}`}
-          </StatusBadge>
-          <StatusBadge variant={dev.hasDocChange ? 'success' : 'neutral'}>
-            {`${c.aclChange}: ${dev.hasDocChange ? '✓' : '✕'}`}
-          </StatusBadge>
-        </div>
-      </td>
-    </tr>
-  );
-
   return (
     <>
       {mode === 'create-version' && details ? (
         <StandaloneFormPage
           modeBadgeLabel={c.versionsCreateBadge}
-          formTitle={`${c.versionsCreateTitle}: ${details.summary.derivedTitle} (${details.summary.referenceCode})`}
+          formTitle={`${c.versionsCreateTitle}: ${details.summary.derivedTitle}`}
           formSubtitle={c.versionsCreateSub}
           backButtonLabel={c.backDetailsBtn}
           submitButtonLabel={c.versionsSaveBtn}
@@ -2292,9 +2185,6 @@ export function IntegrationsPage({
                     <tr key={item.stageId}>
                       <td>
                         <strong>{item.derivedTitle}</strong>
-                        <div className="muted-cell-text">
-                          <code className="ltr-code">{item.referenceCode}</code>
-                        </div>
                       </td>
                       <td>
                         <code className="ltr-code">
@@ -2587,45 +2477,6 @@ export function IntegrationsPage({
             );
           })()}
         </StandaloneFormPage>
-      ) : mode === 'assign-devs' && details ? (
-        <StandaloneFormPage
-          modeBadgeLabel={c.assignBadge}
-          formTitle={`${c.assignTitle}: ${details.summary.derivedTitle} (${details.summary.referenceCode})`}
-          formSubtitle={c.assignFormSub}
-          backButtonLabel={c.backDetailsBtn}
-          submitButtonLabel={c.saveDevsBtn}
-          cancelButtonLabel={c.cancelBtn}
-          isSubmitting={submitting}
-          onBack={() => setMode('details')}
-          onCancel={() => setMode('details')}
-          onSubmit={() => void handleSaveDevelopers()}
-        >
-          {detailsLoading ? (
-            <LoadingState title={commonStrings.tableLoadingTitle} />
-          ) : (
-            <div className="badge-wrap-list" style={{ gap: 12 }}>
-              {assignableUsers.map((u) => (
-                <label key={u.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <input
-                    type="checkbox"
-                    checked={selectedDevIds.has(u.id)}
-                    onChange={() =>
-                      setSelectedDevIds((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(u.id)) next.delete(u.id);
-                        else next.add(u.id);
-                        return next;
-                      })
-                    }
-                  />
-                  <span>
-                    {u.fullName} ({u.email})
-                  </span>
-                </label>
-              ))}
-            </div>
-          )}
-        </StandaloneFormPage>
       ) : mode === 'details' ? (
         <div>
           {detailsLoading || !details ? (
@@ -2642,9 +2493,6 @@ export function IntegrationsPage({
               <div className="panel">
                 <div className="row between wrap">
                   <div>
-                    <div className="eyebrow">
-                      <code className="ltr-code">{details.summary.referenceCode}</code>
-                    </div>
                     <div style={{ fontSize: '20px', fontWeight: 850 }}>{details.summary.derivedTitle}</div>
                     <div className="item-sub">
                       {`${c.groupLabel}: ${details.summary.apiGroupName} · `}
@@ -2655,17 +2503,8 @@ export function IntegrationsPage({
                         details.publicationsCount
                       )}
                     </div>
-                    <div className="item-sub" style={{ marginTop: 9 }}>
-                      <b>{lang === 'ar' ? 'المطورون المسؤولون:' : 'Responsible Developers:'}</b>{' '}
-                      {details.summary.assignedDevelopers.length === 0
-                        ? c.noDevsLabel
-                        : details.summary.assignedDevelopers.map((d) => d.fullName).join('، ')}
-                    </div>
                   </div>
                   <div className="row wrap">
-                    <StatusBadge variant={details.summary.isCurrentUserAssignedDeveloper ? 'info' : 'neutral'}>
-                      {details.summary.isCurrentUserAssignedDeveloper ? c.scopeAssignedBadge : c.scopeViewOnlyBadge}
-                    </StatusBadge>
                     <StatusBadge variant={formatStateBadge(details.summary.documentState).variant}>
                       {formatStateBadge(details.summary.documentState).label}
                     </StatusBadge>
@@ -2676,7 +2515,6 @@ export function IntegrationsPage({
                 <div className="tabs" style={{ marginTop: 18, marginBottom: 0 }}>
                   {(
                     [
-                      ['developers', c.tabDevelopers],
                       ['files', c.tabFiles],
                       ['revisions', c.tabRevisions],
                       ['versions', c.tabVersions],
@@ -2768,51 +2606,6 @@ export function IntegrationsPage({
               <section className="surface-card panel">
 
               {/* Tab Content */}
-              {activeTab === 'developers' && (
-                <div>
-                  <div className="card-header-row" style={{ marginBottom: 10 }}>
-                    <div>
-                      <h3 className="card-title heading-font">{c.intDevsTitle}</h3>
-                    </div>
-                    {canAssignGlobal && (details.summary.myDocumentPermissions ?? []).includes('doc.assign') && (
-                      <Button variant="primary" size="sm" onClick={() => void openAssignDevelopers(details.summary)}>
-                        {c.assignDevsBtn}
-                      </Button>
-                    )}
-                  </div>
-                  <div className="table-scroll-container" style={{ marginBottom: 18 }}>
-                    <table className="data-table">
-                      <tbody>
-                        {details.summary.assignedDevelopers.length === 0 ? (
-                          <tr>
-                            <td>{c.noDevsLabel}</td>
-                          </tr>
-                        ) : (
-                          details.summary.assignedDevelopers.map(renderDeveloperRow)
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  <h3 className="card-title heading-font" style={{ marginBottom: 8 }}>
-                    {c.docDevsTitle}
-                  </h3>
-                  <div className="table-scroll-container">
-                    <table className="data-table">
-                      <tbody>
-                        {details.documentDevelopers.length === 0 ? (
-                          <tr>
-                            <td>{c.noDevsLabel}</td>
-                          </tr>
-                        ) : (
-                          details.documentDevelopers.map(renderDeveloperRow)
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
               {activeTab === 'files' && (
                 <div>
                   {details.requirementRules.length === 0 ? (
@@ -4009,39 +3802,6 @@ export function IntegrationsPage({
             </div>
           )}
 
-          <FormField id="int-ref-code" label={c.refCodeLabel}>
-            <TextInput
-              id="int-ref-code"
-              ltrCode
-              value={refCode}
-              placeholder={c.refCodePlaceholder}
-              onChange={(e) => setRefCode(e.target.value)}
-            />
-          </FormField>
-
-          <div style={{ marginTop: 14 }}>
-            <FormField id="int-initial-devs" label={c.initialDevsLabel}>
-              <div className="badge-wrap-list" style={{ gap: 10 }}>
-                {assignableUsers.map((u) => (
-                  <label key={u.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    <input
-                      type="checkbox"
-                      checked={selectedDevIds.has(u.id)}
-                      onChange={() =>
-                        setSelectedDevIds((prev) => {
-                          const next = new Set(prev);
-                          if (next.has(u.id)) next.delete(u.id);
-                          else next.add(u.id);
-                          return next;
-                        })
-                      }
-                    />
-                    <span>{u.fullName}</span>
-                  </label>
-                ))}
-              </div>
-            </FormField>
-          </div>
         </StandaloneFormPage>
       ) : (
         <section className="surface-card panel clean-table-panel">
@@ -4053,14 +3813,6 @@ export function IntegrationsPage({
                 searchAriaLabel={c.searchAria}
                 onSearchChange={(val) => {
                   setSearchQuery(val);
-                  setPage(1);
-                }}
-                filterValue={scopeFilter}
-                filterAriaLabel={c.scopeFilterAria}
-                filterPlaceholder={c.scopeAll}
-                filterOptions={[{ value: 'assigned', label: c.scopeAssigned }]}
-                onFilterChange={(val) => {
-                  setScopeFilter(val);
                   setPage(1);
                 }}
               />

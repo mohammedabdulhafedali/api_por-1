@@ -236,37 +236,27 @@ describe('Sprint S06 API Documents, Document ACL & 1:1 Integrations (UI-21, UI-0
     vi.stubGlobal('fetch', fetchMock);
     render(<App initialAuthenticatedUser={S06_USER} />);
 
-    // Open UI-07 Create API Document -> verifies derived title preview & NO file upload input
-    fireEvent.click(screen.getByRole('button', { name: /وثائق API/ }));
-    fireEvent.click(screen.getByRole('button', { name: /إضافة وثيقة API/ }));
+    // UI-21 API Documents is already active for S06_USER -> open UI-07 Create API Document
+    fireEvent.click(await screen.findByRole('button', { name: 'إضافة وثيقة API' }));
 
     expect(await screen.findByText(/BillingCore ← مصرف تجريبي أ/)).toBeInTheDocument();
     expect(document.querySelector('input[type="file"]')).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'مطور التكامل' })).not.toBeInTheDocument();
 
-    // Assign developer checkbox and submit
-    fireEvent.click(screen.getByRole('checkbox', { name: 'مطور التكامل' }));
-    fireEvent.click(screen.getByRole('button', { name: 'حفظ وإنشاء الوثيقة' }));
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
 
     const docDlg = await screen.findByRole('dialog');
     fireEvent.click(within(docDlg).getByRole('button', { name: 'إغلاق نافذة الرسالة' }));
     expect(await screen.findByText('BillingCore ← مصرف تجريبي أ')).toBeInTheDocument();
 
-    // Open UI-21A / U02 Document Access Matrix -> verifies assigned developer badge + all matrix cells
-    fireEvent.click(screen.getByRole('button', { name: 'الصلاحيات' }));
-    expect(await screen.findByText(/مصفوفة المستخدمين الكاملة والنتيجة الفعلية/)).toBeInTheDocument();
-    expect(screen.getByText('مطوّر مكلّف')).toBeInTheDocument();
-    expect(screen.getAllByText('doc.manage_integration').length).toBeGreaterThanOrEqual(2);
-
-    fireEvent.click(screen.getByRole('button', { name: 'حفظ صلاحيات الوثيقة' }));
-    const confirmAclDlg = await screen.findByRole('dialog');
-    fireEvent.click(within(confirmAclDlg).getByRole('button', { name: 'إغلاق نافذة الرسالة' }));
-    await screen.findByText('تم تحديث صلاحيات الوثيقة');
-    const savedAclDlg = await screen.findByRole('dialog');
-    fireEvent.click(within(savedAclDlg).getByRole('button', { name: 'إغلاق نافذة الرسالة' }));
-    expect(captured.aclSaved).toBe(true);
+    // Option 1 unification: ACL and developer assignment buttons are removed from API Documents table
+    expect(screen.queryByRole('button', { name: 'الصلاحيات' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'المطورون' })).not.toBeInTheDocument();
+    expect(captured.aclSaved).toBe(false);
 
     // Open Integrations UI-08 -> create 1:1 Integration from eligible doc
-    fireEvent.click(screen.getByRole('button', { name: /التكاملات/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'التكاملات' }));
+    fireEvent.click(screen.getByRole('button', { name: /UI-22/ }));
     fireEvent.click(screen.getByRole('button', { name: /إضافة تكامل/ }));
     expect(await screen.findByText(/إنشاء تكامل مرتبط بوثيقة API/)).toBeInTheDocument();
 
@@ -274,7 +264,8 @@ describe('Sprint S06 API Documents, Document ACL & 1:1 Integrations (UI-21, UI-0
     const intDlg = await screen.findByRole('dialog');
     fireEvent.click(within(intDlg).getByRole('button', { name: 'إغلاق نافذة الرسالة' }));
     expect(captured.integrationCreated).toBe(true);
-    expect(await screen.findByText('INT-20261124-ABC123')).toBeInTheDocument();
+    expect(await screen.findByText('BillingCore ← مصرف تجريبي أ')).toBeInTheDocument();
+    expect(screen.queryByText('INT-20261124-ABC123')).not.toBeInTheDocument();
   });
 });
 

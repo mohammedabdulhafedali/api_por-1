@@ -108,14 +108,14 @@ export const SIDEBAR_GROUPS: NavGroupSpec[] = [
     label: { ar: 'الإدارة', en: 'Administration' },
     items: [
       {
-        id: 'UI-15',
-        label: { ar: 'المستخدمون', en: 'Users' },
-        routePreview: '/admin/users',
-      },
-      {
         id: 'UI-25',
         label: { ar: 'الأدوار والصلاحيات', en: 'Roles & Permissions' },
         routePreview: '/admin/roles-permissions',
+      },
+      {
+        id: 'UI-15',
+        label: { ar: 'المستخدمون', en: 'Users' },
+        routePreview: '/admin/users',
       },
       {
         id: 'UI-16',
@@ -129,14 +129,14 @@ export const SIDEBAR_GROUPS: NavGroupSpec[] = [
     label: { ar: 'وثائق API', en: 'API Documents' },
     items: [
       {
-        id: 'UI-21',
-        label: { ar: 'وثائق API', en: 'API Documents' },
-        routePreview: '/api-documents',
-      },
-      {
         id: 'UI-04G',
         label: { ar: 'مجموعة واجهات API', en: 'API Interface Groups' },
         routePreview: '/api-documents/groups',
+      },
+      {
+        id: 'UI-21',
+        label: { ar: 'وثائق API', en: 'API Documents' },
+        routePreview: '/api-documents',
       },
     ],
   },

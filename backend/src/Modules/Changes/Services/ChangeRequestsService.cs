@@ -66,10 +66,8 @@ public sealed class ChangeRequestsService(
             "CHANGE_REQUESTS_LIST_DENIED",
             cancellationToken);
 
-        var isAssignedDev = await documentAuthorization.IsUserAssignedDeveloperAsync(
-            access.Actor.Id, integration.DocumentId, integration.Id, cancellationToken);
         bool DocAllows(string code) => access.EffectivePermissions.TryGetValue(code, out var result) && result.Allowed;
-        var canActOnChanges = isAssignedDev && !string.Equals(access.Document.State, "ARCHIVED", StringComparison.OrdinalIgnoreCase);
+        var canActOnChanges = !string.Equals(access.Document.State, "ARCHIVED", StringComparison.OrdinalIgnoreCase);
 
         var canCreate = canActOnChanges && DocAllows(DocumentPermissionCatalog.ChangeCreate) && await serverAuthorization.HasGeneralPermissionAsync(actorPrincipal, "changes.create", cancellationToken);
         var canEdit = canActOnChanges && DocAllows(DocumentPermissionCatalog.ChangeEdit) && await serverAuthorization.HasGeneralPermissionAsync(actorPrincipal, "changes.edit", cancellationToken);
@@ -156,7 +154,7 @@ public sealed class ChangeRequestsService(
             "CHANGE_REQUEST_CREATE_DENIED",
             cancellationToken);
 
-        await EnsureAssignedDeveloperAndNotArchivedAsync(access, integration, "CHANGE_REQUEST_CREATE_DENIED", cancellationToken);
+        EnsureDocumentNotArchived(access);
 
         var sourceRevision = await (
             from rev in dbContext.DocumentRevisions.AsNoTracking()
@@ -283,7 +281,7 @@ public sealed class ChangeRequestsService(
             "CHANGE_REQUEST_EDIT_DENIED",
             cancellationToken);
 
-        await EnsureAssignedDeveloperAndNotArchivedAsync(access, integration, "CHANGE_REQUEST_EDIT_DENIED", cancellationToken);
+        EnsureDocumentNotArchived(access);
 
         if (!IsEditableStatus(cr.Status))
         {
@@ -357,7 +355,7 @@ public sealed class ChangeRequestsService(
             "CHANGE_REQUEST_SUBMIT_DENIED",
             cancellationToken);
 
-        await EnsureAssignedDeveloperAndNotArchivedAsync(access, integration, "CHANGE_REQUEST_SUBMIT_DENIED", cancellationToken);
+        EnsureDocumentNotArchived(access);
 
         if (!IsEditableStatus(cr.Status))
         {
@@ -424,35 +422,13 @@ public sealed class ChangeRequestsService(
         return new SubmitChangeRequestResponse(dtos[0], workflowRunId, traceId);
     }
 
-    private async Task EnsureAssignedDeveloperAndNotArchivedAsync(
-        AuthorizedDocumentAccess access,
-        IntegrationEntity integration,
-        string auditOp,
-        CancellationToken cancellationToken)
+    private static void EnsureDocumentNotArchived(AuthorizedDocumentAccess access)
     {
         if (string.Equals(access.Document.State, "ARCHIVED", StringComparison.OrdinalIgnoreCase))
         {
             throw ApiContractException.UnprocessableEntity(
                 messageAr: "الوثيقة مؤرشفة؛ لا يُسمح بإنشاء أو تعديل طلبات تغيير.",
                 messageEn: "API document is ARCHIVED; change requests cannot be modified.");
-        }
-
-        var isAssigned = await documentAuthorization.IsUserAssignedDeveloperAsync(
-            access.Actor.Id, integration.DocumentId, integration.Id, cancellationToken);
-        if (!isAssigned)
-        {
-            await serverAuthorization.WriteAuditEventAsync(
-                access.Actor.Id,
-                auditOp,
-                "INTEGRATION",
-                integration.Id,
-                "DENIED",
-                new { reason = "NOT_ASSIGNED_DEVELOPER" },
-                cancellationToken);
-
-            throw ApiContractException.Forbidden(
-                messageAr: "هذا الإجراء مقتصر على المطوّرين المكلّفين على هذا التكامل.",
-                messageEn: "This action requires being an assigned developer on this integration.");
         }
     }
 

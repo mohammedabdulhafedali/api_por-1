@@ -11,13 +11,11 @@ import {
   deleteApiDocument,
   getDocumentLookups,
   listApiDocuments,
-  replaceDocumentDevelopers,
   updateApiDocument,
 } from '../../api/documentsAndIntegrationsApi';
 import { AppLanguage, UI_STRINGS } from '../../constants/uiBaseline';
 import {
   BackIconButton,
-  Button,
   CentralModalDialog,
   DataTable,
   DataTableColumn,
@@ -31,7 +29,6 @@ import {
   StandaloneFormPage,
   StatusBadge,
 } from '../ui';
-import { DocumentAccessMatrixPage } from './DocumentAccessMatrixPage';
 
 interface ApiDocumentsPageProps {
   lang: AppLanguage;
@@ -40,7 +37,7 @@ interface ApiDocumentsPageProps {
   onSessionExpired: () => void;
 }
 
-type PageMode = 'list' | 'create' | 'edit' | 'details' | 'developers' | 'access';
+type PageMode = 'list' | 'create' | 'edit' | 'details';
 
 interface ModalState {
   variant: 'success' | 'error' | 'confirm';
@@ -228,9 +225,6 @@ export function ApiDocumentsPage({
   const canCreateGlobal = permSet.has('api_documents.create');
   const canEditGlobal = permSet.has('api_documents.edit');
   const canDeleteGlobal = permSet.has('api_documents.delete');
-  const canAssignGlobal = permSet.has('api_documents.assign_developer');
-  const canViewAclGlobal = permSet.has('documents.permissions.view');
-  const canManageAclGlobal = permSet.has('documents.permissions.manage');
 
   const [mode, setMode] = useState<PageMode>(initialMode);
   useEffect(() => {
@@ -262,7 +256,6 @@ export function ApiDocumentsPage({
   const [changePolicyId, setChangePolicyId] = useState('');
   const [publicationOption, setPublicationOption] = useState<DocumentPublicationOption>('MANUAL');
   const [docState, setDocState] = useState<DocumentState>('ACTIVE');
-  const [selectedDevIds, setSelectedDevIds] = useState<Set<string>>(new Set());
   const [formError, setFormError] = useState<string | null>(null);
 
   const handleApiError = useCallback(
@@ -335,7 +328,6 @@ export function ApiDocumentsPage({
     setChangePolicyId(lk?.changePolicies[0]?.id ?? '');
     setPublicationOption('MANUAL');
     setDocState('ACTIVE');
-    setSelectedDevIds(new Set());
     setFormError(null);
   }, []);
 
@@ -374,13 +366,6 @@ export function ApiDocumentsPage({
     setMode('edit');
   };
 
-  const openDevelopers = (doc: ApiDocumentItem) => {
-    setSelectedDoc(doc);
-    setSelectedDevIds(new Set(doc.assignedDevelopers.map((d) => d.userId)));
-    setFormError(null);
-    setMode('developers');
-  };
-
   const derivedTitlePreview = useMemo(() => {
     const provList =
       providerKind === 'INTERNAL' ? lookups?.internalProviders ?? [] : lookups?.externalProviders ?? [];
@@ -393,32 +378,8 @@ export function ApiDocumentsPage({
     return `${provName} ← ${consName}`;
   }, [consumerId, consumerKind, lookups, providerId, providerKind]);
 
-  const toggleDeveloper = (userId: string) => {
-    setSelectedDevIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(userId)) next.delete(userId);
-      else next.add(userId);
-      return next;
-    });
-  };
-
   const handleSubmitForm = async () => {
     setFormError(null);
-
-    if (mode === 'developers' && selectedDoc) {
-      setSubmitting(true);
-      try {
-        await replaceDocumentDevelopers(selectedDoc.id, Array.from(selectedDevIds), lang);
-        setModal({ variant: 'success', title: c.updatedTitle, message: c.updatedMsg });
-        setMode('list');
-        await loadDocuments();
-      } catch (err) {
-        handleApiError(err, c.devsTitle);
-      } finally {
-        setSubmitting(false);
-      }
-      return;
-    }
 
     if (!providerId || !consumerId || !apiGroupId || !reqTemplateId || !approvalRouteId || !changePolicyId) {
       setFormError(c.validationRequired);
@@ -445,7 +406,6 @@ export function ApiDocumentsPage({
             changePolicyId,
             publicationOption,
             state: docState,
-            developerUserIds: Array.from(selectedDevIds),
           },
           lang
         );
@@ -505,19 +465,6 @@ export function ApiDocumentsPage({
     });
   };
 
-  if (mode === 'access' && selectedDoc) {
-    return (
-      <DocumentAccessMatrixPage
-        lang={lang}
-        documentId={selectedDoc.id}
-        canManageAcl={canManageAclGlobal && selectedDoc.myDocumentPermissions.includes('doc.access.manage')}
-        onBack={() => setMode('list')}
-        onSessionExpired={onSessionExpired}
-        onAccessUpdated={() => void loadDocuments()}
-      />
-    );
-  }
-
   if (mode === 'create' && !canCreateGlobal) {
     return (
       <section className="surface-card">
@@ -544,18 +491,6 @@ export function ApiDocumentsPage({
       key: 'group',
       header: c.colGroup,
       render: (row) => <span>{row.apiGroupName}</span>,
-    },
-    {
-      key: 'devs',
-      header: c.colDevs,
-      render: (row) =>
-        row.assignedDevelopers.length === 0 ? (
-          <span className="smalltxt dim">{c.noDevsLabel}</span>
-        ) : (
-          <span className="smalltxt">
-            {row.assignedDevelopers.map((dev) => dev.fullName).join('، ')}
-          </span>
-        ),
     },
     {
       key: 'integration',
@@ -587,23 +522,6 @@ export function ApiDocumentsPage({
                 icon="edit"
                 label={c.editBtn}
                 onClick={() => openEdit(row)}
-              />
-            )}
-            {canAssignGlobal && myDocPerms.has('doc.assign') && (
-              <RowActionButton
-                icon="users"
-                label={c.devsBtn}
-                onClick={() => openDevelopers(row)}
-              />
-            )}
-            {canViewAclGlobal && myDocPerms.has('doc.access.manage') && (
-              <RowActionButton
-                icon="shield"
-                label={c.accessBtn}
-                onClick={() => {
-                  setSelectedDoc(row);
-                  setMode('access');
-                }}
               />
             )}
             {canDeleteGlobal && myDocPerms.has('doc.delete') && (
@@ -662,36 +580,6 @@ export function ApiDocumentsPage({
             </div>
           </div>
         </section>
-      ) : mode === 'developers' && selectedDoc ? (
-        <StandaloneFormPage
-          modeBadgeLabel={c.devsBadge}
-          formTitle={`${c.devsTitle}: ${selectedDoc.derivedTitle}`}
-          formSubtitle={c.devsFormSub}
-          backButtonLabel={c.backBtn}
-          submitButtonLabel={submitting ? commonStrings.tableLoadingTitle : c.saveDevsBtn}
-          cancelButtonLabel={c.cancelBtn}
-          onBack={() => setMode('list')}
-          onCancel={() => setMode('list')}
-          onSubmit={() => void handleSubmitForm()}
-        >
-          <div className="badge-wrap-list" style={{ gap: 12 }}>
-            {(lookups?.activeUsers ?? []).map((u) => (
-              <label
-                key={u.id}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-              >
-                <input
-                  type="checkbox"
-                  checked={selectedDevIds.has(u.id)}
-                  onChange={() => toggleDeveloper(u.id)}
-                />
-                <span>
-                  {u.name} ({u.subtitle})
-                </span>
-              </label>
-            ))}
-          </div>
-        </StandaloneFormPage>
       ) : mode === 'create' || mode === 'edit' ? (
         <StandaloneFormPage
           modeBadgeLabel={mode === 'create' ? c.createBadge : c.editBadge}
@@ -870,28 +758,6 @@ export function ApiDocumentsPage({
               />
             </FormField>
           </div>
-
-          {mode === 'create' && (
-            <div style={{ marginTop: 16 }}>
-              <FormField id="doc-initial-devs" label={c.developersLabel}>
-                <div className="badge-wrap-list" style={{ gap: 10 }}>
-                  {(lookups?.activeUsers ?? []).map((u) => (
-                    <label
-                      key={u.id}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={selectedDevIds.has(u.id)}
-                        onChange={() => toggleDeveloper(u.id)}
-                      />
-                      <span>{u.name}</span>
-                    </label>
-                  ))}
-                </div>
-              </FormField>
-            </div>
-          )}
         </StandaloneFormPage>
       ) : (
         <section className="surface-card panel clean-table-panel">

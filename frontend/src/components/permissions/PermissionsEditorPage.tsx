@@ -10,6 +10,10 @@ import { resolveBulkColumnLabel } from '../../utils/permissionLabels';
 import { Button, CentralModalDialog, ErrorState, LoadingState, StandaloneFormPage } from '../ui';
 import { PermissionMatrixCell, PermissionMatrixRow, PermissionMatrixTable } from '../ui/PermissionMatrixTable';
 
+const RETIRED_SYSTEM_PERMISSION_CODES = new Set([
+  'api_documents.assign_developer',
+  'integrations.assign_developer',
+]);
 const SOURCE_LABELS: Record<string, [string, string]> = {
   ROLE_INHERITED: ['من الأدوار', 'From roles'], ROLE_GRANT: ['من الأدوار', 'From roles'],
   ROLE_REVOKE: ['منع من الدور', 'Denied by role'], ROLE_REVOKE_CONFLICT: ['منع بين الأدوار', 'Role deny takes precedence'],
@@ -115,11 +119,11 @@ export function PermissionsEditorPage({ kind, subjectId, subjectName, lang, acto
   const catalog = general?.catalog;
   const sections = useMemo(() => {
     if (!catalog) return [];
-    const result = catalog.screens.filter(s => catalog.permissions.some(p => p.screenId === s.id && p.resource !== 'document'));
+    const result = catalog.screens.filter(s => catalog.permissions.some(p => p.screenId === s.id && p.resource !== 'document' && !RETIRED_SYSTEM_PERMISSION_CODES.has(p.code)));
     return result.filter((s, index) => result.findIndex(x => x.groupId === s.groupId) === index);
   }, [catalog]);
   const activeSection = sections.some(s => s.groupId === section) ? section : sections[0]?.groupId;
-  const systemPermissions = (catalog?.permissions ?? []).filter(p => p.groupId === activeSection && p.resource !== 'document');
+  const systemPermissions = (catalog?.permissions ?? []).filter(p => p.groupId === activeSection && p.resource !== 'document' && !RETIRED_SYSTEM_PERMISSION_CODES.has(p.code));
   // A column is an action, not a collapsed list of permissions. Duplicate metadata
   // gets its own row below, so no permanent permission silently disappears on save.
   const systemColumns = (catalog?.columns ?? []).filter(c => systemPermissions.some(p => p.columnId === c.id));
