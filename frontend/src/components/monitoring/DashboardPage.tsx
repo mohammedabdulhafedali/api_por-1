@@ -16,8 +16,14 @@ import {
 import { getDashboardSummary } from '../../api/monitoringApi';
 import { getIntegrationPublications } from '../../api/publishingPortalApi';
 import { listIntegrationVersions } from '../../api/versionsFilesApi';
+import {
+  getWorkflowInbox,
+  submitWorkflowStageDecision,
+  WorkflowDecisionKind,
+  WorkflowInboxItem,
+} from '../../api/workflowsApi';
 import { AppLanguage } from '../../constants/uiBaseline';
-import { ErrorState, LoadingState } from '../ui';
+import { Button, ErrorState, LoadingState, StatusBadge } from '../ui';
 
 interface DashboardPageProps {
   lang: AppLanguage;
@@ -48,6 +54,11 @@ export function DashboardPage({
   const [apiRoutesCount, setApiRoutesCount] = useState(0);
   const [systemCards, setSystemCards] = useState<SystemCardViewModel[]>([]);
   const [collapsedMap, setCollapsedMap] = useState<Record<string, boolean>>({});
+  const [pendingTasks, setPendingTasks] = useState<WorkflowInboxItem[]>([]);
+  const [activeTask, setActiveTask] = useState<WorkflowInboxItem | null>(null);
+  const [decisionNotes, setDecisionNotes] = useState('');
+  const [decisionBusy, setDecisionBusy] = useState(false);
+  const [decisionError, setDecisionError] = useState<string | null>(null);
 
   const loadDashboardData = useCallback(async () => {
     setLoading(true);
@@ -187,6 +198,13 @@ export function DashboardPage({
       });
 
       setSystemCards(cards);
+
+      try {
+        const inboxRes = await getWorkflowInbox(lang);
+        setPendingTasks(inboxRes.items ?? []);
+      } catch {
+        setPendingTasks([]);
+      }
     } catch (err) {
       if ((err as ApiProblemError)?.status === 401) {
         onSessionExpired();
@@ -204,6 +222,36 @@ export function DashboardPage({
 
   const toggleCardDrawer = (id: string) => {
     setCollapsedMap((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const handleQuickDecision = async (decision: WorkflowDecisionKind) => {
+    if (!activeTask) return;
+    if ((decision === 'RETURN' || decision === 'REJECT') && !decisionNotes.trim()) {
+      setDecisionError(
+        lang === 'ar'
+          ? 'يرجى كتابة سبب الإرجاع أو الرفض في حقل الملاحظات.'
+          : 'Notes are required when returning or rejecting.'
+      );
+      return;
+    }
+    setDecisionBusy(true);
+    setDecisionError(null);
+    try {
+      await submitWorkflowStageDecision(
+        activeTask.runId,
+        activeTask.stageId,
+        { decision, notes: decisionNotes.trim() || null },
+        lang
+      );
+      setActiveTask(null);
+      setDecisionNotes('');
+      await loadDashboardData();
+    } catch (err) {
+      const apiErr = err as ApiProblemError;
+      setDecisionError(apiErr?.message ?? (lang === 'ar' ? 'تعذر حفظ القرار.' : 'Failed to submit decision.'));
+    } finally {
+      setDecisionBusy(false);
+    }
   };
 
   if (loading && systemCards.length === 0) {
@@ -287,6 +335,113 @@ export function DashboardPage({
           <strong className="ref-stat-num">{apiRoutesCount}</strong>
         </button>
       </div>
+
+      {pendingTasks.length > 0 && (
+        <section className="card" style={{ marginBottom: 18 }}>
+          <div className="card-header-row" style={{ marginBottom: 10 }}>
+            <h3 className="card-title heading-font">
+              {lang === 'ar' ? `المهام المعلقة بانتظار قرارك (${pendingTasks.length})` : `Pending Review Tasks (${pendingTasks.length})`}
+            </h3>
+          </div>
+          <div className="table-scroll-container">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>{lang === 'ar' ? 'التكامل والوثيقة' : 'Integration & Document'}</th>
+                  <th>{lang === 'ar' ? 'النوع' : 'Type'}</th>
+                  <th>{lang === 'ar' ? 'المرحلة والدور' : 'Stage & Role'}</th>
+                  <th>{lang === 'ar' ? 'الإجراء' : 'Action'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pendingTasks.map((task) => (
+                  <tr key={task.stageId}>
+                    <td>
+                      <strong>{task.derivedTitle}</strong>
+                      <div className="muted-cell-text">
+                        <code className="ltr-code">{task.referenceCode}</code>
+                      </div>
+                    </td>
+                    <td>
+                      <StatusBadge variant={task.changeRequestId ? 'info' : 'warning'}>
+                        {task.changeRequestId
+                          ? lang === 'ar' ? 'طلب تغيير' : 'Change Request'
+                          : lang === 'ar'
+                            ? `نسخة توثيق #${task.revisionNumber ?? 1}`
+                            : `Revision #${task.revisionNumber ?? 1}`}
+                      </StatusBadge>
+                    </td>
+                    <td>
+                      <div>{task.stageNameSnapshot}</div>
+                      <div className="muted-cell-text">{task.responsibleRoleName}</div>
+                    </td>
+                    <td>
+                      <div className="button-row">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={() => {
+                            setActiveTask(task);
+                            setDecisionNotes('');
+                            setDecisionError(null);
+                          }}
+                        >
+                          {lang === 'ar' ? 'اتخاذ قرار' : 'Decide'}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => onNavigateToScreen('UI-22')}
+                        >
+                          {lang === 'ar' ? 'فتح التكاملات' : 'Open'}
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {activeTask && (
+            <div style={{ marginTop: 14, padding: 14, border: '1px solid var(--border-subtle)', borderRadius: 10 }}>
+              <div style={{ marginBottom: 8 }}>
+                <strong>
+                  {lang === 'ar' ? 'اتخاذ قرار على: ' : 'Decision for: '}
+                  {activeTask.derivedTitle} — {activeTask.stageNameSnapshot}
+                </strong>
+              </div>
+              <textarea
+                className="text-input"
+                rows={2}
+                placeholder={lang === 'ar' ? 'اكتب ملاحظاتك هنا (إلزامية عند الإرجاع أو الرفض)...' : 'Enter notes (required for Return/Reject)...'}
+                value={decisionNotes}
+                onChange={(e) => setDecisionNotes(e.target.value)}
+                style={{ width: '100%', marginBottom: 8 }}
+              />
+              {decisionError && (
+                <p style={{ color: 'var(--danger-color, #ef4444)', marginBottom: 8, fontSize: 13 }}>
+                  {decisionError}
+                </p>
+              )}
+              <div className="button-row">
+                <Button variant="primary" size="sm" disabled={decisionBusy} onClick={() => void handleQuickDecision('APPROVE')}>
+                  {lang === 'ar' ? 'موافقة (APPROVE)' : 'Approve'}
+                </Button>
+                <Button variant="secondary" size="sm" disabled={decisionBusy} onClick={() => void handleQuickDecision('RETURN')}>
+                  {lang === 'ar' ? 'إرجاع (RETURN)' : 'Return'}
+                </Button>
+                <Button variant="danger" size="sm" disabled={decisionBusy} onClick={() => void handleQuickDecision('REJECT')}>
+                  {lang === 'ar' ? 'رفض (REJECT)' : 'Reject'}
+                </Button>
+                <Button variant="outline" size="sm" disabled={decisionBusy} onClick={() => setActiveTask(null)}>
+                  {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+                </Button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="ref-systems-grid">
         {systemCards.map((card) => {
