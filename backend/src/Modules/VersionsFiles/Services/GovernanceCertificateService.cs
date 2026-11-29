@@ -134,12 +134,18 @@ public sealed partial class GovernanceCertificateService(
         var providerName = "—";
         if (document.ProviderInternalSystemId.HasValue)
         {
-            providerName = await (
-                from ips in dbContext.InternalProviderSystems.AsNoTracking()
-                join cs in dbContext.CompanySystems.AsNoTracking() on ips.CompanySystemId equals cs.Id
-                where ips.Id == document.ProviderInternalSystemId.Value
-                select cs.Name
-            ).FirstOrDefaultAsync(cancellationToken) ?? "—";
+            providerName = await dbContext.CompanySystems
+                .AsNoTracking()
+                .Where(cs => cs.Id == document.ProviderInternalSystemId.Value)
+                .Select(cs => cs.Name)
+                .FirstOrDefaultAsync(cancellationToken)
+                ?? await (
+                    from ips in dbContext.InternalProviderSystems.AsNoTracking()
+                    join cs in dbContext.CompanySystems.AsNoTracking() on ips.CompanySystemId equals cs.Id
+                    where ips.Id == document.ProviderInternalSystemId.Value
+                    select cs.Name
+                ).FirstOrDefaultAsync(cancellationToken)
+                ?? "—";
         }
         else if (document.ProviderExternalSystemId.HasValue)
         {

@@ -304,17 +304,25 @@ public sealed class MasterDataService(
         {
             var hasActiveProvider = await dbContext.InternalProviderSystems.AsNoTracking()
                 .AnyAsync(p => p.CompanySystemId == systemId && p.IsActive, cancellationToken);
-            var hasActiveDocuments = await dbContext.ApiDocuments.AsNoTracking()
-                .AnyAsync(
-                    d => d.State != ArchivedState &&
-                         (d.ConsumerCompanySystemId == systemId || d.ProviderInternalSystemId == systemId),
-                    cancellationToken);
+            var activeDocs = await dbContext.ApiDocuments.AsNoTracking()
+                .Where(d => d.State != ArchivedState &&
+                            (d.ConsumerCompanySystemId == systemId || d.ProviderInternalSystemId == systemId))
+                .ToListAsync(cancellationToken);
 
-            if (hasActiveProvider || hasActiveDocuments)
+            if (hasActiveProvider || activeDocs.Count > 0)
             {
+                var docTitles = await ReferenceDependencyResolver.FormatDocumentTitlesAsync(dbContext, activeDocs, cancellationToken);
+                var depDetails = ReferenceDependencyResolver.Wrap([
+                    hasActiveProvider
+                        ? ReferenceDependencyResolver.BuildGroup("INTERNAL_PROVIDERS", "المزوّدون الداخليون الفعّالون", "Active Internal Providers", "UI-03", "الأنظمة المزودة", "Provider Systems", [entity.Name])
+                        : null,
+                    ReferenceDependencyResolver.BuildGroup("API_DOCUMENTS", "وثائق API النشطة", "Active API Documents", "UI-21", "وثائق API", "API Documents", docTitles)
+                ]);
+
                 throw ApiContractException.UnprocessableEntity(
-                    messageAr: "لا يمكن تعطيل نظام شركة مرتبط بمزوّد داخلي فعّال أو وثائق API نشطة (حماية المراجع).",
-                    messageEn: "Cannot deactivate a company system referenced by an active internal provider or API document.");
+                    messageAr: "لا يمكن تعطيل نظام الشركة لارتباطه بالعناصر النشطة الموضحة أدناه (حماية المراجع).",
+                    messageEn: "Cannot deactivate company system because it is referenced by the active items listed below.",
+                    details: depDetails);
             }
         }
 
@@ -483,13 +491,20 @@ public sealed class MasterDataService(
 
         if (provider.IsActive && !request.IsActive)
         {
-            var hasActiveDocuments = await dbContext.ApiDocuments.AsNoTracking()
-                .AnyAsync(d => d.ProviderInternalSystemId == provider.CompanySystemId && d.State != ArchivedState, cancellationToken);
-            if (hasActiveDocuments)
+            var activeDocs = await dbContext.ApiDocuments.AsNoTracking()
+                .Where(d => d.ProviderInternalSystemId == provider.CompanySystemId && d.State != ArchivedState)
+                .ToListAsync(cancellationToken);
+            if (activeDocs.Count > 0)
             {
+                var docTitles = await ReferenceDependencyResolver.FormatDocumentTitlesAsync(dbContext, activeDocs, cancellationToken);
+                var depDetails = ReferenceDependencyResolver.Wrap([
+                    ReferenceDependencyResolver.BuildGroup("API_DOCUMENTS", "وثائق API النشطة المرتبطة بالمزوّد", "Active Linked API Documents", "UI-21", "وثائق API", "API Documents", docTitles)
+                ]);
+
                 throw ApiContractException.UnprocessableEntity(
-                    messageAr: "لا يمكن تعطيل المزوّد الداخلي لارتباطه بوثائق API نشطة (حماية المراجع).",
-                    messageEn: "Cannot deactivate an internal provider referenced by active API documents.");
+                    messageAr: "لا يمكن تعطيل المزوّد الداخلي لارتباطه بوثائق API النشطة الموضحة أدناه (حماية المراجع).",
+                    messageEn: "Cannot deactivate internal provider because it is referenced by the active API documents listed below.",
+                    details: depDetails);
             }
         }
 
@@ -651,13 +666,20 @@ public sealed class MasterDataService(
         var wasActive = entity.IsActive;
         if (request.IsActive is not null && entity.IsActive && !request.IsActive.Value)
         {
-            var hasActiveDocs = await dbContext.ApiDocuments.AsNoTracking()
-                .AnyAsync(d => d.ProviderExternalSystemId == providerId && d.State != ArchivedState, cancellationToken);
-            if (hasActiveDocs)
+            var activeDocs = await dbContext.ApiDocuments.AsNoTracking()
+                .Where(d => d.ProviderExternalSystemId == providerId && d.State != ArchivedState)
+                .ToListAsync(cancellationToken);
+            if (activeDocs.Count > 0)
             {
+                var docTitles = await ReferenceDependencyResolver.FormatDocumentTitlesAsync(dbContext, activeDocs, cancellationToken);
+                var depDetails = ReferenceDependencyResolver.Wrap([
+                    ReferenceDependencyResolver.BuildGroup("API_DOCUMENTS", "وثائق API النشطة المرتبطة بالمزوّد", "Active Linked API Documents", "UI-21", "وثائق API", "API Documents", docTitles)
+                ]);
+
                 throw ApiContractException.UnprocessableEntity(
-                    messageAr: "لا يمكن تعطيل المزوّد الخارجي لارتباطه بوثائق API نشطة (حماية المراجع).",
-                    messageEn: "Cannot deactivate an external provider referenced by active API documents.");
+                    messageAr: "لا يمكن تعطيل المزوّد الخارجي لارتباطه بوثائق API النشطة الموضحة أدناه (حماية المراجع).",
+                    messageEn: "Cannot deactivate external provider because it is referenced by the active API documents listed below.",
+                    details: depDetails);
             }
         }
 
@@ -808,13 +830,21 @@ public sealed class MasterDataService(
         var wasActive = entity.IsActive;
         if (request.IsActive is not null && entity.IsActive && !request.IsActive.Value)
         {
-            var hasActiveConsumers = await dbContext.ConsumerEntities.AsNoTracking()
-                .AnyAsync(ce => ce.CategoryId == categoryId && ce.IsActive, cancellationToken);
-            if (hasActiveConsumers)
+            var activeConsumers = await dbContext.ConsumerEntities.AsNoTracking()
+                .Where(ce => ce.CategoryId == categoryId && ce.IsActive)
+                .OrderBy(ce => ce.Name)
+                .Select(ce => ce.Name)
+                .ToListAsync(cancellationToken);
+            if (activeConsumers.Count > 0)
             {
+                var depDetails = ReferenceDependencyResolver.Wrap([
+                    ReferenceDependencyResolver.BuildGroup("CONSUMERS", "الجهات المستهلكة الفعّالة ضمن التصنيف", "Active Consumer Entities in Category", "UI-02", "الجهات المستهلكة", "Consumer Entities", activeConsumers)
+                ]);
+
                 throw ApiContractException.UnprocessableEntity(
-                    messageAr: "لا يمكن تعطيل تصنيف يضم جهات مستهلكة فعّالة (حماية المراجع).",
-                    messageEn: "Cannot deactivate a consumer category containing active consumer entities.");
+                    messageAr: "لا يمكن تعطيل التصنيف لاحتوائه على الجهات المستهلكة الفعّالة الموضحة أدناه (حماية المراجع).",
+                    messageEn: "Cannot deactivate consumer category because it contains the active consumer entities listed below.",
+                    details: depDetails);
             }
         }
 
@@ -1028,16 +1058,27 @@ public sealed class MasterDataService(
         var wasActive = entity.IsActive;
         if (request.IsActive is not null && entity.IsActive && !request.IsActive.Value)
         {
-            var hasActiveUsers = await dbContext.Users.AsNoTracking()
-                .AnyAsync(u => u.ConsumerEntityId == consumerId && u.IsActive, cancellationToken);
-            var hasActiveDocs = await dbContext.ApiDocuments.AsNoTracking()
-                .AnyAsync(d => d.ConsumerEntityId == consumerId && d.State != ArchivedState, cancellationToken);
+            var activeUsers = await dbContext.Users.AsNoTracking()
+                .Where(u => u.ConsumerEntityId == consumerId && u.IsActive)
+                .OrderBy(u => u.FullName)
+                .Select(u => $"{u.FullName} ({u.Username})")
+                .ToListAsync(cancellationToken);
+            var activeDocs = await dbContext.ApiDocuments.AsNoTracking()
+                .Where(d => d.ConsumerEntityId == consumerId && d.State != ArchivedState)
+                .ToListAsync(cancellationToken);
 
-            if (hasActiveUsers || hasActiveDocs)
+            if (activeUsers.Count > 0 || activeDocs.Count > 0)
             {
+                var docTitles = await ReferenceDependencyResolver.FormatDocumentTitlesAsync(dbContext, activeDocs, cancellationToken);
+                var depDetails = ReferenceDependencyResolver.Wrap([
+                    ReferenceDependencyResolver.BuildGroup("USERS", "مستخدمو الجهة الفعّالون", "Active Linked Users", "UI-15", "المستخدمون", "Users", activeUsers),
+                    ReferenceDependencyResolver.BuildGroup("API_DOCUMENTS", "وثائق API النشطة", "Active API Documents", "UI-21", "وثائق API", "API Documents", docTitles)
+                ]);
+
                 throw ApiContractException.UnprocessableEntity(
-                    messageAr: "لا يمكن تعطيل الجهة المستهلكة لارتباطها بمستخدمين فعّالين أو وثائق API نشطة (حماية المراجع).",
-                    messageEn: "Cannot deactivate a consumer entity referenced by active users or active API documents.");
+                    messageAr: "لا يمكن تعطيل الجهة المستهلكة لارتباطها بالعناصر النشطة الموضحة أدناه (حماية المراجع).",
+                    messageEn: "Cannot deactivate consumer entity because it is referenced by the active items listed below.",
+                    details: depDetails);
             }
         }
 
@@ -1210,13 +1251,20 @@ public sealed class MasterDataService(
         var wasActive = entity.IsActive;
         if (request.IsActive is not null && entity.IsActive && !request.IsActive.Value)
         {
-            var hasActiveDocs = await dbContext.ApiDocuments.AsNoTracking()
-                .AnyAsync(d => d.ApiGroupId == groupId && d.State != ArchivedState, cancellationToken);
-            if (hasActiveDocs)
+            var activeDocs = await dbContext.ApiDocuments.AsNoTracking()
+                .Where(d => d.ApiGroupId == groupId && d.State != ArchivedState)
+                .ToListAsync(cancellationToken);
+            if (activeDocs.Count > 0)
             {
+                var docTitles = await ReferenceDependencyResolver.FormatDocumentTitlesAsync(dbContext, activeDocs, cancellationToken);
+                var depDetails = ReferenceDependencyResolver.Wrap([
+                    ReferenceDependencyResolver.BuildGroup("API_DOCUMENTS", "وثائق API النشطة ضمن المجموعة", "Active API Documents in Group", "UI-21", "وثائق API", "API Documents", docTitles)
+                ]);
+
                 throw ApiContractException.UnprocessableEntity(
-                    messageAr: "لا يمكن تعطيل مجموعة API مرتبطة بوثائق API نشطة (حماية المراجع).",
-                    messageEn: "Cannot deactivate an API group referenced by active API documents.");
+                    messageAr: "لا يمكن تعطيل مجموعة API لارتباطها بوثائق API النشطة الموضحة أدناه (حماية المراجع).",
+                    messageEn: "Cannot deactivate API group because it is referenced by the active API documents listed below.",
+                    details: depDetails);
             }
         }
 
@@ -1260,16 +1308,26 @@ public sealed class MasterDataService(
                 messageEn: "The requested company system was not found.");
         }
 
-        var hasDocuments = await dbContext.ApiDocuments.AsNoTracking()
-            .AnyAsync(
-                d => d.ConsumerCompanySystemId == systemId || d.ProviderInternalSystemId == systemId,
-                cancellationToken);
+        var hasInternalProvider = await dbContext.InternalProviderSystems.AsNoTracking()
+            .AnyAsync(p => p.CompanySystemId == systemId, cancellationToken);
+        var linkedDocs = await dbContext.ApiDocuments.AsNoTracking()
+            .Where(d => d.ConsumerCompanySystemId == systemId || d.ProviderInternalSystemId == systemId)
+            .ToListAsync(cancellationToken);
 
-        if (hasDocuments)
+        if (linkedDocs.Count > 0)
         {
+            var docTitles = await ReferenceDependencyResolver.FormatDocumentTitlesAsync(dbContext, linkedDocs, cancellationToken);
+            var depDetails = ReferenceDependencyResolver.Wrap([
+                hasInternalProvider
+                    ? ReferenceDependencyResolver.BuildGroup("INTERNAL_PROVIDERS", "سجل المزوّد الداخلي", "Internal Provider Registration", "UI-03", "الأنظمة المزودة", "Provider Systems", [entity.Name])
+                    : null,
+                ReferenceDependencyResolver.BuildGroup("API_DOCUMENTS", "وثائق API المرتبطة بنظام الشركة", "Linked API Documents", "UI-21", "وثائق API", "API Documents", docTitles)
+            ]);
+
             throw ApiContractException.UnprocessableEntity(
-                messageAr: "لا يمكن حذف نظام شركة مرتبط بوثائق API قائمة.",
-                messageEn: "Cannot delete a company system linked to existing API documents.");
+                messageAr: "لا يمكن حذف نظام الشركة لارتباطه بوثائق API الموضحة أدناه.",
+                messageEn: "Cannot delete company system because it is linked to the API documents listed below.",
+                details: depDetails);
         }
 
         var internalProviders = await dbContext.InternalProviderSystems
@@ -1307,14 +1365,21 @@ public sealed class MasterDataService(
                 messageEn: "The requested API group was not found.");
         }
 
-        var hasDocuments = await dbContext.ApiDocuments.AsNoTracking()
-            .AnyAsync(d => d.ApiGroupId == groupId, cancellationToken);
+        var linkedDocs = await dbContext.ApiDocuments.AsNoTracking()
+            .Where(d => d.ApiGroupId == groupId)
+            .ToListAsync(cancellationToken);
 
-        if (hasDocuments)
+        if (linkedDocs.Count > 0)
         {
+            var docTitles = await ReferenceDependencyResolver.FormatDocumentTitlesAsync(dbContext, linkedDocs, cancellationToken);
+            var depDetails = ReferenceDependencyResolver.Wrap([
+                ReferenceDependencyResolver.BuildGroup("API_DOCUMENTS", "وثائق API المصنفة ضمن المجموعة", "Linked API Documents", "UI-21", "وثائق API", "API Documents", docTitles)
+            ]);
+
             throw ApiContractException.UnprocessableEntity(
-                messageAr: "لا يمكن حذف مجموعة واجهات API مرتبطة بوثائق API قائمة.",
-                messageEn: "Cannot delete an API group linked to existing API documents.");
+                messageAr: "لا يمكن حذف مجموعة واجهات API لارتباطها بوثائق API الموضحة أدناه.",
+                messageEn: "Cannot delete API group because it is linked to the API documents listed below.",
+                details: depDetails);
         }
 
         dbContext.ApiGroups.Remove(entity);
@@ -1344,13 +1409,21 @@ public sealed class MasterDataService(
                 messageEn: "The requested consumer category was not found.");
         }
 
-        var hasConsumers = await dbContext.ConsumerEntities.AsNoTracking()
-            .AnyAsync(ce => ce.CategoryId == categoryId, cancellationToken);
-        if (hasConsumers)
+        var linkedConsumers = await dbContext.ConsumerEntities.AsNoTracking()
+            .Where(ce => ce.CategoryId == categoryId)
+            .OrderBy(ce => ce.Name)
+            .Select(ce => ce.Name)
+            .ToListAsync(cancellationToken);
+        if (linkedConsumers.Count > 0)
         {
+            var depDetails = ReferenceDependencyResolver.Wrap([
+                ReferenceDependencyResolver.BuildGroup("CONSUMERS", "الجهات المستهلكة المرتبطة بالتصنيف", "Linked Consumer Entities", "UI-02", "الجهات المستهلكة", "Consumer Entities", linkedConsumers)
+            ]);
+
             throw ApiContractException.UnprocessableEntity(
-                messageAr: "لا يمكن حذف تصنيف يضم جهات مستهلكة مرتبطة به.",
-                messageEn: "Cannot delete a consumer category containing linked consumer entities.");
+                messageAr: "لا يمكن حذف التصنيف لاحتوائه على الجهات المستهلكة الموضحة أدناه.",
+                messageEn: "Cannot delete consumer category because it contains the consumer entities listed below.",
+                details: depDetails);
         }
 
         dbContext.ConsumerCategories.Remove(entity);
@@ -1380,16 +1453,27 @@ public sealed class MasterDataService(
                 messageEn: "The requested consumer entity was not found.");
         }
 
-        var hasDocuments = await dbContext.ApiDocuments.AsNoTracking()
-            .AnyAsync(d => d.ConsumerEntityId == consumerId, cancellationToken);
-        var hasUsers = await dbContext.Users.AsNoTracking()
-            .AnyAsync(u => u.ConsumerEntityId == consumerId, cancellationToken);
+        var linkedDocs = await dbContext.ApiDocuments.AsNoTracking()
+            .Where(d => d.ConsumerEntityId == consumerId)
+            .ToListAsync(cancellationToken);
+        var linkedUsers = await dbContext.Users.AsNoTracking()
+            .Where(u => u.ConsumerEntityId == consumerId)
+            .OrderBy(u => u.FullName)
+            .Select(u => $"{u.FullName} ({u.Username})")
+            .ToListAsync(cancellationToken);
 
-        if (hasDocuments || hasUsers)
+        if (linkedDocs.Count > 0 || linkedUsers.Count > 0)
         {
+            var docTitles = await ReferenceDependencyResolver.FormatDocumentTitlesAsync(dbContext, linkedDocs, cancellationToken);
+            var depDetails = ReferenceDependencyResolver.Wrap([
+                ReferenceDependencyResolver.BuildGroup("API_DOCUMENTS", "وثائق API المرتبطة بالجهة", "Linked API Documents", "UI-21", "وثائق API", "API Documents", docTitles),
+                ReferenceDependencyResolver.BuildGroup("USERS", "المستخدمون المرتبطون بالجهة", "Linked User Accounts", "UI-15", "المستخدمون", "Users", linkedUsers)
+            ]);
+
             throw ApiContractException.UnprocessableEntity(
-                messageAr: "لا يمكن حذف جهة مستهلكة مرتبطة بوثائق API أو مستخدمين.",
-                messageEn: "Cannot delete a consumer entity linked to API documents or user accounts.");
+                messageAr: "لا يمكن حذف الجهة المستهلكة لارتباطها بالعناصر الموضحة أدناه.",
+                messageEn: "Cannot delete consumer entity because it is linked to the items listed below.",
+                details: depDetails);
         }
 
         dbContext.ConsumerEntities.Remove(entity);
@@ -1419,13 +1503,20 @@ public sealed class MasterDataService(
                 messageEn: "The requested internal provider record was not found.");
         }
 
-        var hasDocuments = await dbContext.ApiDocuments.AsNoTracking()
-            .AnyAsync(d => d.ProviderInternalSystemId == entity.CompanySystemId, cancellationToken);
-        if (hasDocuments)
+        var linkedDocs = await dbContext.ApiDocuments.AsNoTracking()
+            .Where(d => d.ProviderInternalSystemId == entity.CompanySystemId)
+            .ToListAsync(cancellationToken);
+        if (linkedDocs.Count > 0)
         {
+            var docTitles = await ReferenceDependencyResolver.FormatDocumentTitlesAsync(dbContext, linkedDocs, cancellationToken);
+            var depDetails = ReferenceDependencyResolver.Wrap([
+                ReferenceDependencyResolver.BuildGroup("API_DOCUMENTS", "وثائق API المرتبطة بالمزوّد الداخلي", "Linked API Documents", "UI-21", "وثائق API", "API Documents", docTitles)
+            ]);
+
             throw ApiContractException.UnprocessableEntity(
-                messageAr: "لا يمكن حذف مزوّد داخلي مرتبط بوثائق API قائمة.",
-                messageEn: "Cannot delete an internal provider linked to existing API documents.");
+                messageAr: "لا يمكن حذف المزوّد الداخلي لارتباطه بوثائق API الموضحة أدناه.",
+                messageEn: "Cannot delete internal provider because it is linked to the API documents listed below.",
+                details: depDetails);
         }
 
         dbContext.InternalProviderSystems.Remove(entity);
@@ -1455,13 +1546,20 @@ public sealed class MasterDataService(
                 messageEn: "The requested external provider record was not found.");
         }
 
-        var hasDocuments = await dbContext.ApiDocuments.AsNoTracking()
-            .AnyAsync(d => d.ProviderExternalSystemId == providerId, cancellationToken);
-        if (hasDocuments)
+        var linkedDocs = await dbContext.ApiDocuments.AsNoTracking()
+            .Where(d => d.ProviderExternalSystemId == providerId)
+            .ToListAsync(cancellationToken);
+        if (linkedDocs.Count > 0)
         {
+            var docTitles = await ReferenceDependencyResolver.FormatDocumentTitlesAsync(dbContext, linkedDocs, cancellationToken);
+            var depDetails = ReferenceDependencyResolver.Wrap([
+                ReferenceDependencyResolver.BuildGroup("API_DOCUMENTS", "وثائق API المرتبطة بالمزوّد الخارجي", "Linked API Documents", "UI-21", "وثائق API", "API Documents", docTitles)
+            ]);
+
             throw ApiContractException.UnprocessableEntity(
-                messageAr: "لا يمكن حذف مزوّد خارجي مرتبط بوثائق API قائمة.",
-                messageEn: "Cannot delete an external provider linked to existing API documents.");
+                messageAr: "لا يمكن حذف المزوّد الخارجي لارتباطه بوثائق API الموضحة أدناه.",
+                messageEn: "Cannot delete external provider because it is linked to the API documents listed below.",
+                details: depDetails);
         }
 
         dbContext.ExternalProviderSystems.Remove(entity);

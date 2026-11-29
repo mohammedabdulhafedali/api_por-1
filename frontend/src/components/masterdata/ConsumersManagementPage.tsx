@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiProblemError } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup } from '../../api/authApi';
 import {
   ConsumerCategoryItem,
   ConsumerItem,
@@ -42,6 +42,8 @@ interface ModalState {
   variant: 'success' | 'error' | 'confirm';
   title: string;
   message: string;
+  traceId?: string;
+  blockingDependencies?: BlockingDependencyGroup[];
   onConfirmAction?: () => Promise<void>;
 }
 
@@ -262,6 +264,8 @@ export function ConsumersManagementPage({
       variant: 'error',
       title: apiErr?.title ?? copy.validationTitle,
       message: apiErr?.message ?? copy.validationMsg,
+      traceId: apiErr?.traceId,
+      blockingDependencies: apiErr?.blockingDependencies,
     });
   };
 
@@ -700,8 +704,10 @@ export function ConsumersManagementPage({
         variant={modal?.variant ?? 'info'}
         title={modal?.title ?? ''}
         message={modal?.message ?? ''}
+        traceId={modal?.traceId}
+        blockingDependencies={modal?.blockingDependencies}
         confirmLabel={t.modalConfirmBtn}
-        cancelLabel={t.modalCancelBtn}
+        cancelLabel={modal?.variant === 'confirm' ? t.modalCancelBtn : undefined}
         closeAriaLabel={t.modalCloseAria}
         onConfirm={() => {
           const active = modal;

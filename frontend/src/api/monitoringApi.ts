@@ -9,6 +9,7 @@ export interface AuditEventListItem {
   operation: string;
   resourceKind: string;
   resourceId?: string | null;
+  resourceDisplayName?: string | null;
   result: string;
   changeSummaryJson?: string | null;
   recordedAt: string;

@@ -162,7 +162,7 @@ describe('Sprint S13 • Task P05 (Dashboard, Global Search, Audit Log, Notifica
     fireEvent.click(screen.getByRole('button', { name: /سجل التدقيق/i }));
     await waitFor(() => {
       expect(screen.getByTestId('audit-log-page')).toBeInTheDocument();
-      expect(screen.getAllByText('PORTAL_FILE_DOWNLOADED').length).toBeGreaterThanOrEqual(2);
+      expect(screen.getAllByText('تنزيل ملف من بوابة المستهلك').length).toBeGreaterThanOrEqual(2);
     });
   });
 

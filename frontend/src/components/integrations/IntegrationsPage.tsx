@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ApiProblemError } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup } from '../../api/authApi';
 import {
   EligibleIntegrationDocument,
   IntegrationDetailsResponse,
@@ -105,6 +105,7 @@ interface ModalState {
   title: string;
   message: string;
   traceId?: string;
+  blockingDependencies?: BlockingDependencyGroup[];
   onConfirmAction?: () => void;
 }
 
@@ -906,11 +907,13 @@ export function IntegrationsPage({
         onSessionExpired();
         return;
       }
+      const apiErr = err instanceof ApiProblemError ? err : null;
       setModal({
         variant: 'error',
-        title: fallbackTitle,
+        title: apiErr?.title ?? fallbackTitle,
         message: err instanceof Error ? err.message : fallbackTitle,
-        traceId: err instanceof ApiProblemError ? err.traceId : undefined,
+        traceId: apiErr?.traceId,
+        blockingDependencies: apiErr?.blockingDependencies,
       });
     },
     [onSessionExpired]
@@ -3874,6 +3877,7 @@ export function IntegrationsPage({
         title={modal?.title ?? ''}
         message={modal?.message ?? ''}
         traceId={modal?.traceId}
+        blockingDependencies={modal?.blockingDependencies}
         confirmLabel={commonStrings.modalConfirmBtn}
         cancelLabel={modal?.variant === 'confirm' ? c.cancelBtn : undefined}
         closeAriaLabel={commonStrings.modalCloseAria}
