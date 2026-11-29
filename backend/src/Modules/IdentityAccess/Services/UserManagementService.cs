@@ -469,26 +469,82 @@ public sealed class UserManagementService(
                 messageEn: "Cannot delete the last active user holding user-management permission.");
         }
 
-        var hasBusinessRefs =
-            await dbContext.ApiDocuments.AsNoTracking().AnyAsync(d => d.CreatedBy == targetUserId, cancellationToken) ||
-            await dbContext.DocumentUserPermissions.AsNoTracking().AnyAsync(d => d.UserId == targetUserId, cancellationToken) ||
-            await dbContext.Integrations.AsNoTracking().AnyAsync(i => i.CreatedBy == targetUserId, cancellationToken) ||
-            await dbContext.DocumentRevisions.AsNoTracking().AnyAsync(r => r.CreatedBy == targetUserId, cancellationToken) ||
-            await dbContext.RevisionFiles.AsNoTracking().AnyAsync(rf => rf.UploadedBy == targetUserId, cancellationToken) ||
-            await dbContext.ChangeRequests.AsNoTracking().AnyAsync(cr => cr.RequestedBy == targetUserId, cancellationToken) ||
-            await dbContext.WorkflowRuns.AsNoTracking().AnyAsync(wr => wr.SubmittedBy == targetUserId, cancellationToken) ||
-            await dbContext.WorkflowDecisions.AsNoTracking().AnyAsync(wd => wd.ActorUserId == targetUserId, cancellationToken) ||
-            await dbContext.Publications.AsNoTracking().AnyAsync(p => p.PublishedBy == targetUserId, cancellationToken) ||
-            await dbContext.ConsumerVersionUsage.AsNoTracking().AnyAsync(c => c.AssignedBy == targetUserId, cancellationToken) ||
-            await dbContext.ReleaseHistoryEvents.AsNoTracking().AnyAsync(r => r.ActorUserId == targetUserId, cancellationToken) ||
-            await dbContext.WordDerivativeRecords.AsNoTracking().AnyAsync(w => w.CreatedBy == targetUserId, cancellationToken) ||
-            await dbContext.AuditEvents.AsNoTracking().AnyAsync(a => a.ActorUserId == targetUserId, cancellationToken);
+        var createdDocs = await dbContext.ApiDocuments.AsNoTracking()
+            .Where(d => d.CreatedBy == targetUserId)
+            .ToListAsync(cancellationToken);
+        var devDocIds = await dbContext.DocumentDevelopers.AsNoTracking()
+            .Where(dd => dd.UserId == targetUserId)
+            .Select(dd => dd.DocumentId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        var aclDocIds = await dbContext.DocumentUserPermissions.AsNoTracking()
+            .Where(d => d.UserId == targetUserId)
+            .Select(d => d.DocumentId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
 
-        if (hasBusinessRefs)
+        var allLinkedDocIds = createdDocs.Select(d => d.Id)
+            .Concat(devDocIds)
+            .Concat(aclDocIds)
+            .Distinct()
+            .ToList();
+        var allLinkedDocs = allLinkedDocIds.Count == 0
+            ? []
+            : await dbContext.ApiDocuments.AsNoTracking()
+                .Where(d => allLinkedDocIds.Contains(d.Id))
+                .ToListAsync(cancellationToken);
+        var linkedDocTitles = await ReferenceDependencyResolver.FormatDocumentTitlesAsync(dbContext, allLinkedDocs, cancellationToken);
+
+        var linkedIntCodes = await (
+            from i in dbContext.Integrations.AsNoTracking()
+            where i.CreatedBy == targetUserId ||
+                  dbContext.IntegrationDevelopers.Any(idv => idv.IntegrationId == i.Id && idv.UserId == targetUserId)
+            orderby i.CreatedAt descending
+            select i.ReferenceCode)
+            .ToListAsync(cancellationToken);
+
+        var revCount = await dbContext.DocumentRevisions.AsNoTracking().CountAsync(r => r.CreatedBy == targetUserId, cancellationToken);
+        var fileCount = await dbContext.RevisionFiles.AsNoTracking().CountAsync(rf => rf.UploadedBy == targetUserId, cancellationToken);
+        var crCount = await dbContext.ChangeRequests.AsNoTracking().CountAsync(cr => cr.RequestedBy == targetUserId, cancellationToken);
+        var wfRunCount = await dbContext.WorkflowRuns.AsNoTracking().CountAsync(wr => wr.SubmittedBy == targetUserId, cancellationToken);
+        var wfDecCount = await dbContext.WorkflowDecisions.AsNoTracking().CountAsync(wd => wd.ActorUserId == targetUserId, cancellationToken);
+        var pubCount = await dbContext.Publications.AsNoTracking().CountAsync(p => p.PublishedBy == targetUserId, cancellationToken);
+        var usageCount = await dbContext.ConsumerVersionUsage.AsNoTracking().CountAsync(c => c.AssignedBy == targetUserId, cancellationToken);
+        var relHistCount = await dbContext.ReleaseHistoryEvents.AsNoTracking().CountAsync(r => r.ActorUserId == targetUserId, cancellationToken);
+        var wordCount = await dbContext.WordDerivativeRecords.AsNoTracking().CountAsync(w => w.CreatedBy == targetUserId, cancellationToken);
+
+        var txBullets = new List<string>();
+        if (revCount > 0) txBullets.Add($"Revisions ({revCount})");
+        if (fileCount > 0) txBullets.Add($"Uploaded Files ({fileCount})");
+        if (crCount > 0) txBullets.Add($"Change Requests ({crCount})");
+        if (wfRunCount + wfDecCount > 0) txBullets.Add($"Workflow Submissions/Decisions ({wfRunCount + wfDecCount})");
+        if (pubCount + usageCount + relHistCount > 0) txBullets.Add($"Publications/Releases ({pubCount + usageCount + relHistCount})");
+        if (wordCount > 0) txBullets.Add($"Word Derivatives ({wordCount})");
+
+        var auditOpsCount = await dbContext.AuditEvents.AsNoTracking()
+            .CountAsync(a => a.ActorUserId == targetUserId, cancellationToken);
+        var auditSample = auditOpsCount == 0
+            ? []
+            : await dbContext.AuditEvents.AsNoTracking()
+                .Where(a => a.ActorUserId == targetUserId)
+                .OrderByDescending(a => a.RecordedAt)
+                .Take(5)
+                .Select(a => $"{a.Operation} ({a.RecordedAt:yyyy-MM-dd HH:mm})")
+                .ToListAsync(cancellationToken);
+
+        if (linkedDocTitles.Count > 0 || linkedIntCodes.Count > 0 || txBullets.Count > 0 || auditOpsCount > 0)
         {
+            var depDetails = ReferenceDependencyResolver.Wrap([
+                ReferenceDependencyResolver.BuildGroup("API_DOCUMENTS", "وثائق API المرتبطة (إنشاء / مطور / صلاحية)", "Linked API Documents (Creator / Developer / ACL)", "UI-21", "وثائق API", "API Documents", linkedDocTitles),
+                ReferenceDependencyResolver.BuildGroup("INTEGRATIONS", "التكاملات المرتبطة", "Linked Integrations", "UI-22", "التكاملات", "Integrations", linkedIntCodes),
+                ReferenceDependencyResolver.BuildGroup("TRANSACTIONS", "المعاملات والملفات والاعتمادات المسجلة", "Recorded Revisions, Files & Workflow Actions", "UI-22", "التكاملات", "Integrations", txBullets),
+                ReferenceDependencyResolver.BuildGroup("AUDIT_EVENTS", "سجلات التدقيق التاريخية غير القابلة للحذف (OP-01)", "Immutable Audit Trail Events (OP-01)", "UI-16", "سجل التدقيق", "Audit Log", auditSample, auditOpsCount)
+            ]);
+
             throw ApiContractException.UnprocessableEntity(
-                messageAr: "لا يمكن حذف حساب المستخدم لارتباطه بوثائق أو معاملات أو سجلات تدقيق قائمة؛ يمكنك تعطيل الحساب بدلًا من حذفه.",
-                messageEn: "Cannot delete a user account referenced by existing documents, transactions, or audit records; deactivate the account instead.");
+                messageAr: "لا يمكن حذف حساب المستخدم لارتباطه بالعناصر والسجلات الموضحة أدناه؛ يمكنك تعطيل الحساب بدلًا من حذفه.",
+                messageEn: "Cannot delete user account because it is referenced by the items and immutable records listed below; deactivate the account instead.",
+                details: depDetails);
         }
 
         await using var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken);

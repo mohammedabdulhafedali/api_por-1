@@ -7,6 +7,12 @@ import {
 } from '../../api/monitoringApi';
 import { AppLanguage } from '../../constants/uiBaseline';
 import {
+  formatAuditEventDetailsText,
+  getAuditOperationLabel,
+  getAuditResourceKindLabel,
+  getAuditResultLabel,
+} from '../../utils/auditLabels';
+import {
   Button,
   CentralModalDialog,
   ErrorState,
@@ -29,19 +35,19 @@ const AUDIT_TEXT = {
     subtitle:
       'استعراض زمني لجميع أحداث المصادقة، الصلاحيات، التغييرات، الاعتمادات، والنشر. السجل للقراءة فقط ولا يقبل التعديل أو الحذف.',
     noPermission: 'ليس لديك صلاحية الاطلاع على سجل التدقيق (audit.view).',
-    searchPlaceholder: 'ابحث بالعملية أو المستخدم أو نوع المورد أو التفاصيل...',
+    searchPlaceholder: 'ابحث في السجل...',
     allOperations: 'جميع العمليات',
     allResources: 'جميع أنواع الموارد',
     allResults: 'جميع النتائج',
     applyBtn: 'تصفية',
     resetBtn: 'إعادة ضبط',
-    colTime: 'الوقت (UTC / المحلي)',
+    colTime: 'الوقت',
     colActor: 'المنفذ',
     colOperation: 'العملية',
     colResource: 'المورد',
     colResult: 'النتيجة',
     colDetails: 'التفاصيل',
-    viewJsonBtn: 'عرض JSON',
+    viewJsonBtn: 'عرض التفاصيل',
     systemActor: 'النظام / غير مصادق',
     emptyTitle: 'لا توجد أحداث تدقيق مطابقة لمعايير البحث الحالية.',
     modalTitle: 'تفاصيل حدث التدقيق',
@@ -60,7 +66,7 @@ const AUDIT_TEXT = {
     subtitle:
       'Chronological ledger of authentication, RBAC/ACL grants, approvals, file scans, and publishing operations. Read-only append-only ledger.',
     noPermission: 'You lack permission to view audit logs (audit.view).',
-    searchPlaceholder: 'Search operation, actor, resource kind, or JSON details...',
+    searchPlaceholder: 'Search audit log...',
     allOperations: 'All Operations',
     allResources: 'All Resource Kinds',
     allResults: 'All Results',
@@ -72,7 +78,7 @@ const AUDIT_TEXT = {
     colResource: 'Resource',
     colResult: 'Result',
     colDetails: 'Details',
-    viewJsonBtn: 'Inspect JSON',
+    viewJsonBtn: 'View Details',
     systemActor: 'System / Unauthenticated',
     emptyTitle: 'No audit events match your active filters.',
     modalTitle: 'Audit Event Details',
@@ -149,15 +155,6 @@ export function AuditLogPage({ lang, permissions, onSessionExpired }: AuditLogPa
 
   const totalPages = data ? Math.max(1, Math.ceil(data.totalCount / data.pageSize)) : 1;
 
-  const formatJson = (raw?: string | null) => {
-    if (!raw) return '{}';
-    try {
-      return JSON.stringify(JSON.parse(raw), null, 2);
-    } catch {
-      return raw;
-    }
-  };
-
   return (
     <div className="module-stack" data-testid="audit-log-page">
       <section className="surface-card panel clean-table-panel">
@@ -171,14 +168,20 @@ export function AuditLogPage({ lang, permissions, onSessionExpired }: AuditLogPa
           <SelectInput
             value={operation}
             placeholder={txt.allOperations}
-            options={(data?.distinctOperations ?? []).map((op) => ({ value: op, label: op }))}
+            options={(data?.distinctOperations ?? []).map((op) => ({
+              value: op,
+              label: getAuditOperationLabel(op, lang),
+            }))}
             onChange={(e) => setOperation(e.target.value)}
             aria-label={txt.colOperation}
           />
           <SelectInput
             value={resourceKind}
             placeholder={txt.allResources}
-            options={(data?.distinctResourceKinds ?? []).map((rk) => ({ value: rk, label: rk }))}
+            options={(data?.distinctResourceKinds ?? []).map((rk) => ({
+              value: rk,
+              label: getAuditResourceKindLabel(rk, lang),
+            }))}
             onChange={(e) => setResourceKind(e.target.value)}
             aria-label={txt.colResource}
           />
@@ -186,10 +189,10 @@ export function AuditLogPage({ lang, permissions, onSessionExpired }: AuditLogPa
             value={resultFilter}
             placeholder={txt.allResults}
             options={[
-              { value: 'SUCCESS', label: 'SUCCESS' },
-              { value: 'FORBIDDEN', label: 'FORBIDDEN' },
-              { value: 'DENIED', label: 'DENIED' },
-              { value: 'FAILED', label: 'FAILED' },
+              { value: 'SUCCESS', label: getAuditResultLabel('SUCCESS', lang) },
+              { value: 'FAILURE', label: getAuditResultLabel('FAILURE', lang) },
+              { value: 'FORBIDDEN', label: getAuditResultLabel('FORBIDDEN', lang) },
+              { value: 'DENIED', label: getAuditResultLabel('DENIED', lang) },
             ]}
             onChange={(e) => setResultFilter(e.target.value)}
             aria-label={txt.colResult}
@@ -251,7 +254,11 @@ export function AuditLogPage({ lang, permissions, onSessionExpired }: AuditLogPa
                   {data.items.map((item) => (
                     <tr key={item.id}>
                       <td>
-                        <code className="ltr-code">{new Date(item.recordedAt).toLocaleString()}</code>
+                        <code className="ltr-code">
+                          {new Date(item.recordedAt).toLocaleString(
+                            lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US'
+                          )}
+                        </code>
                       </td>
                       <td>
                         {item.actorName ? (
@@ -266,13 +273,13 @@ export function AuditLogPage({ lang, permissions, onSessionExpired }: AuditLogPa
                         )}
                       </td>
                       <td>
-                        <code className="ltr-code">{item.operation}</code>
+                        <strong>{getAuditOperationLabel(item.operation, lang)}</strong>
                       </td>
                       <td>
-                        <span>{item.resourceKind}</span>
-                        {item.resourceId && (
-                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                            <code className="ltr-code">{item.resourceId}</code>
+                        <div>{getAuditResourceKindLabel(item.resourceKind, lang)}</div>
+                        {item.resourceDisplayName && (
+                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                            {item.resourceDisplayName}
                           </div>
                         )}
                       </td>
@@ -286,7 +293,7 @@ export function AuditLogPage({ lang, permissions, onSessionExpired }: AuditLogPa
                                 : 'danger'
                           }
                         >
-                          {item.result}
+                          {getAuditResultLabel(item.result, lang)}
                         </StatusBadge>
                       </td>
                       <td>
@@ -336,7 +343,7 @@ export function AuditLogPage({ lang, permissions, onSessionExpired }: AuditLogPa
           isOpen
           variant="info"
           title={txt.modalTitle}
-          message={`${selectedEvent.operation} · ${selectedEvent.resourceKind}\n\n${formatJson(selectedEvent.changeSummaryJson)}`}
+          message={formatAuditEventDetailsText(selectedEvent, lang)}
           confirmLabel={txt.closeBtn}
           onConfirm={() => setSelectedEvent(null)}
           onCancel={() => setSelectedEvent(null)}

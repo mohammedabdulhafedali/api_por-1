@@ -459,13 +459,27 @@ public sealed class DocumentManagementService(
             "API_DOCUMENT_DELETE_DENIED",
             cancellationToken);
 
-        var hasIntegration = await dbContext.Integrations.AsNoTracking()
-            .AnyAsync(i => i.DocumentId == documentId, cancellationToken);
-        if (hasIntegration)
+        var linkedIntegrations = await dbContext.Integrations.AsNoTracking()
+            .Where(i => i.DocumentId == documentId)
+            .Select(i => i.ReferenceCode)
+            .ToListAsync(cancellationToken);
+        if (linkedIntegrations.Count > 0)
         {
+            var depDetails = ReferenceDependencyResolver.Wrap([
+                ReferenceDependencyResolver.BuildGroup(
+                    "INTEGRATIONS",
+                    "التكامل المرتبط بالوثيقة (1:1)",
+                    "Linked Integration (1:1)",
+                    "UI-22",
+                    "التكاملات",
+                    "Integrations",
+                    linkedIntegrations)
+            ]);
+
             throw ApiContractException.UnprocessableEntity(
-                messageAr: "لا يمكن حذف وثيقة API لارتباطها بتكامل فعّال (حماية الارتباط 1:1).",
-                messageEn: "Cannot delete an API document linked to an integration.");
+                messageAr: "لا يمكن حذف وثيقة API لارتباطها بالتكامل الموضح أدناه (حماية الارتباط 1:1). احذف التكامل المرتبط أولًا.",
+                messageEn: "Cannot delete API document because it is linked to the integration listed below (1:1 protection). Delete the integration first.",
+                details: depDetails);
         }
 
         await using var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken);

@@ -243,17 +243,25 @@ public sealed class FileTypeManagementService(
         var wasActive = entity.IsActive;
         if (request.IsActive is not null && entity.IsActive && !request.IsActive.Value)
         {
-            var hasActiveTemplateRule = await (
+            var activeTemplateNames = await (
                 from r in dbContext.FileRequirementRules.AsNoTracking()
                 join t in dbContext.FileRequirementTemplates.AsNoTracking() on r.TemplateId equals t.Id
                 where r.FileTypeId == fileTypeId && t.IsActive
-                select r.Id).AnyAsync(cancellationToken);
+                orderby t.Name
+                select t.Name)
+                .Distinct()
+                .ToListAsync(cancellationToken);
 
-            if (hasActiveTemplateRule)
+            if (activeTemplateNames.Count > 0)
             {
+                var depDetails = ReferenceDependencyResolver.Wrap([
+                    ReferenceDependencyResolver.BuildGroup("REQUIREMENT_TEMPLATES", "قوالب متطلبات الملفات النشطة", "Active File Requirement Templates", "UI-23", "قوالب متطلبات الملفات", "File Requirement Templates", activeTemplateNames)
+                ]);
+
                 throw ApiContractException.UnprocessableEntity(
-                    messageAr: "لا يمكن تعطيل نوع الملف لارتباطه بقالب متطلبات ملفات فعّال (حماية المراجع).",
-                    messageEn: "Cannot deactivate a file type referenced by an active file requirement template.");
+                    messageAr: "لا يمكن تعطيل نوع الملف لارتباطه بقوالب متطلبات الملفات الفعّالة الموضحة أدناه (حماية المراجع).",
+                    messageEn: "Cannot deactivate file type because it is referenced by the active file requirement templates listed below.",
+                    details: depDetails);
             }
         }
 
@@ -340,16 +348,40 @@ public sealed class FileTypeManagementService(
                 messageEn: "The requested file type was not found.");
         }
 
-        var usedInRules = await dbContext.FileRequirementRules.AsNoTracking()
-            .AnyAsync(r => r.FileTypeId == fileTypeId, cancellationToken);
-        var usedInRevisionFiles = await dbContext.RevisionFiles.AsNoTracking()
-            .AnyAsync(rf => rf.FileTypeId == fileTypeId, cancellationToken);
+        var linkedTemplateNames = await (
+            from r in dbContext.FileRequirementRules.AsNoTracking()
+            join t in dbContext.FileRequirementTemplates.AsNoTracking() on r.TemplateId equals t.Id
+            where r.FileTypeId == fileTypeId
+            orderby t.Name
+            select t.Name)
+            .Distinct()
+            .ToListAsync(cancellationToken);
 
-        if (usedInRules || usedInRevisionFiles)
+        var uploadedFilesTotal = await dbContext.RevisionFiles.AsNoTracking()
+            .CountAsync(rf => rf.FileTypeId == fileTypeId, cancellationToken);
+        var uploadedFilesSample = uploadedFilesTotal == 0
+            ? []
+            : await (
+                from rf in dbContext.RevisionFiles.AsNoTracking()
+                join rev in dbContext.DocumentRevisions.AsNoTracking() on rf.RevisionId equals rev.Id
+                join ver in dbContext.ApiVersions.AsNoTracking() on rev.ApiVersionId equals ver.Id
+                where rf.FileTypeId == fileTypeId
+                orderby rf.UploadedAt descending
+                select $"{rf.OriginalName} ({ver.VersionLabel} · #{rev.RevisionNumber})")
+                .Take(ReferenceDependencyResolver.MaxSampleItemsPerGroup)
+                .ToListAsync(cancellationToken);
+
+        if (linkedTemplateNames.Count > 0 || uploadedFilesTotal > 0)
         {
+            var depDetails = ReferenceDependencyResolver.Wrap([
+                ReferenceDependencyResolver.BuildGroup("REQUIREMENT_TEMPLATES", "قوالب متطلبات الملفات المرتبطة", "Linked File Requirement Templates", "UI-23", "قوالب متطلبات الملفات", "File Requirement Templates", linkedTemplateNames),
+                ReferenceDependencyResolver.BuildGroup("REVISION_FILES", "الملفات المرفوعة ضمن التكاملات", "Uploaded Revision Files", "UI-22", "التكاملات", "Integrations", uploadedFilesSample, uploadedFilesTotal)
+            ]);
+
             throw ApiContractException.UnprocessableEntity(
-                messageAr: "لا يمكن حذف نوع ملف مستخدم في قوالب المتطلبات أو الملفات المرفوعة.",
-                messageEn: "Cannot delete a file type referenced by requirement templates or uploaded revision files.");
+                messageAr: "لا يمكن حذف نوع الملف لارتباطه بقوالب المتطلبات أو الملفات المرفوعة الموضحة أدناه.",
+                messageEn: "Cannot delete file type because it is referenced by the requirement templates or uploaded files listed below.",
+                details: depDetails);
         }
 
         await using var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken);

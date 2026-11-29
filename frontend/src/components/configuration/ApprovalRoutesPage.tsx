@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ApiProblemError } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup } from '../../api/authApi';
 import {
   ApprovalRouteItem,
   ApprovalRouteRoleOption,
@@ -46,6 +46,8 @@ interface ModalState {
   variant: 'success' | 'error' | 'confirm';
   title: string;
   message: string;
+  traceId?: string;
+  blockingDependencies?: BlockingDependencyGroup[];
   onConfirmAction?: () => Promise<void>;
 }
 
@@ -93,12 +95,15 @@ const COPY = {
     saveStagesBtn: 'حفظ المراحل',
     cancelBtn: 'إلغاء',
     routeNameLabel: 'اسم مسار الاعتماد',
-    stagesSectionTitle: 'المراحل المرتبة للمسار',
+    stagesSectionTitle: 'مراحل مسار الاعتماد',
     addStageBtn: 'إضافة مرحلة',
     moveUpBtn: 'أعلى ↑',
     moveDownBtn: 'أسفل ↓',
     removeStageBtn: 'حذف المرحلة',
     stageOrderLabel: 'الترتيب',
+    stageKindLabel: 'النوع',
+    stageKindParallel: 'مراجعة متوازية',
+    stageKindFinal: 'الاعتماد النهائي',
     stageNameLabel: 'اسم المرحلة',
     responsibleRoleLabel: 'الدور المسؤول',
     selectRole: '-- اختر الدور المسؤول --',
@@ -159,12 +164,15 @@ const COPY = {
     saveStagesBtn: 'Save Stages',
     cancelBtn: 'Cancel',
     routeNameLabel: 'Route Name',
-    stagesSectionTitle: 'Ordered Approval Stages',
+    stagesSectionTitle: 'Approval Route Stages',
     addStageBtn: 'Add Stage',
     moveUpBtn: 'Up ↑',
     moveDownBtn: 'Down ↓',
     removeStageBtn: 'Remove Stage',
     stageOrderLabel: 'Order',
+    stageKindLabel: 'Type',
+    stageKindParallel: 'Parallel Review',
+    stageKindFinal: 'Final Approval',
     stageNameLabel: 'Stage Name',
     responsibleRoleLabel: 'Responsible Role',
     selectRole: '-- Select Responsible Role --',
@@ -222,8 +230,15 @@ export function ApprovalRoutesPage({
         onSessionExpired();
         return;
       }
+      const apiErr = err instanceof ApiProblemError ? err : null;
       const message = err instanceof Error ? err.message : fallbackTitle;
-      setModal({ variant: 'error', title: fallbackTitle, message });
+      setModal({
+        variant: 'error',
+        title: apiErr?.title ?? fallbackTitle,
+        message,
+        traceId: apiErr?.traceId,
+        blockingDependencies: apiErr?.blockingDependencies,
+      });
     },
     [onSessionExpired]
   );
@@ -503,9 +518,16 @@ export function ApprovalRoutesPage({
       key: 'status',
       header: c.colStatus,
       render: (row) => (
-        <StatusBadge variant={row.isActive ? 'success' : 'danger'}>
-          {row.isActive ? c.activeBadge : c.inactiveBadge}
-        </StatusBadge>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <StatusBadge variant={row.isActive ? 'success' : 'danger'}>
+            {row.isActive ? c.activeBadge : c.inactiveBadge}
+          </StatusBadge>
+          {row.isLockedByWorkflow && (
+            <StatusBadge variant="warning">
+              {lang === 'ar' ? 'مقفل (مستخدم في اعتمادات)' : 'Locked (Used in Approvals)'}
+            </StatusBadge>
+          )}
+        </div>
       ),
     },
     {
@@ -519,11 +541,13 @@ export function ApprovalRoutesPage({
                 <RowActionButton
                   icon="edit"
                   label={c.editRouteBtn}
+                  disabled={Boolean(row.isLockedByWorkflow)}
                   onClick={() => openEditRouteName(row)}
                 />
                 <RowActionButton
                   icon="layers"
                   label={c.manageStagesBtn}
+                  disabled={Boolean(row.isLockedByWorkflow)}
                   onClick={() => openManageStages(row)}
                 />
                 <RowActionButton
@@ -538,6 +562,7 @@ export function ApprovalRoutesPage({
               <RowActionButton
                 icon="trash"
                 label={c.deleteBtn}
+                disabled={Boolean(row.isLockedByWorkflow)}
                 variant="danger"
                 onClick={() => handleDeleteRoute(row)}
               />
@@ -628,14 +653,23 @@ export function ApprovalRoutesPage({
                 <div className="compact-stage-grid">
                   <div className="compact-stage-head">
                     <div>{c.stageOrderLabel}</div>
+                    <div>{c.stageKindLabel}</div>
                     <div>{c.stageNameLabel}</div>
                     <div>{c.responsibleRoleLabel}</div>
                     <div>{c.colActions}</div>
                   </div>
 
-                  {stageRows.map((row, idx) => (
+                  {stageRows.map((row, idx) => {
+                    const isFinalStage = idx === stageRows.length - 1;
+                    return (
                     <div key={row.key} className="compact-stage-item">
                       <span className="compact-order-badge">#{idx + 1}</span>
+
+                      <div>
+                        <StatusBadge variant={isFinalStage ? 'success' : 'info'}>
+                          {isFinalStage ? c.stageKindFinal : c.stageKindParallel}
+                        </StatusBadge>
+                      </div>
 
                       <TextInput
                         id={`stage-name-${idx}`}
@@ -694,7 +728,8 @@ export function ApprovalRoutesPage({
                         />
                       </div>
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               </div>
             </div>
@@ -757,6 +792,8 @@ export function ApprovalRoutesPage({
         variant={modal?.variant ?? 'info'}
         title={modal?.title ?? ''}
         message={modal?.message ?? ''}
+        traceId={modal?.traceId}
+        blockingDependencies={modal?.blockingDependencies}
         confirmLabel={commonStrings.modalConfirmBtn}
         cancelLabel={modal?.variant === 'confirm' ? commonStrings.modalCancelBtn : undefined}
         closeAriaLabel={commonStrings.modalCloseAria}

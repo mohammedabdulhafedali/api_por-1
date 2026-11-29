@@ -247,6 +247,18 @@ public sealed class ApprovalRouteAndChangeConfigService(
         if (request.Name is not null)
         {
             var trimmedName = request.Name.Trim();
+            if (!string.Equals(route.Name, trimmedName, StringComparison.Ordinal))
+            {
+                var hasWorkflowRuns = await dbContext.WorkflowRuns.AsNoTracking()
+                    .AnyAsync(wr => wr.RouteId == routeId, cancellationToken);
+                if (hasWorkflowRuns)
+                {
+                    throw ApiContractException.UnprocessableEntity(
+                        messageAr: "لا يمكن تعديل هذا المسار لأنه مرتبط بدورات اعتماد مسجّلة؛ يمكنك إنشاء مسار اعتماد جديد.",
+                        messageEn: "This approval route is locked from editing because it is linked to recorded workflow runs; please create a new route.");
+                }
+            }
+
             var duplicate = await dbContext.ApprovalRoutes.AsNoTracking()
                 .AnyAsync(r => r.Id != routeId && r.Name.ToLower() == trimmedName.ToLower(), cancellationToken);
             if (duplicate)
@@ -271,18 +283,40 @@ public sealed class ApprovalRouteAndChangeConfigService(
         }
         else if (request.IsActive == false && route.IsActive)
         {
-            var hasActiveChangeTypes = await dbContext.ChangeTypes.AsNoTracking()
-                .AnyAsync(ct => ct.RouteId == routeId && ct.IsActive, cancellationToken);
-            var hasActiveDocs = await dbContext.ApiDocuments.AsNoTracking()
-                .AnyAsync(d => d.ApprovalRouteId == routeId && d.State != ArchivedState, cancellationToken);
-            var hasActiveRuns = await dbContext.WorkflowRuns.AsNoTracking()
-                .AnyAsync(wr => wr.RouteId == routeId && wr.Status == InProgressStatus, cancellationToken);
+            var activeChangeTypes = await dbContext.ChangeTypes.AsNoTracking()
+                .Where(ct => ct.RouteId == routeId && ct.IsActive)
+                .OrderBy(ct => ct.Name)
+                .Select(ct => ct.Name)
+                .ToListAsync(cancellationToken);
 
-            if (hasActiveChangeTypes || hasActiveDocs || hasActiveRuns)
+            var activeDocs = await dbContext.ApiDocuments.AsNoTracking()
+                .Where(d => d.ApprovalRouteId == routeId && d.State != ArchivedState)
+                .ToListAsync(cancellationToken);
+            var activeDocTitles = await ReferenceDependencyResolver.FormatDocumentTitlesAsync(dbContext, activeDocs, cancellationToken);
+
+            var activeRunsCount = await dbContext.WorkflowRuns.AsNoTracking()
+                .CountAsync(wr => wr.RouteId == routeId && wr.Status == InProgressStatus, cancellationToken);
+            var activeRunsSample = activeRunsCount == 0
+                ? []
+                : await dbContext.WorkflowRuns.AsNoTracking()
+                    .Where(wr => wr.RouteId == routeId && wr.Status == InProgressStatus)
+                    .OrderByDescending(wr => wr.StartedAt)
+                    .Take(ReferenceDependencyResolver.MaxSampleItemsPerGroup)
+                    .Select(wr => $"Run ({wr.Status}) — {wr.StartedAt:yyyy-MM-dd}")
+                    .ToListAsync(cancellationToken);
+
+            if (activeChangeTypes.Count > 0 || activeDocTitles.Count > 0 || activeRunsCount > 0)
             {
+                var depDetails = ReferenceDependencyResolver.Wrap([
+                    ReferenceDependencyResolver.BuildGroup("CHANGE_TYPES", "أنواع طلبات التغيير الفعّالة", "Active Change Request Types", "UI-06", "أنواع طلبات التغيير", "Change Request Types", activeChangeTypes),
+                    ReferenceDependencyResolver.BuildGroup("API_DOCUMENTS", "وثائق API النشطة", "Active API Documents", "UI-21", "وثائق API", "API Documents", activeDocTitles),
+                    ReferenceDependencyResolver.BuildGroup("WORKFLOW_RUNS", "معاملات اعتماد جارية (IN_PROGRESS)", "In-Progress Workflow Runs", "UI-22", "التكاملات", "Integrations", activeRunsSample, activeRunsCount)
+                ]);
+
                 throw ApiContractException.UnprocessableEntity(
-                    messageAr: "لا يمكن تعطيل مسار الاعتماد لارتباطه بأنواع تغيير أو وثائق أو معاملات اعتماد نشطة (حماية المراجع).",
-                    messageEn: "Cannot deactivate an approval route referenced by active change types, documents, or workflow runs.");
+                    messageAr: "لا يمكن تعطيل مسار الاعتماد لارتباطه بالعناصر النشطة الموضحة أدناه (حماية المراجع).",
+                    messageEn: "Cannot deactivate approval route because it is referenced by the active items listed below.",
+                    details: depDetails);
             }
         }
 
@@ -324,6 +358,15 @@ public sealed class ApprovalRouteAndChangeConfigService(
             ?? throw ApiContractException.NotFound(
                 messageAr: "مسار الاعتماد غير موجود.",
                 messageEn: "Approval route was not found.");
+
+        var isUsedInWorkflow = await dbContext.WorkflowRuns.AsNoTracking()
+            .AnyAsync(wr => wr.RouteId == routeId, cancellationToken);
+        if (isUsedInWorkflow)
+        {
+            throw ApiContractException.UnprocessableEntity(
+                messageAr: "لا يمكن تعديل مراحل هذا المسار لأنه مرتبط بدورات اعتماد مسجّلة؛ يمكنك إنشاء مسار اعتماد جديد.",
+                messageEn: "Cannot modify stages of this approval route because it is linked to recorded workflow runs; please create a new route.");
+        }
 
         var validatedStages = await ValidateStagesAsync(request.Stages, cancellationToken);
 
@@ -391,18 +434,40 @@ public sealed class ApprovalRouteAndChangeConfigService(
                 messageAr: "مسار الاعتماد غير موجود.",
                 messageEn: "Approval route was not found.");
 
-        var hasChangeTypes = await dbContext.ChangeTypes.AsNoTracking()
-            .AnyAsync(ct => ct.RouteId == routeId, cancellationToken);
-        var hasDocs = await dbContext.ApiDocuments.AsNoTracking()
-            .AnyAsync(d => d.ApprovalRouteId == routeId, cancellationToken);
-        var hasRuns = await dbContext.WorkflowRuns.AsNoTracking()
-            .AnyAsync(wr => wr.RouteId == routeId, cancellationToken);
+        var linkedChangeTypes = await dbContext.ChangeTypes.AsNoTracking()
+            .Where(ct => ct.RouteId == routeId)
+            .OrderBy(ct => ct.Name)
+            .Select(ct => ct.Name)
+            .ToListAsync(cancellationToken);
 
-        if (hasChangeTypes || hasDocs || hasRuns)
+        var linkedDocs = await dbContext.ApiDocuments.AsNoTracking()
+            .Where(d => d.ApprovalRouteId == routeId)
+            .ToListAsync(cancellationToken);
+        var linkedDocTitles = await ReferenceDependencyResolver.FormatDocumentTitlesAsync(dbContext, linkedDocs, cancellationToken);
+
+        var runsCount = await dbContext.WorkflowRuns.AsNoTracking()
+            .CountAsync(wr => wr.RouteId == routeId, cancellationToken);
+        var runsSample = runsCount == 0
+            ? []
+            : await dbContext.WorkflowRuns.AsNoTracking()
+                .Where(wr => wr.RouteId == routeId)
+                .OrderByDescending(wr => wr.StartedAt)
+                .Take(ReferenceDependencyResolver.MaxSampleItemsPerGroup)
+                .Select(wr => $"Run ({wr.Status}) — {wr.StartedAt:yyyy-MM-dd}")
+                .ToListAsync(cancellationToken);
+
+        if (linkedChangeTypes.Count > 0 || linkedDocTitles.Count > 0 || runsCount > 0)
         {
+            var depDetails = ReferenceDependencyResolver.Wrap([
+                ReferenceDependencyResolver.BuildGroup("CHANGE_TYPES", "أنواع طلبات التغيير المرتبطة", "Linked Change Request Types", "UI-06", "أنواع طلبات التغيير", "Change Request Types", linkedChangeTypes),
+                ReferenceDependencyResolver.BuildGroup("API_DOCUMENTS", "وثائق API المرتبطة بالمسار", "Linked API Documents", "UI-21", "وثائق API", "API Documents", linkedDocTitles),
+                ReferenceDependencyResolver.BuildGroup("WORKFLOW_RUNS", "معاملات الاعتماد المسجلة", "Recorded Workflow Runs", "UI-22", "التكاملات", "Integrations", runsSample, runsCount)
+            ]);
+
             throw ApiContractException.UnprocessableEntity(
-                messageAr: "لا يمكن حذف مسار اعتماد مرتبط بأنواع تغيير أو وثائق أو معاملات اعتماد.",
-                messageEn: "Cannot delete an approval route referenced by change types, documents, or workflow runs.");
+                messageAr: "لا يمكن حذف مسار الاعتماد لارتباطه بالعناصر الموضحة أدناه.",
+                messageEn: "Cannot delete approval route because it is referenced by the items listed below.",
+                details: depDetails);
         }
 
         await using var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken);
@@ -566,18 +631,25 @@ public sealed class ApprovalRouteAndChangeConfigService(
 
         if (request.IsActive == false && entity.IsActive)
         {
-            var hasActivePolicyRef = await (
+            var activePolicies = await (
                 from cpt in dbContext.ChangePolicyTypes.AsNoTracking()
                 join cp in dbContext.ChangePolicies.AsNoTracking() on cpt.PolicyId equals cp.Id
                 where cpt.ChangeTypeId == typeId && cp.IsActive
-                select cpt.Id)
-                .AnyAsync(cancellationToken);
+                orderby cp.Name
+                select cp.Name)
+                .Distinct()
+                .ToListAsync(cancellationToken);
 
-            if (hasActivePolicyRef)
+            if (activePolicies.Count > 0)
             {
+                var depDetails = ReferenceDependencyResolver.Wrap([
+                    ReferenceDependencyResolver.BuildGroup("CHANGE_POLICIES", "سياسات التغيير النشطة", "Active Change Policies", "UI-06P", "سياسات التغيير", "Change Policies", activePolicies)
+                ]);
+
                 throw ApiContractException.UnprocessableEntity(
-                    messageAr: "لا يمكن تعطيل نوع طلب التغيير لارتباطه بسياسة تغيير نشطة (حماية المراجع).",
-                    messageEn: "Cannot deactivate a change type referenced by an active change policy.");
+                    messageAr: "لا يمكن تعطيل نوع طلب التغيير لارتباطه بسياسات التغيير النشطة الموضحة أدناه (حماية المراجع).",
+                    messageEn: "Cannot deactivate change type because it is referenced by the active change policies listed below.",
+                    details: depDetails);
             }
         }
         else if (request.IsActive == true && request.RouteId is null)
@@ -622,16 +694,37 @@ public sealed class ApprovalRouteAndChangeConfigService(
                 messageAr: "نوع طلب التغيير غير موجود.",
                 messageEn: "Change request type was not found.");
 
-        var usedInPolicies = await dbContext.ChangePolicyTypes.AsNoTracking()
-            .AnyAsync(cpt => cpt.ChangeTypeId == typeId, cancellationToken);
-        var usedInRequests = await dbContext.ChangeRequests.AsNoTracking()
-            .AnyAsync(cr => cr.ChangeTypeId == typeId, cancellationToken);
+        var policyNames = await (
+            from cpt in dbContext.ChangePolicyTypes.AsNoTracking()
+            join cp in dbContext.ChangePolicies.AsNoTracking() on cpt.PolicyId equals cp.Id
+            where cpt.ChangeTypeId == typeId
+            orderby cp.Name
+            select cp.Name)
+            .Distinct()
+            .ToListAsync(cancellationToken);
 
-        if (usedInPolicies || usedInRequests)
+        var crTotal = await dbContext.ChangeRequests.AsNoTracking()
+            .CountAsync(cr => cr.ChangeTypeId == typeId, cancellationToken);
+        var crSample = crTotal == 0
+            ? []
+            : await dbContext.ChangeRequests.AsNoTracking()
+                .Where(cr => cr.ChangeTypeId == typeId)
+                .OrderByDescending(cr => cr.CreatedAt)
+                .Take(ReferenceDependencyResolver.MaxSampleItemsPerGroup)
+                .Select(cr => $"{cr.Reason} ({cr.Status})")
+                .ToListAsync(cancellationToken);
+
+        if (policyNames.Count > 0 || crTotal > 0)
         {
+            var depDetails = ReferenceDependencyResolver.Wrap([
+                ReferenceDependencyResolver.BuildGroup("CHANGE_POLICIES", "سياسات التغيير المرتبطة", "Linked Change Policies", "UI-06P", "سياسات التغيير", "Change Policies", policyNames),
+                ReferenceDependencyResolver.BuildGroup("CHANGE_REQUESTS", "طلبات التغيير المسجلة", "Recorded Change Requests", "UI-22", "التكاملات", "Integrations", crSample, crTotal)
+            ]);
+
             throw ApiContractException.UnprocessableEntity(
-                messageAr: "لا يمكن حذف نوع طلب تغيير مرتبط بسياسة تغيير أو طلبات تغيير قائمة.",
-                messageEn: "Cannot delete a change type referenced by change policies or change requests.");
+                messageAr: "لا يمكن حذف نوع طلب التغيير لارتباطه بسياسات التغيير أو طلبات التغيير الموضحة أدناه.",
+                messageEn: "Cannot delete change type because it is referenced by the change policies or change requests listed below.",
+                details: depDetails);
         }
 
         dbContext.ChangeTypes.Remove(entity);
@@ -763,13 +856,20 @@ public sealed class ApprovalRouteAndChangeConfigService(
 
         if (request.IsActive == false && policy.IsActive)
         {
-            var hasActiveDocs = await dbContext.ApiDocuments.AsNoTracking()
-                .AnyAsync(d => d.ChangePolicyId == policyId && d.State != ArchivedState, cancellationToken);
-            if (hasActiveDocs)
+            var activeDocs = await dbContext.ApiDocuments.AsNoTracking()
+                .Where(d => d.ChangePolicyId == policyId && d.State != ArchivedState)
+                .ToListAsync(cancellationToken);
+            if (activeDocs.Count > 0)
             {
+                var docTitles = await ReferenceDependencyResolver.FormatDocumentTitlesAsync(dbContext, activeDocs, cancellationToken);
+                var depDetails = ReferenceDependencyResolver.Wrap([
+                    ReferenceDependencyResolver.BuildGroup("API_DOCUMENTS", "وثائق API النشطة المرتبطة بالسياسة", "Active Linked API Documents", "UI-21", "وثائق API", "API Documents", docTitles)
+                ]);
+
                 throw ApiContractException.UnprocessableEntity(
-                    messageAr: "لا يمكن تعطيل سياسة التغيير لارتباطها بوثائق API نشطة (حماية المراجع).",
-                    messageEn: "Cannot deactivate a change policy referenced by active API documents.");
+                    messageAr: "لا يمكن تعطيل سياسة التغيير لارتباطها بوثائق API النشطة الموضحة أدناه (حماية المراجع).",
+                    messageEn: "Cannot deactivate change policy because it is referenced by the active API documents listed below.",
+                    details: depDetails);
             }
         }
 
@@ -838,13 +938,20 @@ public sealed class ApprovalRouteAndChangeConfigService(
                 messageAr: "سياسة التغيير غير موجودة.",
                 messageEn: "Change policy was not found.");
 
-        var usedInDocs = await dbContext.ApiDocuments.AsNoTracking()
-            .AnyAsync(d => d.ChangePolicyId == policyId, cancellationToken);
-        if (usedInDocs)
+        var linkedDocs = await dbContext.ApiDocuments.AsNoTracking()
+            .Where(d => d.ChangePolicyId == policyId)
+            .ToListAsync(cancellationToken);
+        if (linkedDocs.Count > 0)
         {
+            var docTitles = await ReferenceDependencyResolver.FormatDocumentTitlesAsync(dbContext, linkedDocs, cancellationToken);
+            var depDetails = ReferenceDependencyResolver.Wrap([
+                ReferenceDependencyResolver.BuildGroup("API_DOCUMENTS", "وثائق API المرتبطة بالسياسة", "Linked API Documents", "UI-21", "وثائق API", "API Documents", docTitles)
+            ]);
+
             throw ApiContractException.UnprocessableEntity(
-                messageAr: "لا يمكن حذف سياسة تغيير مرتبطة بوثائق API قائمة.",
-                messageEn: "Cannot delete a change policy referenced by existing API documents.");
+                messageAr: "لا يمكن حذف سياسة التغيير لارتباطها بوثائق API الموضحة أدناه.",
+                messageEn: "Cannot delete change policy because it is referenced by the API documents listed below.",
+                details: depDetails);
         }
 
         await using var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken);
@@ -1046,6 +1153,13 @@ public sealed class ApprovalRouteAndChangeConfigService(
             .Select(g => new { Id = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.Id, x => x.Count, cancellationToken);
 
+        var lockedRouteIds = (await dbContext.WorkflowRuns.AsNoTracking()
+            .Where(wr => routeIds.Contains(wr.RouteId))
+            .Select(wr => wr.RouteId)
+            .Distinct()
+            .ToListAsync(cancellationToken))
+            .ToHashSet();
+
         return routes.Select(r => new ApprovalRouteDto(
             r.Id,
             r.Name,
@@ -1054,7 +1168,8 @@ public sealed class ApprovalRouteAndChangeConfigService(
             ctCounts.GetValueOrDefault(r.Id, 0),
             docCounts.GetValueOrDefault(r.Id, 0),
             runCounts.GetValueOrDefault(r.Id, 0),
-            traceId)).ToList();
+            traceId,
+            lockedRouteIds.Contains(r.Id))).ToList();
     }
 
     private async Task<List<ChangeTypeDto>> BuildChangeTypeDtosAsync(

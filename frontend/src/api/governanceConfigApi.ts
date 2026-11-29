@@ -79,6 +79,7 @@ export interface ApprovalRouteItem {
   changeTypesCount: number;
   documentsCount: number;
   activeWorkflowRunsCount: number;
+  isLockedByWorkflow?: boolean;
 }
 
 export interface ApprovalRouteStageInput {

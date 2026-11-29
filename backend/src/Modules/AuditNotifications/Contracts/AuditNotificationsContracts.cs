@@ -26,7 +26,8 @@ public sealed record AuditEventListItemDto(
     Guid? ResourceId,
     string Result,
     string? ChangeSummaryJson,
-    DateTimeOffset RecordedAt);
+    DateTimeOffset RecordedAt,
+    string? ResourceDisplayName = null);
 
 public sealed record PagedAuditEventsResponse(
     int TotalCount,

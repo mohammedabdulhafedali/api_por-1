@@ -298,21 +298,34 @@ public sealed class RequirementTemplateService(
                 messageAr: "قالب متطلبات الملفات غير موجود.",
                 messageEn: "File requirement template was not found.");
 
-        var hasActiveDocuments = await dbContext.ApiDocuments.AsNoTracking()
-            .AnyAsync(d => d.RequirementTemplateId == templateId && d.State != ArchivedState, cancellationToken);
+        var activeDocuments = await dbContext.ApiDocuments.AsNoTracking()
+            .Where(d => d.RequirementTemplateId == templateId && d.State != ArchivedState)
+            .ToListAsync(cancellationToken);
 
-        if (request.IsActive == false && template.IsActive && hasActiveDocuments)
+        if (request.IsActive == false && template.IsActive && activeDocuments.Count > 0)
         {
+            var docTitles = await ReferenceDependencyResolver.FormatDocumentTitlesAsync(dbContext, activeDocuments, cancellationToken);
+            var depDetails = ReferenceDependencyResolver.Wrap([
+                ReferenceDependencyResolver.BuildGroup("API_DOCUMENTS", "وثائق API النشطة المرتبطة بالقالب", "Active Linked API Documents", "UI-21", "وثائق API", "API Documents", docTitles)
+            ]);
+
             throw ApiContractException.UnprocessableEntity(
-                messageAr: "لا يمكن تعطيل قالب المتطلبات لارتباطه بوثائق API نشطة (حماية المراجع).",
-                messageEn: "Cannot deactivate a requirement template referenced by active API documents.");
+                messageAr: "لا يمكن تعطيل قالب المتطلبات لارتباطه بوثائق API النشطة الموضحة أدناه (حماية المراجع).",
+                messageEn: "Cannot deactivate requirement template because it is referenced by the active API documents listed below.",
+                details: depDetails);
         }
 
-        if (hasActiveDocuments && (request.Name is not null || request.Rules is not null))
+        if (activeDocuments.Count > 0 && (request.Name is not null || request.Rules is not null))
         {
+            var docTitles = await ReferenceDependencyResolver.FormatDocumentTitlesAsync(dbContext, activeDocuments, cancellationToken);
+            var depDetails = ReferenceDependencyResolver.Wrap([
+                ReferenceDependencyResolver.BuildGroup("API_DOCUMENTS", "وثائق API النشطة المرتبطة بالقالب", "Active Linked API Documents", "UI-21", "وثائق API", "API Documents", docTitles)
+            ]);
+
             throw ApiContractException.UnprocessableEntity(
-                messageAr: "لا يمكن تعديل اسم أو قواعد قالب متطلبات مستخدم حاليًا في وثائق API نشطة؛ يمكنك إنشاء قالب جديد أو مراجعة اللقطات التاريخية.",
-                messageEn: "Cannot modify name or rules of a requirement template referenced by active API documents.");
+                messageAr: "لا يمكن تعديل اسم أو قواعد قالب متطلبات مستخدم حاليًا في وثائق API النشطة الموضحة أدناه؛ يمكنك إنشاء قالب جديد.",
+                messageEn: "Cannot modify name or rules of a requirement template referenced by the active API documents listed below.",
+                details: depDetails);
         }
 
         if (request.Name is not null)
@@ -414,13 +427,20 @@ public sealed class RequirementTemplateService(
                 messageAr: "قالب متطلبات الملفات غير موجود.",
                 messageEn: "File requirement template was not found.");
 
-        var hasDocuments = await dbContext.ApiDocuments.AsNoTracking()
-            .AnyAsync(d => d.RequirementTemplateId == templateId, cancellationToken);
-        if (hasDocuments)
+        var linkedDocs = await dbContext.ApiDocuments.AsNoTracking()
+            .Where(d => d.RequirementTemplateId == templateId)
+            .ToListAsync(cancellationToken);
+        if (linkedDocs.Count > 0)
         {
+            var docTitles = await ReferenceDependencyResolver.FormatDocumentTitlesAsync(dbContext, linkedDocs, cancellationToken);
+            var depDetails = ReferenceDependencyResolver.Wrap([
+                ReferenceDependencyResolver.BuildGroup("API_DOCUMENTS", "وثائق API المرتبطة بالقالب", "Linked API Documents", "UI-21", "وثائق API", "API Documents", docTitles)
+            ]);
+
             throw ApiContractException.UnprocessableEntity(
-                messageAr: "لا يمكن حذف قالب متطلبات مرتبط بوثائق API قائمة.",
-                messageEn: "Cannot delete a requirement template referenced by existing API documents.");
+                messageAr: "لا يمكن حذف قالب المتطلبات لارتباطه بوثائق API الموضحة أدناه.",
+                messageEn: "Cannot delete requirement template because it is referenced by the API documents listed below.",
+                details: depDetails);
         }
 
         await using var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken);

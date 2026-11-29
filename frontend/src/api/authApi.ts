@@ -23,11 +23,50 @@ export interface CsrfTokenPayload {
   headerName: string;
 }
 
+export interface BlockingDependencyGroup {
+  kindCode: string;
+  labelAr: string;
+  labelEn: string;
+  screenNavId?: string | null;
+  screenLabelAr?: string | null;
+  screenLabelEn?: string | null;
+  totalCount: number;
+  items: string[];
+}
+
+function extractBlockingDependencies(rawDetails: unknown): BlockingDependencyGroup[] | undefined {
+  if (!rawDetails || typeof rawDetails !== 'object') {
+    return undefined;
+  }
+  const candidate = (rawDetails as Record<string, unknown>).blockingDependencies;
+  if (!Array.isArray(candidate) || candidate.length === 0) {
+    return undefined;
+  }
+  const valid = candidate
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+    .map((entry) => ({
+      kindCode: typeof entry.kindCode === 'string' ? entry.kindCode : 'LINKED',
+      labelAr: typeof entry.labelAr === 'string' ? entry.labelAr : 'ارتباطات نشطة',
+      labelEn: typeof entry.labelEn === 'string' ? entry.labelEn : 'Active Links',
+      screenNavId: typeof entry.screenNavId === 'string' ? entry.screenNavId : null,
+      screenLabelAr: typeof entry.screenLabelAr === 'string' ? entry.screenLabelAr : null,
+      screenLabelEn: typeof entry.screenLabelEn === 'string' ? entry.screenLabelEn : null,
+      totalCount: typeof entry.totalCount === 'number' ? entry.totalCount : 0,
+      items: Array.isArray(entry.items)
+        ? entry.items.filter((x): x is string => typeof x === 'string')
+        : [],
+    }))
+    .filter((group) => group.totalCount > 0 || group.items.length > 0);
+
+  return valid.length > 0 ? valid : undefined;
+}
+
 export class ApiProblemError extends Error {
   public readonly status: number;
   public readonly code: string;
   public readonly title: string;
   public readonly details?: Record<string, string[] | string>;
+  public readonly blockingDependencies?: BlockingDependencyGroup[];
   public readonly traceId?: string;
 
   constructor(params: {
@@ -36,6 +75,7 @@ export class ApiProblemError extends Error {
     title: string;
     message: string;
     details?: Record<string, string[] | string>;
+    blockingDependencies?: BlockingDependencyGroup[];
     traceId?: string;
   }) {
     super(params.message);
@@ -44,6 +84,7 @@ export class ApiProblemError extends Error {
     this.code = params.code;
     this.title = params.title;
     this.details = params.details;
+    this.blockingDependencies = params.blockingDependencies;
     this.traceId = params.traceId;
   }
 }
@@ -73,6 +114,7 @@ export async function parseProblemError(response: Response, lang: AppLanguage): 
           body.details && typeof body.details === 'object'
             ? (body.details as Record<string, string[] | string>)
             : undefined,
+        blockingDependencies: extractBlockingDependencies(body.details),
         traceId: typeof body.traceId === 'string' ? body.traceId : undefined,
       });
     }

@@ -159,6 +159,10 @@ public sealed partial class MonitoringAndSearchService(
             .Take(60)
             .ToListAsync(cancellationToken);
 
+        var resourceNames = await ResolveResourceDisplayNamesAsync(
+            rows.Select(r => (r.ResourceKind, r.ResourceId, (string?)r.ChangeSummaryJson)).ToList(),
+            cancellationToken);
+
         var dtos = rows.Select(r => new AuditEventListItemDto(
             r.Id,
             r.ActorUserId,
@@ -169,7 +173,9 @@ public sealed partial class MonitoringAndSearchService(
             r.ResourceId,
             r.Result,
             SanitizeAuditJson(r.ChangeSummaryJson),
-            r.RecordedAt)).ToList();
+            r.RecordedAt,
+            resourceNames.GetValueOrDefault((r.ResourceKind.ToUpperInvariant(), r.ResourceId ?? Guid.Empty))
+                ?? ExtractDisplayNameFromAuditJson(r.ChangeSummaryJson))).ToList();
 
         return new PagedAuditEventsResponse(
             totalCount,
@@ -608,6 +614,265 @@ public sealed partial class MonitoringAndSearchService(
         }
 
         return false;
+    }
+
+    private async Task<Dictionary<(string Kind, Guid Id), string>> ResolveResourceDisplayNamesAsync(
+        IReadOnlyList<(string ResourceKind, Guid? ResourceId, string? ChangeSummaryJson)> rows,
+        CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<(string Kind, Guid Id), string>();
+        var grouped = rows
+            .Where(r => r.ResourceId.HasValue && r.ResourceId.Value != Guid.Empty)
+            .GroupBy(r => r.ResourceKind.Trim().ToUpperInvariant());
+
+        foreach (var group in grouped)
+        {
+            var ids = group.Select(x => x.ResourceId!.Value).Distinct().ToList();
+            switch (group.Key)
+            {
+                case "USER":
+                {
+                    var items = await dbContext.Users.AsNoTracking()
+                        .Where(u => ids.Contains(u.Id))
+                        .Select(u => new { u.Id, u.FullName, u.Username })
+                        .ToListAsync(cancellationToken);
+                    foreach (var item in items)
+                        result[(group.Key, item.Id)] = !string.IsNullOrWhiteSpace(item.FullName) ? item.FullName : item.Username;
+                    break;
+                }
+                case "ROLE":
+                {
+                    var items = await dbContext.Roles.AsNoTracking()
+                        .Where(r => ids.Contains(r.Id))
+                        .Select(r => new { r.Id, r.Name })
+                        .ToListAsync(cancellationToken);
+                    foreach (var item in items)
+                        result[(group.Key, item.Id)] = item.Name;
+                    break;
+                }
+                case "FILE_REQUIREMENT_TEMPLATE":
+                case "REQUIREMENT_TEMPLATE":
+                {
+                    var items = await dbContext.FileRequirementTemplates.AsNoTracking()
+                        .Where(t => ids.Contains(t.Id))
+                        .Select(t => new { t.Id, t.Name })
+                        .ToListAsync(cancellationToken);
+                    foreach (var item in items)
+                        result[(group.Key, item.Id)] = item.Name;
+                    break;
+                }
+                case "APPROVAL_ROUTE":
+                {
+                    var items = await dbContext.ApprovalRoutes.AsNoTracking()
+                        .Where(r => ids.Contains(r.Id))
+                        .Select(r => new { r.Id, r.Name })
+                        .ToListAsync(cancellationToken);
+                    foreach (var item in items)
+                        result[(group.Key, item.Id)] = item.Name;
+                    break;
+                }
+                case "CHANGE_TYPE":
+                {
+                    var items = await dbContext.ChangeTypes.AsNoTracking()
+                        .Where(c => ids.Contains(c.Id))
+                        .Select(c => new { c.Id, c.Name })
+                        .ToListAsync(cancellationToken);
+                    foreach (var item in items)
+                        result[(group.Key, item.Id)] = item.Name;
+                    break;
+                }
+                case "CHANGE_POLICY":
+                {
+                    var items = await dbContext.ChangePolicies.AsNoTracking()
+                        .Where(p => ids.Contains(p.Id))
+                        .Select(p => new { p.Id, p.Name })
+                        .ToListAsync(cancellationToken);
+                    foreach (var item in items)
+                        result[(group.Key, item.Id)] = item.Name;
+                    break;
+                }
+                case "COMPANY_SYSTEM":
+                {
+                    var items = await dbContext.CompanySystems.AsNoTracking()
+                        .Where(s => ids.Contains(s.Id))
+                        .Select(s => new { s.Id, s.Name })
+                        .ToListAsync(cancellationToken);
+                    foreach (var item in items)
+                        result[(group.Key, item.Id)] = item.Name;
+                    break;
+                }
+                case "CONSUMER_CATEGORY":
+                {
+                    var items = await dbContext.ConsumerCategories.AsNoTracking()
+                        .Where(c => ids.Contains(c.Id))
+                        .Select(c => new { c.Id, c.Name })
+                        .ToListAsync(cancellationToken);
+                    foreach (var item in items)
+                        result[(group.Key, item.Id)] = item.Name;
+                    break;
+                }
+                case "CONSUMER_ENTITY":
+                {
+                    var items = await dbContext.ConsumerEntities.AsNoTracking()
+                        .Where(c => ids.Contains(c.Id))
+                        .Select(c => new { c.Id, c.Name })
+                        .ToListAsync(cancellationToken);
+                    foreach (var item in items)
+                        result[(group.Key, item.Id)] = item.Name;
+                    break;
+                }
+                case "API_GROUP":
+                {
+                    var items = await dbContext.ApiGroups.AsNoTracking()
+                        .Where(g => ids.Contains(g.Id))
+                        .Select(g => new { g.Id, g.Name })
+                        .ToListAsync(cancellationToken);
+                    foreach (var item in items)
+                        result[(group.Key, item.Id)] = item.Name;
+                    break;
+                }
+                case "FILE_TYPE":
+                {
+                    var items = await dbContext.FileTypes.AsNoTracking()
+                        .Where(f => ids.Contains(f.Id))
+                        .Select(f => new { f.Id, f.DisplayName })
+                        .ToListAsync(cancellationToken);
+                    foreach (var item in items)
+                        result[(group.Key, item.Id)] = item.DisplayName;
+                    break;
+                }
+                case "EXTERNAL_PROVIDER_SYSTEM":
+                {
+                    var items = await dbContext.ExternalProviderSystems.AsNoTracking()
+                        .Where(e => ids.Contains(e.Id))
+                        .Select(e => new { e.Id, e.Name })
+                        .ToListAsync(cancellationToken);
+                    foreach (var item in items)
+                        result[(group.Key, item.Id)] = item.Name;
+                    break;
+                }
+                case "INTERNAL_PROVIDER_SYSTEM":
+                {
+                    var items = await (
+                        from ip in dbContext.InternalProviderSystems.AsNoTracking()
+                        join cs in dbContext.CompanySystems.AsNoTracking() on ip.CompanySystemId equals cs.Id
+                        where ids.Contains(ip.Id)
+                        select new { ip.Id, cs.Name })
+                        .ToListAsync(cancellationToken);
+                    foreach (var item in items)
+                        result[(group.Key, item.Id)] = item.Name;
+                    break;
+                }
+                case "API_DOCUMENT":
+                {
+                    var docs = await dbContext.ApiDocuments.AsNoTracking()
+                        .Where(d => ids.Contains(d.Id))
+                        .ToListAsync(cancellationToken);
+                    var docMeta = await LoadDocumentDisplayMetadataAsync(docs, cancellationToken);
+                    foreach (var doc in docs)
+                    {
+                        if (docMeta.TryGetValue(doc.Id, out var meta))
+                            result[(group.Key, doc.Id)] = meta.Title;
+                    }
+                    break;
+                }
+                case "INTEGRATION":
+                {
+                    var items = await dbContext.Integrations.AsNoTracking()
+                        .Where(i => ids.Contains(i.Id))
+                        .Select(i => new { i.Id, i.ReferenceCode })
+                        .ToListAsync(cancellationToken);
+                    foreach (var item in items)
+                        result[(group.Key, item.Id)] = item.ReferenceCode;
+                    break;
+                }
+                case "API_VERSION":
+                {
+                    var items = await dbContext.ApiVersions.AsNoTracking()
+                        .Where(v => ids.Contains(v.Id))
+                        .Select(v => new { v.Id, v.VersionLabel })
+                        .ToListAsync(cancellationToken);
+                    foreach (var item in items)
+                        result[(group.Key, item.Id)] = item.VersionLabel;
+                    break;
+                }
+                case "DOCUMENT_REVISION":
+                {
+                    var items = await dbContext.DocumentRevisions.AsNoTracking()
+                        .Where(r => ids.Contains(r.Id))
+                        .Select(r => new { r.Id, r.RevisionNumber })
+                        .ToListAsync(cancellationToken);
+                    foreach (var item in items)
+                        result[(group.Key, item.Id)] = $"#{item.RevisionNumber}";
+                    break;
+                }
+                case "REVISION_FILE":
+                {
+                    var items = await dbContext.RevisionFiles.AsNoTracking()
+                        .Where(f => ids.Contains(f.Id))
+                        .Select(f => new { f.Id, f.OriginalName })
+                        .ToListAsync(cancellationToken);
+                    foreach (var item in items)
+                        result[(group.Key, item.Id)] = item.OriginalName;
+                    break;
+                }
+                case "CHANGE_REQUEST":
+                {
+                    var items = await dbContext.ChangeRequests.AsNoTracking()
+                        .Where(c => ids.Contains(c.Id))
+                        .Select(c => new { c.Id, c.Reason })
+                        .ToListAsync(cancellationToken);
+                    foreach (var item in items)
+                        result[(group.Key, item.Id)] = item.Reason;
+                    break;
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private static string? ExtractDisplayNameFromAuditJson(string? rawJson)
+    {
+        if (string.IsNullOrWhiteSpace(rawJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(rawJson);
+            if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            string[] candidateKeys =
+            [
+                "name", "title", "fullName", "displayName", "templateName",
+                "roleName", "referenceCode", "originalFileName", "fileName",
+                "email", "username", "versionLabel"
+            ];
+
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (prop.Value.ValueKind == System.Text.Json.JsonValueKind.String &&
+                    candidateKeys.Any(k => string.Equals(k, prop.Name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    var val = prop.Value.GetString();
+                    if (!string.IsNullOrWhiteSpace(val))
+                    {
+                        return val;
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Ignore malformed JSON
+        }
+
+        return null;
     }
 
     private static string? SanitizeAuditJson(string? rawJson)

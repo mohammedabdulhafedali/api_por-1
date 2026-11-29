@@ -546,18 +546,38 @@ public sealed class IntegrationManagementService(
             "INTEGRATION_DELETE_DENIED",
             cancellationToken);
 
-        var hasVersions = await dbContext.ApiVersions.AsNoTracking()
-            .AnyAsync(v => v.IntegrationId == integrationId, cancellationToken);
-        var hasChangeRequests = await dbContext.ChangeRequests.AsNoTracking()
-            .AnyAsync(cr => cr.IntegrationId == integrationId, cancellationToken);
-        var hasConsumerUsage = await dbContext.ConsumerVersionUsage.AsNoTracking()
-            .AnyAsync(u => u.IntegrationId == integrationId, cancellationToken);
+        var versionLabels = await dbContext.ApiVersions.AsNoTracking()
+            .Where(v => v.IntegrationId == integrationId)
+            .OrderByDescending(v => v.CreatedAt)
+            .Select(v => v.VersionLabel)
+            .ToListAsync(cancellationToken);
 
-        if (hasVersions || hasChangeRequests || hasConsumerUsage)
+        var changeRequestItems = await dbContext.ChangeRequests.AsNoTracking()
+            .Where(cr => cr.IntegrationId == integrationId)
+            .OrderByDescending(cr => cr.CreatedAt)
+            .Select(cr => $"{cr.Reason} ({cr.Status})")
+            .ToListAsync(cancellationToken);
+
+        var consumerUsages = await (
+            from u in dbContext.ConsumerVersionUsage.AsNoTracking()
+            join v in dbContext.ApiVersions.AsNoTracking() on u.ApiVersionId equals v.Id
+            where u.IntegrationId == integrationId
+            orderby u.ValidFrom descending
+            select v.VersionLabel)
+            .ToListAsync(cancellationToken);
+
+        if (versionLabels.Count > 0 || changeRequestItems.Count > 0 || consumerUsages.Count > 0)
         {
+            var depDetails = ReferenceDependencyResolver.Wrap([
+                ReferenceDependencyResolver.BuildGroup("API_VERSIONS", "إصدارات API المسجلة على التكامل", "Registered API Versions", "UI-22", "التكاملات", "Integrations", versionLabels),
+                ReferenceDependencyResolver.BuildGroup("CHANGE_REQUESTS", "طلبات التغيير المسجلة على التكامل", "Registered Change Requests", "UI-22", "التكاملات", "Integrations", changeRequestItems),
+                ReferenceDependencyResolver.BuildGroup("CONSUMER_USAGE", "سجل إصدارات الاستخدام لدى المستهلك", "Consumer Version Usage Records", "UI-22", "التكاملات", "Integrations", consumerUsages)
+            ]);
+
             throw ApiContractException.UnprocessableEntity(
-                messageAr: "لا يمكن حذف التكامل لوجود إصدارات أو طلبات تغيير مسجلة عليه.",
-                messageEn: "Cannot delete an integration that has registered versions or change requests.");
+                messageAr: "لا يمكن حذف التكامل لوجود الإصدارات أو طلبات التغيير المرتبطة الموضحة أدناه.",
+                messageEn: "Cannot delete integration because it contains the versions or change requests listed below.",
+                details: depDetails);
         }
 
         await using var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken);

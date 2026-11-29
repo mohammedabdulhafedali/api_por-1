@@ -271,8 +271,20 @@ public sealed class MasterDataAndFileTypesIntegrationTests
             Assert.Equal("BOTH", sysMap[billingId]);
             Assert.Equal("CONSUMER", sysMap[portalSysId]);
 
-            // Reference protection blocks deactivating linked InternalProvider, ExternalProvider, ConsumerEntity, and ApiGroup -> 422!
-            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await SendAsync(HttpMethod.Patch, $"/api/v1/internal-providers/{billingProviderId}", new { isActive = false })).Status);
+            // Reference protection blocks deactivating linked InternalProvider, ExternalProvider, ConsumerEntity, and ApiGroup -> 422 with structured blockingDependencies!
+            var intProvDeact = await SendAsync(HttpMethod.Patch, $"/api/v1/internal-providers/{billingProviderId}", new { isActive = false });
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, intProvDeact.Status);
+            var intProvDeps = intProvDeact.Doc!.RootElement.GetProperty("details").GetProperty("blockingDependencies");
+            Assert.True(intProvDeps.GetArrayLength() >= 1);
+            Assert.Equal("UI-21", intProvDeps[0].GetProperty("screenNavId").GetString());
+            Assert.Contains("BillingCore", intProvDeps[0].GetProperty("items")[0].GetString());
+
+            // Reference protection also blocks DELETE on linked CompanySystem with structured blockingDependencies!
+            var sysDel = await SendAsync(HttpMethod.Delete, $"/api/v1/company-systems/{billingId}");
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, sysDel.Status);
+            var sysDelDeps = sysDel.Doc!.RootElement.GetProperty("details").GetProperty("blockingDependencies");
+            Assert.True(sysDelDeps.GetArrayLength() >= 2); // Registered InternalProvider + Linked API Documents
+
             Assert.Equal(HttpStatusCode.UnprocessableEntity, (await SendAsync(HttpMethod.Patch, $"/api/v1/external-providers/{extProviderId}", new { isActive = false })).Status);
             Assert.Equal(HttpStatusCode.UnprocessableEntity, (await SendAsync(HttpMethod.Patch, $"/api/v1/consumers/{bankConsumerId}", new { isActive = false })).Status);
             Assert.Equal(HttpStatusCode.UnprocessableEntity, (await SendAsync(HttpMethod.Patch, $"/api/v1/api-groups/{apiGroupId}", new { isActive = false })).Status);

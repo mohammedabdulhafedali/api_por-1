@@ -301,17 +301,68 @@ public sealed class RoleManagementService(
                 messageEn: "Pinned roles cannot be deleted.");
         }
 
-        var hasUsers = await dbContext.UserRoles.AsNoTracking().AnyAsync(ur => ur.RoleId == roleId, cancellationToken);
-        var hasPerms = await dbContext.RolePermissions.AsNoTracking().AnyAsync(rp => rp.RoleId == roleId, cancellationToken);
-        var hasRouteStages = await dbContext.ApprovalRouteStages.AsNoTracking().AnyAsync(s => s.ResponsibleRoleId == roleId, cancellationToken);
-        var hasDocPerms = await dbContext.DocumentRolePermissions.AsNoTracking().AnyAsync(d => d.RoleId == roleId, cancellationToken);
-        var hasRunStages = await dbContext.WorkflowRunStages.AsNoTracking().AnyAsync(w => w.ResponsibleRoleIdSnapshot == roleId, cancellationToken);
+        var assignedUsers = await (
+            from ur in dbContext.UserRoles.AsNoTracking()
+            join u in dbContext.Users.AsNoTracking() on ur.UserId equals u.Id
+            where ur.RoleId == roleId
+            orderby u.FullName
+            select $"{u.FullName} ({u.Username})")
+            .ToListAsync(cancellationToken);
 
-        if (hasUsers || hasPerms || hasRouteStages || hasDocPerms || hasRunStages)
+        var grantedPerms = await (
+            from rp in dbContext.RolePermissions.AsNoTracking()
+            join p in dbContext.Permissions.AsNoTracking() on rp.PermissionId equals p.Id
+            where rp.RoleId == roleId
+            orderby p.Code
+            select p.Code)
+            .ToListAsync(cancellationToken);
+
+        var routeStages = await (
+            from s in dbContext.ApprovalRouteStages.AsNoTracking()
+            join r in dbContext.ApprovalRoutes.AsNoTracking() on s.RouteId equals r.Id
+            where s.ResponsibleRoleId == roleId
+            orderby r.Name, s.Position
+            select $"{r.Name} — #{s.Position} {s.StageName}")
+            .ToListAsync(cancellationToken);
+
+        var docIdsWithAcl = await dbContext.DocumentRolePermissions.AsNoTracking()
+            .Where(d => d.RoleId == roleId)
+            .Select(d => d.DocumentId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        var docEntities = docIdsWithAcl.Count == 0
+            ? []
+            : await dbContext.ApiDocuments.AsNoTracking()
+                .Where(d => docIdsWithAcl.Contains(d.Id))
+                .ToListAsync(cancellationToken);
+        var docTitles = await ReferenceDependencyResolver.FormatDocumentTitlesAsync(dbContext, docEntities, cancellationToken);
+
+        var runStagesCount = await dbContext.WorkflowRunStages.AsNoTracking()
+            .CountAsync(w => w.ResponsibleRoleIdSnapshot == roleId, cancellationToken);
+        var runStagesSample = runStagesCount == 0
+            ? []
+            : await dbContext.WorkflowRunStages.AsNoTracking()
+                .Where(w => w.ResponsibleRoleIdSnapshot == roleId)
+                .OrderByDescending(w => w.Position)
+                .Take(ReferenceDependencyResolver.MaxSampleItemsPerGroup)
+                .Select(w => $"#{w.Position} {w.StageNameSnapshot} ({w.Status})")
+                .ToListAsync(cancellationToken);
+
+        if (assignedUsers.Count > 0 || grantedPerms.Count > 0 || routeStages.Count > 0 || docTitles.Count > 0 || runStagesCount > 0)
         {
+            var depDetails = ReferenceDependencyResolver.Wrap([
+                ReferenceDependencyResolver.BuildGroup("USERS", "المستخدمون المسند لهم الدور", "Assigned Users", "UI-15", "المستخدمون", "Users", assignedUsers),
+                ReferenceDependencyResolver.BuildGroup("ROLE_PERMISSIONS", "صلاحيات النظام الممنوحة للدور", "Granted System Permissions", "UI-25", "الأدوار والصلاحيات", "Roles & Permissions", grantedPerms),
+                ReferenceDependencyResolver.BuildGroup("APPROVAL_ROUTES", "مراحل مسارات الاعتماد", "Approval Route Stages", "UI-05", "مسارات الاعتماد", "Approval Routes", routeStages),
+                ReferenceDependencyResolver.BuildGroup("API_DOCUMENTS", "صلاحيات وثائق API (ACL)", "API Document Permissions (ACL)", "UI-21", "وثائق API", "API Documents", docTitles),
+                ReferenceDependencyResolver.BuildGroup("WORKFLOW_RUNS", "سجل مراحل الاعتماد المنفذة", "Historical Workflow Run Stages", "UI-22", "التكاملات", "Integrations", runStagesSample, runStagesCount)
+            ]);
+
             throw ApiContractException.UnprocessableEntity(
-                messageAr: "لا يمكن حذف دور مستخدم أو مرتبط بمستخدمين أو صلاحيات أو مسارات اعتماد.",
-                messageEn: "Cannot delete a role referenced by users, permissions, documents, or workflow stages.");
+                messageAr: "لا يمكن حذف هذا الدور لارتباطه بالعناصر الموضحة أدناه. يجب فك الارتباط أو تفريغ الصلاحيات أولًا.",
+                messageEn: "Cannot delete this role because it is referenced by the items listed below. Unlink or clear them first.",
+                details: depDetails);
         }
 
         dbContext.Roles.Remove(role);

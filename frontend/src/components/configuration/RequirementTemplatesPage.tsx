@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiProblemError } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup } from '../../api/authApi';
 import {
   FileRequirementTemplateItem,
   RequirementFileTypeOption,
@@ -50,6 +50,8 @@ interface ModalState {
   variant: 'success' | 'error' | 'confirm';
   title: string;
   message: string;
+  traceId?: string;
+  blockingDependencies?: BlockingDependencyGroup[];
   onConfirmAction?: () => Promise<void>;
 }
 
@@ -245,8 +247,15 @@ export function RequirementTemplatesPage({
         onSessionExpired();
         return;
       }
+      const apiErr = err instanceof ApiProblemError ? err : null;
       const message = err instanceof Error ? err.message : fallbackTitle;
-      setModal({ variant: 'error', title: fallbackTitle, message });
+      setModal({
+        variant: 'error',
+        title: apiErr?.title ?? fallbackTitle,
+        message,
+        traceId: apiErr?.traceId,
+        blockingDependencies: apiErr?.blockingDependencies,
+      });
     },
     [onSessionExpired]
   );
@@ -775,6 +784,8 @@ export function RequirementTemplatesPage({
         variant={modal?.variant ?? 'info'}
         title={modal?.title ?? ''}
         message={modal?.message ?? ''}
+        traceId={modal?.traceId}
+        blockingDependencies={modal?.blockingDependencies}
         confirmLabel={commonStrings.modalConfirmBtn}
         cancelLabel={modal?.variant === 'confirm' ? commonStrings.modalCancelBtn : undefined}
         closeAriaLabel={commonStrings.modalCloseAria}

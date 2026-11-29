@@ -313,8 +313,12 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
   };
 
   const navigateByNavId = (navId: string) => {
+    if (!canAccessNavItem(navId, userPermSet)) {
+      return;
+    }
     const standalone = STANDALONE_NAV_ITEMS.find((item) => item.id === navId);
     if (standalone) {
+      setShowProfile(false);
       setShowChangePassword(false);
       handleSelectNavItem(standalone);
       return;
@@ -323,6 +327,7 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
     for (const grp of SIDEBAR_GROUPS) {
       const child = grp.items.find((item) => item.id === navId);
       if (child) {
+        setShowProfile(false);
         setShowChangePassword(false);
         setOpenGroupId(grp.id);
         handleSelectNavItem(child);
@@ -330,6 +335,17 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
       }
     }
   };
+
+  useEffect(() => {
+    const handleCustomNavigate = (event: Event) => {
+      const detail = (event as CustomEvent<{ navId?: string }>).detail;
+      if (detail?.navId) {
+        navigateByNavId(detail.navId);
+      }
+    };
+    window.addEventListener('api-gov:navigate', handleCustomNavigate);
+    return () => window.removeEventListener('api-gov:navigate', handleCustomNavigate);
+  });
 
   const handleCloseModal = () => {
     const previousVariant = activeModal;

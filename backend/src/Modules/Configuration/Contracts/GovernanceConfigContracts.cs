@@ -295,7 +295,8 @@ public sealed record ApprovalRouteDto(
     int ChangeTypesCount,
     int DocumentsCount,
     int ActiveWorkflowRunsCount,
-    string TraceId);
+    string TraceId,
+    bool IsLockedByWorkflow = false);
 
 public sealed record CreateApprovalRouteRequest : IValidatableObject
 {
