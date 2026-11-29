@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AppLanguage } from '../../types/uiBaseline';
+import { AppLanguage } from '../../constants/uiBaseline';
 import {
   downloadBinaryFileVerified,
   getRevisionGovernanceCertificate,

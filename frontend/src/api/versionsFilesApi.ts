@@ -419,6 +419,10 @@ export function getRevisionFileDownloadUrl(revisionId: string, fileId: string): 
   return `/api/v1/revisions/${revisionId}/files/${fileId}/download`;
 }
 
+export function getRevisionPackageDownloadUrl(revisionId: string): string {
+  return `/api/v1/revisions/${revisionId}/files/download-package`;
+}
+
 export function getWordDerivativeDownloadUrl(revisionId: string, fileId: string): string {
   return `/api/v1/revisions/${revisionId}/files/${fileId}/word-derivative/download`;
 }

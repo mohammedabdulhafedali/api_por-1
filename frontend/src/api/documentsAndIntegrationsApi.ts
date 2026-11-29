@@ -81,7 +81,7 @@ export interface CreateApiDocumentPayload {
   requirementTemplateId: string;
   approvalRouteId: string;
   changePolicyId: string;
-  publicationOption: DocumentPublicationOption;
+  publicationOption?: DocumentPublicationOption;
   state: DocumentState;
   developerUserIds?: string[];
 }
@@ -302,7 +302,12 @@ export const getApiDocument = (documentId: string, lang: AppLanguage) =>
   getJson<ApiDocumentItem>(`/api/v1/api-documents/${documentId}`, lang);
 
 export const createApiDocument = (payload: CreateApiDocumentPayload, lang: AppLanguage) =>
-  sendCsrfJson<ApiDocumentItem>('POST', '/api/v1/api-documents', payload, lang);
+  sendCsrfJson<ApiDocumentItem>(
+    'POST',
+    '/api/v1/api-documents',
+    { publicationOption: 'MANUAL', ...payload },
+    lang
+  );
 
 export const updateApiDocument = (
   documentId: string,

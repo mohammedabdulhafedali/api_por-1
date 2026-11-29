@@ -98,9 +98,8 @@ public sealed record CreateApiDocumentRequest : IValidatableObject
     [Required]
     public Guid ChangePolicyId { get; init; }
 
-    [Required]
     [MaxLength(32)]
-    public string PublicationOption { get; init; } = DocumentPublicationOptions.Manual;
+    public string? PublicationOption { get; init; } = DocumentPublicationOptions.Manual;
 
     [MaxLength(30)]
     public string State { get; init; } = DocumentStates.Active;
@@ -143,7 +142,7 @@ public sealed record CreateApiDocumentRequest : IValidatableObject
         if (ChangePolicyId == Guid.Empty)
             yield return new ValidationResult("سياسة التغيير مطلوبة.", [nameof(ChangePolicyId)]);
 
-        if (!DocumentPublicationOptions.IsValid(PublicationOption))
+        if (!string.IsNullOrWhiteSpace(PublicationOption) && !DocumentPublicationOptions.IsValid(PublicationOption))
             yield return new ValidationResult("خيار النشر غير صالح (MANUAL أو POST_APPROVAL).", [nameof(PublicationOption)]);
 
         if (!DocumentStates.IsValid(State))

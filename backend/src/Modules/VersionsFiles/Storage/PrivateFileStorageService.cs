@@ -260,8 +260,8 @@ public sealed class LocalPrivateFileStore : IPrivateFileStore, IPublishedObjectR
         if (!string.Equals(actualSha, expectedSha256, StringComparison.OrdinalIgnoreCase))
         {
             throw ApiContractException.UnprocessableEntity(
-                messageAr: "فشل التحقق من بصمة سلامة الملف (SHA-256)؛ تم منع التنزيل حمايةً للوثيقة.",
-                messageEn: "File SHA-256 integrity verification failed; download blocked.");
+                messageAr: "فشل التحقق من سلامة الملف؛ تم منع التنزيل حمايةً للوثيقة.",
+                messageEn: "File integrity verification failed; download blocked.");
         }
 
         var info = new FileInfo(fullPath);

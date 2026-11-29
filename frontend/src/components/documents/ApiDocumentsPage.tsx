@@ -5,7 +5,6 @@ import {
   DocumentConsumerKind,
   DocumentLookups,
   DocumentProviderKind,
-  DocumentPublicationOption,
   DocumentState,
   createApiDocument,
   deleteApiDocument,
@@ -108,9 +107,6 @@ const COPY = {
     reqTemplateLabel: 'قالب متطلبات الملفات',
     approvalRouteLabel: 'مسار اعتماد الوثيقة',
     changePolicyLabel: 'سياسة التغيير',
-    pubOptionLabel: 'خيار النشر',
-    pubManual: 'يدوي منضبط (MANUAL)',
-    pubPostApproval: 'مهيأ بعد الاعتماد (POST_APPROVAL)',
     stateLabel: 'حالة الوثيقة',
     developersLabel: 'المطورون المكلّفون',
     lockedPartiesHint:
@@ -189,9 +185,6 @@ const COPY = {
     reqTemplateLabel: 'Requirement Template',
     approvalRouteLabel: 'Approval Route',
     changePolicyLabel: 'Change Policy',
-    pubOptionLabel: 'Publication Option',
-    pubManual: 'Manual Controlled (MANUAL)',
-    pubPostApproval: 'Post-Approval (POST_APPROVAL)',
     stateLabel: 'Document State',
     developersLabel: 'Assigned Developers',
     lockedPartiesHint:
@@ -255,7 +248,6 @@ export function ApiDocumentsPage({
   const [reqTemplateId, setReqTemplateId] = useState('');
   const [approvalRouteId, setApprovalRouteId] = useState('');
   const [changePolicyId, setChangePolicyId] = useState('');
-  const [publicationOption, setPublicationOption] = useState<DocumentPublicationOption>('MANUAL');
   const [docState, setDocState] = useState<DocumentState>('ACTIVE');
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -329,7 +321,6 @@ export function ApiDocumentsPage({
     setReqTemplateId(lk?.requirementTemplates[0]?.id ?? '');
     setApprovalRouteId(lk?.approvalRoutes[0]?.id ?? '');
     setChangePolicyId(lk?.changePolicies[0]?.id ?? '');
-    setPublicationOption('MANUAL');
     setDocState('ACTIVE');
     setFormError(null);
   }, []);
@@ -363,7 +354,6 @@ export function ApiDocumentsPage({
     setReqTemplateId(doc.requirementTemplateId);
     setApprovalRouteId(doc.approvalRouteId);
     setChangePolicyId(doc.changePolicyId);
-    setPublicationOption(doc.publicationOption);
     setDocState(doc.state);
     setFormError(null);
     setMode('edit');
@@ -407,7 +397,6 @@ export function ApiDocumentsPage({
             requirementTemplateId: reqTemplateId,
             approvalRouteId,
             changePolicyId,
-            publicationOption,
             state: docState,
           },
           lang
@@ -419,7 +408,6 @@ export function ApiDocumentsPage({
               requirementTemplateId: reqTemplateId,
               approvalRouteId,
               changePolicyId,
-              publicationOption,
               state: docState,
             }
           : {
@@ -431,7 +419,6 @@ export function ApiDocumentsPage({
               requirementTemplateId: reqTemplateId,
               approvalRouteId,
               changePolicyId,
-              publicationOption,
               state: docState,
             };
         await updateApiDocument(selectedDoc.id, payload, lang);
@@ -732,18 +719,6 @@ export function ApiDocumentsPage({
                 options={[
                   { value: '', label: c.selectPrompt },
                   ...(lookups?.changePolicies ?? []).map((o) => ({ value: o.id, label: o.name })),
-                ]}
-              />
-            </FormField>
-
-            <FormField id="doc-pub-opt" label={c.pubOptionLabel} required>
-              <SelectInput
-                id="doc-pub-opt"
-                value={publicationOption}
-                onChange={(e) => setPublicationOption(e.target.value as DocumentPublicationOption)}
-                options={[
-                  { value: 'MANUAL', label: c.pubManual },
-                  { value: 'POST_APPROVAL', label: c.pubPostApproval },
                 ]}
               />
             </FormField>

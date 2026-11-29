@@ -174,7 +174,6 @@ const SUMMARY_KEY_LABELS: Record<string, { ar: string; en: string }> = {
   referenceCode: { ar: 'الرمز المرجعي', en: 'Reference Code' },
   originalFileName: { ar: 'اسم الملف', en: 'File Name' },
   fileName: { ar: 'اسم الملف', en: 'File Name' },
-  sha256: { ar: 'بصمة SHA-256', en: 'SHA-256 Digest' },
   permissionCodes: { ar: 'الصلاحيات', en: 'Permissions' },
   grantedCount: { ar: 'عدد الصلاحيات الممنوحة', en: 'Granted Permissions' },
   addedPermissions: { ar: 'الصلاحيات المضافة', en: 'Added Permissions' },
@@ -307,6 +306,9 @@ export function formatAuditEventDetailsText(
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         const detailLines: string[] = [];
         for (const [k, v] of Object.entries(parsed)) {
+          if (k.toLowerCase().includes('sha256')) {
+            continue;
+          }
           if (k === 'newRoleIds' || k === 'previousRoleIds' || k === 'assignedRoleIds') {
             const count = Array.isArray(v) ? v.length : 0;
             const label =

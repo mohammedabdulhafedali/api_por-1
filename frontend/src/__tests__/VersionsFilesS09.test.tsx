@@ -343,7 +343,7 @@ describe('Sprint S09 Revisions (UI-11 / V05-V06), Verified Download (V07) & Word
     const dlLinks = await screen.findAllByRole('link', { name: 'تنزيل' });
     expect(dlLinks[0]).toHaveAttribute('href', '/api/v1/revisions/rev-s09-1/files/rfile-spec/download');
     fireEvent.click(dlLinks[0]);
-    expect(await screen.findByText(/تم التحقق من الصلاحية وبصمة SHA-256 وتدقيق تنزيل/)).toBeInTheDocument();
+    expect(await screen.findByText(/تم التحقق من الصلاحية وتدقيق تنزيل/)).toBeInTheDocument();
 
     // V08 Word PoC click on clean .docx -> VERIFIED + downloadable derivative + untouched original SHA
     const wordBtn = await screen.findByRole('button', { name: 'تحديث حقول Word' });

@@ -18,6 +18,7 @@ import {
   downloadBinaryFileVerified,
   getIntegrationFilesWorkspace,
   getRevisionFileDownloadUrl,
+  getRevisionPackageDownloadUrl,
   IntegrationFilesWorkspaceResponse,
   IntegrationVersionsResponse,
   listIntegrationVersions,
@@ -169,9 +170,6 @@ const COPY = {
     reqTemplateLabel: 'قالب المتطلبات',
     routeLabel: 'مسار الاعتماد',
     policyLabel: 'سياسة التغيير',
-    pubOptionLabel: 'خيار النشر',
-    pubManual: 'يدوي منضبط (MANUAL)',
-    pubPostApproval: 'مهيأ بعد الاعتماد (POST_APPROVAL)',
     stateLabel: 'حالة الوثيقة',
     stateActive: 'فعّالة',
     stateDraft: 'مسودة',
@@ -253,7 +251,7 @@ const COPY = {
     filesUploadBadge: 'رفع ملف وفحصه',
     filesUploadTitle: 'رفع ملف توثيقي داخل مسودة التوثيق',
     filesUploadSub:
-      'يُحفظ الملف في مخزن خاص معزول مع التحقق من الامتداد والحجم وبنية المحتوى وبصمة SHA-256، ويُفحص أمنيًا قبل إتاحته.',
+      'يُحفظ الملف بأمان مع التحقق من الامتداد والحجم وبنية المحتوى وفحصه أمنيًا قبل إتاحته.',
     filesTypeSelectLabel: 'نوع الملف المعتمد',
     filesInputFileLabel: 'اختيار الملف من جهازك',
     filesSubmitUploadBtn: 'رفع وفحص وحفظ الملف',
@@ -262,7 +260,7 @@ const COPY = {
     filesDraftInfoBadge: (num: number, status: string) => `مسودة توثيق #${num} · ${status}`,
     filesEmptyList: 'لم تُرفع ملفات لهذه النسخة بعد.',
     colFileName: 'اسم الملف',
-    colFileSizeSha: 'الحجم وبصمة SHA-256',
+    colFileSizeSha: 'الحجم',
     colScanStatus: 'حالة الفحص والتخزين',
     scanClean: 'سليم ومتاح (CLEAN)',
     scanPending: 'محجور — بانتظار الفحص (PENDING_SCAN)',
@@ -276,11 +274,11 @@ const COPY = {
     removeConfirmTitle: 'تأكيد إزالة الملف من المسودة',
     removeConfirmMsg: (name: string) => `هل تريد إزالة الملف (${name}) من مسودة التوثيق الحالية؟`,
     uploadCleanTitle: 'تم رفع الملف واجتياز الفحص',
-    uploadCleanMsg: (name: string, sha: string) =>
-      `تم فحص الملف (${name}) وحفظه في المخزن الخاص الثابت بنجاح.\nSHA-256: ${sha}`,
+    uploadCleanMsg: (name: string) =>
+      `تم فحص الملف (${name}) وحفظه بنجاح.`,
     uploadPendingTitle: 'تم الحجز بانتظار الفحص الأمني',
-    uploadPendingMsg: (name: string, sha: string) =>
-      `تم التحقق من سلامة بنية (${name}) وعزله في الحجر الأمني بحالة PENDING_SCAN لعدم توفر محرك فحص فعلي حاليًا.\nSHA-256: ${sha}`,
+    uploadPendingMsg: (name: string) =>
+      `تم التحقق من سلامة بنية (${name}) وعزله في الحجر الأمني بحالة PENDING_SCAN لعدم توفر محرك فحص فعلي حاليًا.`,
     rescanStillPendingTitle: 'لا يزال الملف في الحجر (PENDING_SCAN)',
     rescanStillPendingMsg: 'محرك الفحص الأمني الفعلي غير متصل بعد؛ تم إبقاء الملف معزولًا.',
     fileRemovedTitle: 'تمت إزالة الملف',
@@ -324,20 +322,18 @@ const COPY = {
     selectedRevisionTag: 'المعروضة حاليًا',
     protectedTag: 'محمية (قراءة فقط)',
     editableDraftTag: 'مسودة قابلة للتعديل',
-    verifiedDownloadNotice: (name: string, sha: string) =>
-      `تم التحقق من الصلاحية وبصمة SHA-256 وتدقيق تنزيل (${name}) — ${sha.slice(0, 16)}…`,
+    verifiedDownloadNotice: (name: string) =>
+      `تم التحقق من الصلاحية وتدقيق تنزيل (${name}).`,
     wordUpdateBtn: 'تحديث حقول Word',
     wordDerivativesTitle: 'نتائج تحديث حقول Word',
     wordDerivativesNote:
-      'يتم تعديل نسخة مشتقة مستقلة مع بقاء الملف الأصلي سليمًا وبصمته دون أي مساس.',
+      'يتم تعديل نسخة مشتقة مستقلة مع بقاء الملف الأصلي سليمًا دون أي مساس.',
     wordStatusVerified: 'مشتق متحقق وقابل للتنزيل (VERIFIED)',
     wordStatusNoFields: 'لا توجد حقول معرّفة (NO_RECOGNIZED_FIELDS)',
     wordStatusPending: 'بانتظار الفحص الأمني (PENDING_SCAN)',
     wordStatusFailed: 'فشل التوليد أو التحقق البنيوي (FAILED)',
     wordStrategyLabel: 'الآلية المكتشفة',
     wordFieldsCountLabel: 'عدد الحقول المحدّثة',
-    wordSourceShaLabel: 'بصمة الملف الأصلي (ثابتة)',
-    wordDerivedShaLabel: 'بصمة المشتق',
     wordDownloadDerivedBtn: 'تنزيل المشتق المتحقق',
     wordBlockedDownloadTag: 'محجوب من النشر والتنزيل',
     wordGeneratedTitle: 'نتيجة معالجة مشتق Word',
@@ -515,9 +511,6 @@ const COPY = {
     reqTemplateLabel: 'Requirement Template',
     routeLabel: 'Approval Route',
     policyLabel: 'Change Policy',
-    pubOptionLabel: 'Publication Option',
-    pubManual: 'Manual Controlled (MANUAL)',
-    pubPostApproval: 'Post-Approval (POST_APPROVAL)',
     stateLabel: 'Document State',
     stateActive: 'Active',
     stateDraft: 'Draft',
@@ -599,7 +592,7 @@ const COPY = {
     filesUploadBadge: 'Upload & Scan File',
     filesUploadTitle: 'Upload Documentation File to Draft Revision',
     filesUploadSub:
-      'Stored in private non-web immutable storage with extension, size, content signature & SHA-256 verification, and malware scanning.',
+      'Stored securely in private storage with extension, size, content structure verification, and malware scanning.',
     filesTypeSelectLabel: 'Approved File Type',
     filesInputFileLabel: 'Select File from Computer',
     filesSubmitUploadBtn: 'Upload, Scan & Store',
@@ -608,7 +601,7 @@ const COPY = {
     filesDraftInfoBadge: (num: number, status: string) => `Draft Revision #${num} · ${status}`,
     filesEmptyList: 'No files uploaded to this revision yet.',
     colFileName: 'File Name',
-    colFileSizeSha: 'Size & SHA-256',
+    colFileSizeSha: 'Size',
     colScanStatus: 'Scan & Storage State',
     scanClean: 'Clean & Available (CLEAN)',
     scanPending: 'Quarantined — Pending Scan (PENDING_SCAN)',
@@ -622,11 +615,11 @@ const COPY = {
     removeConfirmTitle: 'Confirm File Removal from Draft',
     removeConfirmMsg: (name: string) => `Remove file (${name}) from the current draft revision?`,
     uploadCleanTitle: 'File Uploaded & Verified Clean',
-    uploadCleanMsg: (name: string, sha: string) =>
-      `File (${name}) passed security scan and was committed to immutable private storage.\nSHA-256: ${sha}`,
+    uploadCleanMsg: (name: string) =>
+      `File (${name}) passed security scan and was saved successfully.`,
     uploadPendingTitle: 'File Quarantined Pending Scan',
-    uploadPendingMsg: (name: string, sha: string) =>
-      `File (${name}) passed structural checks and is held in quarantine as PENDING_SCAN.\nSHA-256: ${sha}`,
+    uploadPendingMsg: (name: string) =>
+      `File (${name}) passed structural checks and is held in quarantine as PENDING_SCAN.`,
     rescanStillPendingTitle: 'Still Pending Security Scan',
     rescanStillPendingMsg: 'No active AV scanner responded cleanly; file remains quarantined.',
     fileRemovedTitle: 'File Removed from Draft',
@@ -670,20 +663,18 @@ const COPY = {
     selectedRevisionTag: 'Active View',
     protectedTag: 'Protected (Read-Only)',
     editableDraftTag: 'Editable Draft',
-    verifiedDownloadNotice: (name: string, sha: string) =>
-      `Verified permissions, SHA-256 integrity, and audit log for (${name}) — ${sha.slice(0, 16)}…`,
+    verifiedDownloadNotice: (name: string) =>
+      `Verified permissions and audit log for (${name}).`,
     wordUpdateBtn: 'Update Word Fields',
     wordDerivativesTitle: 'Word Governance Derivative',
     wordDerivativesNote:
-      'Updates are written strictly to a separate derivative while keeping the original file and SHA-256 untouched.',
+      'Updates are written strictly to a separate derivative while keeping the original file untouched.',
     wordStatusVerified: 'Verified & Publishable (VERIFIED)',
     wordStatusNoFields: 'No Recognized Fields (NO_RECOGNIZED_FIELDS)',
     wordStatusPending: 'Pending Security Scan (PENDING_SCAN)',
     wordStatusFailed: 'Generation or Validation Failed (FAILED)',
     wordStrategyLabel: 'Strategy Detected',
     wordFieldsCountLabel: 'Fields Updated',
-    wordSourceShaLabel: 'Original SHA-256 (Unchanged)',
-    wordDerivedShaLabel: 'Derived SHA-256',
     wordDownloadDerivedBtn: 'Download Verified Derivative',
     wordBlockedDownloadTag: 'Publish / Download Blocked',
     wordGeneratedTitle: 'Word Derivative Result',
@@ -1261,13 +1252,13 @@ export function IntegrationsPage({
         setModal({
           variant: 'warning',
           title: c.uploadPendingTitle,
-          message: c.uploadPendingMsg(result.file.originalName, result.file.sha256),
+          message: c.uploadPendingMsg(result.file.originalName),
         });
       } else {
         setModal({
           variant: 'success',
           title: c.uploadCleanTitle,
-          message: c.uploadCleanMsg(result.file.originalName, result.file.sha256),
+          message: c.uploadCleanMsg(result.file.originalName),
         });
       }
 
@@ -1296,7 +1287,7 @@ export function IntegrationsPage({
         setModal({
           variant: 'success',
           title: c.uploadCleanTitle,
-          message: c.uploadCleanMsg(result.file.originalName, result.file.sha256),
+          message: c.uploadCleanMsg(result.file.originalName),
         });
       }
       await loadFilesWorkspaceTab(details.summary.id, selectedWorkspaceVersionId || undefined);
@@ -1418,7 +1409,7 @@ export function IntegrationsPage({
         lang
       );
       setVerifiedDownloadNotice(
-        c.verifiedDownloadNotice(result.filename || file.originalName, result.sha256 || file.sha256)
+        c.verifiedDownloadNotice(result.filename || file.originalName)
       );
     } catch (err) {
       handleApiError(err, c.downloadBtn);
@@ -2771,6 +2762,24 @@ export function IntegrationsPage({
                                       </Button>
                                     )}
 
+                                  {filesWorkspace.canDownloadFiles &&
+                                    filesWorkspace.files.some((f) => f.scanStatus === 'CLEAN') && (
+                                      <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        disabled={submitting}
+                                        onClick={() => {
+                                          void downloadBinaryFileVerified(
+                                            getRevisionPackageDownloadUrl(filesWorkspace.selectedRevision!.id),
+                                            `Package_Rev${filesWorkspace.selectedRevision!.revisionNumber}.zip`,
+                                            lang
+                                          ).catch((err) => handleApiError(err, c.downloadBtn));
+                                        }}
+                                      >
+                                        {lang === 'ar' ? 'تنزيل الحزمة كاملة (ZIP)' : 'Download Package (ZIP)'}
+                                      </Button>
+                                    )}
+
                                   <Button
                                     variant="secondary"
                                     size="sm"
@@ -3041,20 +3050,67 @@ export function IntegrationsPage({
                 <div>
                   {canViewFilesGlobal && filesWorkspace && filesWorkspace.versions.length > 0 && (
                     <div style={{ marginBottom: 18 }}>
-                      <div className="card-header-row" style={{ marginBottom: 10 }}>
+                      <div className="card-header-row" style={{ marginBottom: 12, gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
                         <h3 className="card-title heading-font">{c.revisionsHistoryTitle}</h3>
-                        {filesWorkspace.canCreateWorkingCopy &&
-                          filesWorkspace.revisions.some((r) => r.status === 'APPROVED') &&
-                          !filesWorkspace.revisions.some((r) => r.status === 'DRAFT') && (
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              disabled={submitting}
-                              onClick={() => openCreateWorkingCopy()}
-                            >
-                              {c.createWorkingCopyBtn}
-                            </Button>
+                        <div className="row wrap" style={{ gap: 10, alignItems: 'flex-end' }}>
+                          <div style={{ minWidth: 190 }}>
+                            <FormField id="rev-version-select" label={c.filesSelectVersionLabel}>
+                              <SelectInput
+                                id="rev-version-select"
+                                value={selectedWorkspaceVersionId}
+                                onChange={(e) => {
+                                  const verId = e.target.value;
+                                  setSelectedWorkspaceVersionId(verId);
+                                  setSelectedWorkspaceRevisionId('');
+                                  if (details) {
+                                    void loadFilesWorkspaceTab(details.summary.id, verId);
+                                  }
+                                }}
+                                options={filesWorkspace.versions.map((v) => ({
+                                  value: v.id,
+                                  label: v.versionLabel,
+                                }))}
+                              />
+                            </FormField>
+                          </div>
+                          {filesWorkspace.revisions.length > 1 && filesWorkspace.selectedRevision && (
+                            <div style={{ minWidth: 185 }}>
+                              <FormField id="rev-revision-select" label={c.colRevNumber}>
+                                <SelectInput
+                                  id="rev-revision-select"
+                                  value={filesWorkspace.selectedRevision.id}
+                                  onChange={(e) => {
+                                    const revId = e.target.value;
+                                    setSelectedWorkspaceRevisionId(revId);
+                                    if (details) {
+                                      void loadFilesWorkspaceTab(
+                                        details.summary.id,
+                                        selectedWorkspaceVersionId || undefined,
+                                        revId
+                                      );
+                                    }
+                                  }}
+                                  options={filesWorkspace.revisions.map((rev) => ({
+                                    value: rev.id,
+                                    label: `#${rev.revisionNumber} · ${rev.status}`,
+                                  }))}
+                                />
+                              </FormField>
+                            </div>
                           )}
+                          {filesWorkspace.canCreateWorkingCopy &&
+                            filesWorkspace.revisions.some((r) => r.status === 'APPROVED') &&
+                            !filesWorkspace.revisions.some((r) => r.status === 'DRAFT') && (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                disabled={submitting}
+                                onClick={() => openCreateWorkingCopy()}
+                              >
+                                {c.createWorkingCopyBtn}
+                              </Button>
+                            )}
+                        </div>
                       </div>
                       <div className="table-scroll-container">
                         <table className="data-table">
@@ -3107,9 +3163,19 @@ export function IntegrationsPage({
                                   </code>
                                 </td>
                                 <td>
-                                  <code className="ltr-code">
-                                    {rev.filesCount} / {rev.pendingScanCount}
-                                  </code>
+                                  {(() => {
+                                    const cleanFilesCount = Math.max(0, rev.filesCount - rev.pendingScanCount);
+                                    return (
+                                      <div className="badge-wrap-list">
+                                        <StatusBadge variant={cleanFilesCount > 0 ? 'success' : 'neutral'}>
+                                          {lang === 'ar' ? `${cleanFilesCount} سليمة` : `${cleanFilesCount} Clean`}
+                                        </StatusBadge>
+                                        <StatusBadge variant={rev.pendingScanCount > 0 ? 'warning' : 'neutral'}>
+                                          {lang === 'ar' ? `${rev.pendingScanCount} قيد الفحص` : `${rev.pendingScanCount} Pending`}
+                                        </StatusBadge>
+                                      </div>
+                                    );
+                                  })()}
                                 </td>
                                 <td>
                                   <div className="button-row">
@@ -3194,7 +3260,14 @@ export function IntegrationsPage({
                         <div style={{ marginTop: 18, borderTop: '1px solid var(--border-subtle)', paddingTop: 14 }}>
                           <div className="card-header-row" style={{ marginBottom: 8 }}>
                             <div>
-                              <h4 className="card-title heading-font">{c.workflowRunTitle}</h4>
+                              <h4 className="card-title heading-font">
+                                {c.workflowRunTitle}
+                                {filesWorkspace.selectedRevision && (
+                                  <span style={{ marginInlineStart: 8, fontSize: 13, fontWeight: 500, opacity: 0.85 }}>
+                                    ({filesWorkspace.selectedRevision.versionLabel} · #{filesWorkspace.selectedRevision.revisionNumber})
+                                  </span>
+                                )}
+                              </h4>
                             </div>
                             <StatusBadge
                               variant={
@@ -3810,17 +3883,6 @@ export function IntegrationsPage({
               />
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              {canViewWorkflowsGlobal && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  aria-label={c.workflowInboxBtn}
-                  disabled={submitting}
-                  onClick={openWorkflowInbox}
-                >
-                  {c.workflowInboxBtn}
-                </Button>
-              )}
               {canCreateGlobal && (
                 <button
                   type="button"

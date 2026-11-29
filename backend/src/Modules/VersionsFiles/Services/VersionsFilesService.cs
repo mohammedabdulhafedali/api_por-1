@@ -104,6 +104,11 @@ public interface IVersionsFilesService
         Guid revisionFileId,
         CancellationToken cancellationToken = default);
 
+    Task<(byte[] ZipBytes, string FileName)> DownloadRevisionPackageZipAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid revisionId,
+        CancellationToken cancellationToken = default);
+
     Task<WordDerivativeRecordDto> GenerateWordDerivativeAsync(
         ClaimsPrincipal actorPrincipal,
         Guid revisionId,
@@ -1373,6 +1378,75 @@ public sealed class VersionsFilesService(
             StorageTier: tier,
             fileObject.CreatedAt,
             traceId);
+    }
+
+    public async Task<(byte[] ZipBytes, string FileName)> DownloadRevisionPackageZipAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid revisionId,
+        CancellationToken cancellationToken = default)
+    {
+        var (access, integration, version, revision) = await ResolveAuthorizedRevisionAsync(
+            actorPrincipal,
+            revisionId,
+            DocumentPermissionCatalog.FilesDownload,
+            "REVISION_PACKAGE_DOWNLOAD_DENIED",
+            requireAssignedDeveloper: false,
+            cancellationToken: cancellationToken);
+
+        var cleanFiles = await (
+            from rf in dbContext.RevisionFiles.AsNoTracking()
+            join fo in dbContext.FileObjects.AsNoTracking() on rf.ObjectId equals fo.Id
+            where rf.RevisionId == revision.Id && fo.ScanStatus == FileScanStatusValues.Clean
+            orderby rf.UploadedAt ascending
+            select new { rf.OriginalName, fo.StorageKey, fo.Sha256 }
+        ).ToListAsync(cancellationToken);
+
+        if (cleanFiles.Count == 0)
+        {
+            throw ApiContractException.UnprocessableEntity(
+                messageAr: "لا توجد ملفات سليمة (CLEAN) متاحة للتنزيل في هذه النسخة.",
+                messageEn: "No CLEAN files are available to download in this revision.");
+        }
+
+        using var ms = new MemoryStream();
+        using (var archive = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in cleanFiles)
+            {
+                var entryName = f.OriginalName;
+                if (!usedNames.Add(entryName))
+                {
+                    var ext = Path.GetExtension(entryName);
+                    var baseName = Path.GetFileNameWithoutExtension(entryName);
+                    var idx = 2;
+                    while (!usedNames.Add($"{baseName}_{idx}{ext}")) { idx++; }
+                    entryName = $"{baseName}_{idx}{ext}";
+                }
+
+                var (fileStream, _) = await privateFileStore.OpenVerifiedImmutableObjectReadStreamAsync(
+                    f.StorageKey, f.Sha256, cancellationToken);
+                await using (fileStream)
+                {
+                    var entry = archive.CreateEntry(entryName, System.IO.Compression.CompressionLevel.Optimal);
+                    await using var entryStream = entry.Open();
+                    await fileStream.CopyToAsync(entryStream, cancellationToken);
+                }
+            }
+        }
+
+        await serverAuthorization.WriteAuditEventAsync(
+            access.Actor.Id,
+            "REVISION_PACKAGE_ZIP_DOWNLOADED",
+            "DOCUMENT_REVISION",
+            revision.Id,
+            "ALLOWED",
+            new { integrationId = integration.Id, versionLabel = version.VersionLabel, revisionNumber = revision.RevisionNumber, filesCount = cleanFiles.Count },
+            cancellationToken);
+
+        var safeVersion = string.Concat(version.VersionLabel.Select(ch => char.IsLetterOrDigit(ch) || ch is '.' or '-' or '_' ? ch : '_'));
+        var zipName = $"Package_{safeVersion}_Rev{revision.RevisionNumber}.zip";
+        return (ms.ToArray(), zipName);
     }
 
     public async Task<(Stream ContentStream, string FileName, string ContentType, long SizeBytes, string Sha256)> DownloadCleanRevisionFileAsync(

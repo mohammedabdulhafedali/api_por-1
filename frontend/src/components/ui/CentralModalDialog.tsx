@@ -188,13 +188,6 @@ export function CentralModalDialog({
           </div>
         )}
 
-        {traceId && (
-          <div style={{ marginTop: 8, marginBottom: 4 }}>
-            <code className="ltr-code" style={{ fontSize: 11.5 }}>
-              traceId: {traceId}
-            </code>
-          </div>
-        )}
         <div className="modal-actions">
           {cancelLabel && onCancel && (
             <Button variant="outline" onClick={onCancel}>

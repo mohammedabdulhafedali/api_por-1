@@ -280,7 +280,9 @@ public sealed class DocumentManagementService(
             RequirementTemplateId = request.RequirementTemplateId,
             ApprovalRouteId = request.ApprovalRouteId,
             ChangePolicyId = request.ChangePolicyId,
-            PublicationOption = DocumentPublicationOptions.Normalize(request.PublicationOption),
+            PublicationOption = string.IsNullOrWhiteSpace(request.PublicationOption)
+                ? DocumentPublicationOptions.Manual
+                : DocumentPublicationOptions.Normalize(request.PublicationOption),
             CreatedBy = actor.Id,
             State = DocumentStates.Normalize(request.State),
             CreatedAt = DateTimeOffset.UtcNow

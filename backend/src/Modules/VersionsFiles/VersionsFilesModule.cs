@@ -291,6 +291,21 @@ public sealed class VersionsFilesModule : IBackendModule
             .WithName("DeleteDraftRevisionFile")
             .Produces(StatusCodes.Status204NoContent);
 
+        revisionGroup.MapGet("/{revisionId:guid}/files/download-package", async (
+                Guid revisionId,
+                HttpContext httpContext,
+                IVersionsFilesService service,
+                CancellationToken cancellationToken) =>
+            {
+                var (zipBytes, fileName) = await service.DownloadRevisionPackageZipAsync(
+                    httpContext.User, revisionId, cancellationToken);
+                httpContext.Response.Headers.XContentTypeOptions = "nosniff";
+                httpContext.Response.Headers.CacheControl = "no-store, no-cache";
+                return Results.File(zipBytes, "application/zip", fileDownloadName: fileName);
+            })
+            .RequireGeneralPermission("files.download", "REVISION_PACKAGE_DOWNLOAD_DENIED", "REVISION_FILE")
+            .WithName("DownloadRevisionPackageZip");
+
         revisionGroup.MapGet("/{revisionId:guid}/files/{fileId:guid}/download", async (
                 Guid revisionId,
                 Guid fileId,

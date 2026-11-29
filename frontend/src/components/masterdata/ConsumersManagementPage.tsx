@@ -656,16 +656,13 @@ export function ConsumersManagementPage({
                     setFormCategoryId(e.target.value);
                     setFieldErrors((prev) => ({ ...prev, categoryId: '' }));
                   }}
-                >
-                  <option value="">{copy.categoryPlaceholder}</option>
-                  {allCategories
-                    .filter((c) => c.isActive || c.id === formCategoryId)
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                </SelectInput>
+                  options={[
+                    { value: '', label: copy.categoryPlaceholder },
+                    ...allCategories
+                      .filter((c) => c.isActive || c.id === formCategoryId)
+                      .map((c) => ({ value: c.id, label: c.name })),
+                  ]}
+                />
               </FormField>
             )}
 

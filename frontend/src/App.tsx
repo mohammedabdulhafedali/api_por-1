@@ -533,6 +533,16 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
         onToggleTheme={() => setTheme((current) => (current === 'light' ? 'dark' : 'light'))}
         userActions={
           <div className="topbar-user-actions">
+            <NotificationBellControl
+              lang={lang}
+              enabled={true}
+              onNavigateToScreen={(navId) => {
+                const target = ALL_NAV_ITEMS.find((item) => item.id === navId);
+                if (target) {
+                  setActiveNavItem(target);
+                }
+              }}
+            />
             <div className="user-profile-dropdown-wrap">
               <button
                 type="button"

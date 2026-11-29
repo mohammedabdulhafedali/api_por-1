@@ -27,9 +27,9 @@ export function NotificationBellControl({
     if (!enabled) return;
     setLoading(true);
     try {
-      const res = await getMyNotifications(false, lang);
+      const res = await getMyNotifications(true, lang);
       setUnreadCount(res.unreadCount);
-      setItems(res.items);
+      setItems(res.items.filter((it) => !it.isRead));
     } catch {
       // Non-fatal in header poll
     } finally {
@@ -43,11 +43,23 @@ export function NotificationBellControl({
 
   const handleMarkRead = async (id: string) => {
     try {
-      const updated = await markNotificationAsRead(id, lang);
-      setItems((prev) => prev.map((it) => (it.id === id ? updated : it)));
+      await markNotificationAsRead(id, lang);
+      setItems((prev) => prev.filter((it) => it.id !== id));
       setUnreadCount((c) => Math.max(0, c - 1));
     } catch {
       // Ignore transient error
+    }
+  };
+
+  const handleClearAll = async () => {
+    if (items.length === 0) return;
+    const toClear = [...items];
+    setItems([]);
+    setUnreadCount(0);
+    try {
+      await Promise.all(toClear.map((it) => markNotificationAsRead(it.id, lang)));
+    } catch {
+      void loadNotifications();
     }
   };
 
@@ -81,9 +93,16 @@ export function NotificationBellControl({
         >
           <div className="notification-popover-header">
             <strong>{lang === 'ar' ? 'الإشعارات الداخلية' : 'Notifications'}</strong>
-            <Button variant="outline" size="sm" onClick={() => setOpen(false)}>
-              {lang === 'ar' ? 'إغلاق' : 'Close'}
-            </Button>
+            <div style={{ display: 'flex', gap: 6 }}>
+              {items.length > 0 && (
+                <Button variant="outline" size="sm" onClick={() => void handleClearAll()}>
+                  {lang === 'ar' ? 'حذف الكل' : 'Clear All'}
+                </Button>
+              )}
+              <Button variant="outline" size="sm" onClick={() => setOpen(false)}>
+                {lang === 'ar' ? 'إغلاق' : 'Close'}
+              </Button>
+            </div>
           </div>
 
           <div className="notification-popover-body">
