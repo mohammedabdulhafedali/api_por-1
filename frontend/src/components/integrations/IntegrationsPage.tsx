@@ -16,10 +16,8 @@ import {
   createWorkingCopyRevision,
   deleteDraftRevisionFile,
   downloadBinaryFileVerified,
-  generateWordDerivative,
   getIntegrationFilesWorkspace,
   getRevisionFileDownloadUrl,
-  getWordDerivativeDownloadUrl,
   IntegrationFilesWorkspaceResponse,
   IntegrationVersionsResponse,
   listIntegrationVersions,
@@ -27,8 +25,8 @@ import {
   RevisionFileItem,
   submitDocumentRevision,
   uploadRevisionFile,
-  WordDerivativeRecordItem,
 } from '../../api/versionsFilesApi';
+import { GovernanceCertificateModal } from './GovernanceCertificateModal';
 import {
   getWorkflowHistory,
   getWorkflowInbox,
@@ -900,6 +898,7 @@ export function IntegrationsPage({
   >([]);
   const [publishRevisionId, setPublishRevisionId] = useState('');
   const [publishSelectedFileIds, setPublishSelectedFileIds] = useState<Set<string>>(new Set());
+  const [certificateRevisionId, setCertificateRevisionId] = useState<string | null>(null);
 
   const handleApiError = useCallback(
     (err: unknown, fallbackTitle: string) => {
@@ -1420,51 +1419,6 @@ export function IntegrationsPage({
       );
     } catch (err) {
       handleApiError(err, c.downloadBtn);
-    }
-  };
-
-  const handleGenerateWordDerivative = async (file: RevisionFileItem) => {
-    if (!details) return;
-    setSubmitting(true);
-    try {
-      const record = await generateWordDerivative(file.revisionId, file.id, lang);
-      if (record.isPublishable) {
-        setModal({
-          variant: 'success',
-          title: c.wordGeneratedTitle,
-          message: c.wordGeneratedVerifiedMsg(record.fieldsUpdatedCount, record.templateKindDetected),
-        });
-      } else {
-        const detail =
-          record.validationErrors.length > 0
-            ? record.validationErrors.join(' | ')
-            : record.errorMessage || record.templateKindDetected;
-        setModal({
-          variant: 'warning',
-          title: c.wordGeneratedTitle,
-          message: c.wordGeneratedBlockedMsg(record.status, detail),
-        });
-      }
-      await loadFilesWorkspaceTab(details.summary.id, selectedWorkspaceVersionId || undefined, file.revisionId);
-    } catch (err) {
-      handleApiError(err, c.wordUpdateBtn);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleDownloadWordDerivative = async (record: WordDerivativeRecordItem, fallbackName: string) => {
-    try {
-      const result = await downloadBinaryFileVerified(
-        getWordDerivativeDownloadUrl(record.revisionId, record.revisionFileId),
-        fallbackName,
-        lang
-      );
-      setVerifiedDownloadNotice(
-        c.verifiedDownloadNotice(result.filename || fallbackName, result.sha256 || record.derivedSha256 || '')
-      );
-    } catch (err) {
-      handleApiError(err, c.wordDownloadDerivedBtn);
     }
   };
 
@@ -2125,6 +2079,54 @@ export function IntegrationsPage({
               </div>
             </div>
 
+            {selectedWorkflowRun &&
+              selectedWorkflowRun.id === decisionRunId &&
+              selectedWorkflowRun.stages.some((s) => s.status === 'RETURNED') && (
+                <div
+                  className="slot-stat-box"
+                  role="alert"
+                  style={{
+                    borderInlineStart: '4px solid #B45309',
+                    backgroundColor: '#FFFBEB',
+                  }}
+                >
+                  <div className="slot-stat-label" style={{ color: '#92400E', fontWeight: 700, marginBottom: 6 }}>
+                    {lang === 'ar'
+                      ? 'تنبيه: تم تسجيل طلب إرجاع للتعديل من مراجع آخر في هذه الدورة'
+                      : 'Notice: Another reviewer has already requested rework in this cycle'}
+                  </div>
+                  <div style={{ display: 'grid', gap: 4, fontSize: '0.86rem', color: '#78350F', marginBottom: 8 }}>
+                    {selectedWorkflowRun.stages
+                      .filter((s) => s.status === 'RETURNED')
+                      .map((rs) => (
+                        <div key={rs.id}>
+                          <strong>{rs.stageNameSnapshot}</strong>
+                          {rs.decision?.actorUserName ? ` (${rs.decision.actorUserName})` : ''}
+                          {rs.decision?.notes ? `: ${rs.decision.notes}` : ''}
+                        </div>
+                      ))}
+                  </div>
+                  {allowedDecisions.includes('RETURN') && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setDecisionKind('RETURN');
+                        setDecisionNotes(
+                          lang === 'ar'
+                            ? 'تم تأكيد الإرجاع للتعديل بناءً على الملاحظات المسجلة مسبقاً.'
+                            : 'Confirmed return for rework based on prior reviewer feedback.'
+                        );
+                      }}
+                    >
+                      {lang === 'ar'
+                        ? 'تأكيد الإرجاع (دون إكمال المراجعة)'
+                        : 'Confirm Return (Skip Full Review)'}
+                    </Button>
+                  )}
+                </div>
+              )}
+
             <FormField id="wf-decision-choice" label={c.decisionChoiceLabel} required>
               <SelectInput
                 id="wf-decision-choice"
@@ -2765,6 +2767,15 @@ export function IntegrationsPage({
                                         {c.createWorkingCopyBtn}
                                       </Button>
                                     )}
+
+                                  <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    disabled={submitting}
+                                    onClick={() => setCertificateRevisionId(filesWorkspace.selectedRevision!.id)}
+                                  >
+                                    {lang === 'ar' ? 'سجل الاعتماد (PDF / Word)' : 'Governance Record (PDF / Word)'}
+                                  </Button>
                                 </>
                               ) : (
                                 filesWorkspace.canCreateDraftRevision &&
@@ -2938,7 +2949,6 @@ export function IntegrationsPage({
                                 </thead>
                                 <tbody>
                                   {filesWorkspace.files.map((f) => {
-                                    const isDocx = f.originalName.toLowerCase().endsWith('.docx');
                                     return (
                                       <tr key={f.id}>
                                         <td>
@@ -2976,19 +2986,6 @@ export function IntegrationsPage({
                                                 {c.downloadBtn}
                                               </a>
                                             )}
-                                            {f.isAvailableForUse &&
-                                              isDocx &&
-                                              (filesWorkspace.canGenerateWordDerivatives ??
-                                                filesWorkspace.canUploadFiles) && (
-                                                <Button
-                                                  variant="secondary"
-                                                  size="sm"
-                                                  disabled={submitting}
-                                                  onClick={() => void handleGenerateWordDerivative(f)}
-                                                >
-                                                  {c.wordUpdateBtn}
-                                                </Button>
-                                              )}
                                             {filesWorkspace.canDeleteFiles &&
                                               (filesWorkspace.selectedRevision?.status === 'DRAFT' ||
                                                 filesWorkspace.selectedRevision?.status === 'RETURNED') && (
@@ -3008,77 +3005,6 @@ export function IntegrationsPage({
                                   })}
                                 </tbody>
                               </table>
-                            </div>
-                          )}
-
-                          {/* Simplified Word derivatives summary */}
-                          {(filesWorkspace.wordDerivatives ?? []).length > 0 && (
-                            <div
-                              style={{
-                                marginTop: 16,
-                                borderTop: '1px solid var(--border-subtle)',
-                                paddingTop: 12,
-                              }}
-                            >
-                              <h4 className="card-title heading-font" style={{ marginBottom: 10 }}>
-                                {c.wordDerivativesTitle}
-                              </h4>
-                              <div className="stack">
-                                {(filesWorkspace.wordDerivatives ?? []).map((wd) => {
-                                  const statusBadge =
-                                    wd.status === 'VERIFIED' ? (
-                                      <StatusBadge variant="success">{c.wordStatusVerified}</StatusBadge>
-                                    ) : wd.status === 'NO_RECOGNIZED_FIELDS' ? (
-                                      <StatusBadge variant="warning">{c.wordStatusNoFields}</StatusBadge>
-                                    ) : wd.status === 'PENDING_SCAN' ? (
-                                      <StatusBadge variant="warning">{c.wordStatusPending}</StatusBadge>
-                                    ) : (
-                                      <StatusBadge variant="danger">{c.wordStatusFailed}</StatusBadge>
-                                    );
-                                  const matchingSourceFile = filesWorkspace.files.find(
-                                    (f) => f.id === wd.revisionFileId
-                                  );
-                                  const derivedName = matchingSourceFile
-                                    ? `${matchingSourceFile.originalName.replace(/\.docx$/i, '')}-governance-updated.docx`
-                                    : 'governance-updated.docx';
-
-                                  return (
-                                    <div key={wd.id} className="slot-stat-box">
-                                      <div className="row between wrap" style={{ alignItems: 'center', gap: 10 }}>
-                                        <div className="badge-wrap-list">
-                                          {statusBadge}
-                                          <StatusBadge variant="info">
-                                            {`${c.wordFieldsCountLabel}: ${wd.fieldsUpdatedCount}`}
-                                          </StatusBadge>
-                                        </div>
-                                        {wd.isPublishable && filesWorkspace.canDownloadFiles ? (
-                                          <Button
-                                            variant="primary"
-                                            size="sm"
-                                            disabled={submitting}
-                                            onClick={() => void handleDownloadWordDerivative(wd, derivedName)}
-                                          >
-                                            {c.wordDownloadDerivedBtn}
-                                          </Button>
-                                        ) : (
-                                          <StatusBadge variant="danger">{c.wordBlockedDownloadTag}</StatusBadge>
-                                        )}
-                                      </div>
-                                      {wd.validationErrors.length > 0 && (
-                                        <div
-                                          style={{
-                                            marginTop: 6,
-                                            fontSize: '0.84rem',
-                                            color: 'var(--status-danger, #b42318)',
-                                          }}
-                                        >
-                                          {wd.validationErrors.join(' · ')}
-                                        </div>
-                                      )}
-                                    </div>
-                                  );
-                                })}
-                              </div>
                             </div>
                           )}
                         </>
@@ -3331,6 +3257,7 @@ export function IntegrationsPage({
                                         </td>
                                         <td>
                                           {st.status === 'ACTIVE' &&
+                                            st.id === selectedWorkflowRun.activeStageId &&
                                             selectedWorkflowRun.canCurrentUserDecideActiveStage &&
                                             canDecideWorkflowsGlobal && (
                                               <Button
@@ -3956,6 +3883,13 @@ export function IntegrationsPage({
           if (act) act();
         }}
         onCancel={() => setModal(null)}
+      />
+
+      <GovernanceCertificateModal
+        open={certificateRevisionId !== null}
+        revisionId={certificateRevisionId}
+        lang={lang}
+        onClose={() => setCertificateRevisionId(null)}
       />
     </>
   );

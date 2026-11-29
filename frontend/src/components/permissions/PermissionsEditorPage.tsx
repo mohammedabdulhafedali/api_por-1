@@ -30,9 +30,30 @@ import { resolveBulkColumnLabel } from '../../utils/permissionLabels';
 import { Button, CentralModalDialog, ErrorState, LoadingState, StandaloneFormPage } from '../ui';
 import { PermissionMatrixCell, PermissionMatrixRow, PermissionMatrixTable } from '../ui/PermissionMatrixTable';
 
+const SIDEBAR_GROUP_META: Record<string, { order: number; ar: string; en: string }> = {
+  navigation: { order: 1, ar: 'لوحة الداشبورد', en: 'Dashboard' },
+  systems: { order: 2, ar: 'الأنظمة والجهات', en: 'Systems & Entities' },
+  settings: { order: 3, ar: 'الإعدادات', en: 'Settings' },
+  administration: { order: 4, ar: 'الإدارة', en: 'Administration' },
+  documents: { order: 5, ar: 'وثائق API', en: 'API Documents' },
+  integrations: { order: 6, ar: 'التكاملات', en: 'Integrations' },
+};
+
+const SIDEBAR_SCREEN_TITLES: Record<string, { ar: string; en: string; groupId?: string }> = {
+  'UI-17': { ar: 'لوحة الداشبورد', en: 'Dashboard' },
+  'UI-02': { ar: 'الجهات المستهلكة', en: 'Consumer Entities' },
+  'UI-03': { ar: 'الأنظمة المزودة', en: 'Provider Systems' },
+  'UI-05': { ar: 'مسارات الاعتماد', en: 'Approval Routes' },
+  'UI-25-ROLES': { ar: 'الأدوار والصلاحيات', en: 'Roles & Permissions' },
+  'UI-25-PERMS': { ar: 'صلاحيات النظام', en: 'System Permissions', groupId: 'administration' },
+  'UI-21A': { ar: 'صلاحيات الوثائق', en: 'Document Permissions', groupId: 'administration' },
+  'UI-GROUPS': { ar: 'مجموعة واجهات API', en: 'API Interface Groups', groupId: 'documents' },
+};
+
 const RETIRED_SYSTEM_PERMISSION_CODES = new Set([
   'api_documents.assign_developer',
   'integrations.assign_developer',
+  'users.password.reset',
 ]);
 
 const SOURCE_LABELS: Record<string, [string, string]> = {
@@ -214,9 +235,32 @@ export function PermissionsEditorPage({
     [catalog]
   );
 
+  const normalizedScreens = useMemo(
+    () =>
+      (catalog?.screens ?? []).map((s) => {
+        const mapped = SIDEBAR_SCREEN_TITLES[s.id];
+        const groupId = mapped?.groupId ?? s.groupId;
+        const groupMeta = SIDEBAR_GROUP_META[groupId];
+        return {
+          ...s,
+          groupId,
+          groupLabelAr: groupMeta?.ar ?? s.groupLabelAr,
+          groupLabelEn: groupMeta?.en ?? s.groupLabelEn,
+          titleAr: mapped?.ar ?? s.titleAr,
+          titleEn: mapped?.en ?? s.titleEn,
+        };
+      }),
+    [catalog]
+  );
+
+  const screenGroupById = useMemo(
+    () => new Map(normalizedScreens.map((s) => [s.id, s.groupId])),
+    [normalizedScreens]
+  );
+
   const sections = useMemo(() => {
     if (!catalog) return [];
-    const result = catalog.screens.filter((s) =>
+    const result = normalizedScreens.filter((s) =>
       catalog.permissions.some(
         (p) =>
           p.screenId === s.id &&
@@ -224,16 +268,24 @@ export function PermissionsEditorPage({
           !RETIRED_SYSTEM_PERMISSION_CODES.has(p.code)
       )
     );
-    return result.filter((s, index) => result.findIndex((x) => x.groupId === s.groupId) === index);
-  }, [catalog]);
+    return result
+      .filter((s, index) => result.findIndex((x) => x.groupId === s.groupId) === index)
+      .sort(
+        (a, b) =>
+          (SIDEBAR_GROUP_META[a.groupId]?.order ?? 99) -
+          (SIDEBAR_GROUP_META[b.groupId]?.order ?? 99)
+      );
+  }, [catalog, normalizedScreens]);
 
   const activeSection = sections.some((s) => s.groupId === section) ? section : sections[0]?.groupId;
-  const systemPermissions = (catalog?.permissions ?? []).filter(
-    (p) =>
-      p.groupId === activeSection &&
-      p.resource !== 'document' &&
-      !RETIRED_SYSTEM_PERMISSION_CODES.has(p.code)
-  );
+  const systemPermissions = (catalog?.permissions ?? [])
+    .filter(
+      (p) =>
+        (screenGroupById.get(p.screenId) ?? p.groupId) === activeSection &&
+        p.resource !== 'document' &&
+        !RETIRED_SYSTEM_PERMISSION_CODES.has(p.code)
+    )
+    .map((p) => (p.columnId === 'manage' ? { ...p, columnId: 'edit' } : p));
   const systemColumns = (catalog?.columns ?? []).filter((c) =>
     systemPermissions.some((p) => p.columnId === c.id)
   );
@@ -270,7 +322,7 @@ export function PermissionsEditorPage({
   };
 
   const systemRows: PermissionMatrixRow[] = [];
-  for (const screen of catalog?.screens ?? []) {
+  for (const screen of normalizedScreens) {
     if (
       screen.groupId !== activeSection ||
       !`${screen.titleAr} ${screen.titleEn}`.toLowerCase().includes(search.toLowerCase().trim())

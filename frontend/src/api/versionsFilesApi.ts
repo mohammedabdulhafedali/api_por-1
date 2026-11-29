@@ -423,6 +423,89 @@ export function getWordDerivativeDownloadUrl(revisionId: string, fileId: string)
   return `/api/v1/revisions/${revisionId}/files/${fileId}/word-derivative/download`;
 }
 
+export interface GovernanceDocumentControlDto {
+  providerName: string;
+  apiName: string;
+  consumerName: string;
+  apiGroupName: string;
+  apiVersionLabel: string;
+  revisionNumber: number;
+  documentStatus: string;
+  statusDate: string;
+  ownerName: string;
+  ownerEmail: string;
+  lastReviewedAt?: string | null;
+}
+
+export interface GovernanceDeliverableItemDto {
+  deliverableType: string;
+  fileName: string;
+  sizeBytes: number;
+  uploadedByName: string;
+  uploadedAt: string;
+}
+
+export interface GovernanceApprovalStageDto {
+  position: number;
+  stageName: string;
+  roleName: string;
+  approverName?: string | null;
+  approverEmail?: string | null;
+  status: string;
+  decidedAt?: string | null;
+  notes?: string | null;
+}
+
+export interface GovernancePublicationDetailsDto {
+  isPublished: boolean;
+  publicationState: string;
+  publisherName?: string | null;
+  publisherEmail?: string | null;
+  publishedAt?: string | null;
+  isActiveConsumerVersion: boolean;
+}
+
+export interface GovernanceChangeLogItemDto {
+  documentRevisionNumber?: number | null;
+  apiVersionLabel: string;
+  date: string;
+  changeTypeName: string;
+  summary: string;
+  consumerImpact?: string | null;
+  status: string;
+  requestedByName: string;
+  approvedByName?: string | null;
+}
+
+export interface GovernanceCertificateDto {
+  revisionId: string;
+  integrationId: string;
+  apiName: string;
+  effectiveStatus: string;
+  generatedAt: string;
+  documentControl: GovernanceDocumentControlDto;
+  deliverables: GovernanceDeliverableItemDto[];
+  approvalMatrix: GovernanceApprovalStageDto[];
+  publicationDetails: GovernancePublicationDetailsDto;
+  changeLog: GovernanceChangeLogItemDto[];
+}
+
+export async function getRevisionGovernanceCertificate(
+  revisionId: string,
+  lang: AppLanguage
+): Promise<GovernanceCertificateDto> {
+  const res = await fetch(`/api/v1/revisions/${revisionId}/governance-certificate`, {
+    method: 'GET',
+    credentials: 'include',
+    headers: { 'Accept-Language': lang },
+  });
+  return ensureOk<GovernanceCertificateDto>(res, lang);
+}
+
+export function getRevisionGovernanceCertificateDocxUrl(revisionId: string, lang: AppLanguage): string {
+  return `/api/v1/revisions/${revisionId}/governance-certificate/docx?lang=${encodeURIComponent(lang)}`;
+}
+
 function extractFilenameFromDisposition(disposition: string | null, fallbackName: string): string {
   if (!disposition) return fallbackName;
   const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);

@@ -50,7 +50,6 @@ export function PermissionMatrixTable({ rows, columns, rowLabel, disabled, label
         {columns.map(col => { const cell = row.cells[col.id]; return <td key={col.id}>{cell ? <div className={`permissions-cell${cell.explicit ? ' permissions-cell--explicit' : ''}`}>
           <input type="checkbox" className="perm-check" checked={cell.checked} disabled={disabled || cell.disabled}
             aria-label={`${row.title} — ${col.label}`} onChange={e => onChange([cell.id], e.target.checked)} />
-          {cell.source && <small>{cell.source}</small>}
           {cell.explicit && onReset && <button type="button" className="permissions-reset" disabled={disabled || cell.disabled}
             aria-label={`${labels.reset}: ${row.title} — ${col.label}`} onClick={() => onReset(cell.id)}>{labels.reset}</button>}
         </div> : <span className="permissions-na" aria-label="—">—</span>}</td>; })}

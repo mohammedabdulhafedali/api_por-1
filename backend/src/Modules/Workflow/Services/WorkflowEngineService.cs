@@ -118,6 +118,7 @@ public sealed class WorkflowEngineService(
             EndedAt = null
         };
 
+        var isMultiStage = routeStages.Count > 1;
         var snapshotStages = routeStages.Select((s, index) => new WorkflowRunStageEntity
         {
             Id = Guid.NewGuid(),
@@ -125,7 +126,11 @@ public sealed class WorkflowEngineService(
             Position = s.Position,
             StageNameSnapshot = s.StageName,
             ResponsibleRoleIdSnapshot = s.ResponsibleRoleId,
-            Status = index == 0 ? WorkflowStageStatusValues.Active : WorkflowStageStatusValues.Pending
+            // Hybrid Parallel + Final Gate: activate all stages before the final gate in parallel;
+            // keep the last stage PENDING until all parallel reviewers approve (single-stage activates immediately).
+            Status = (!isMultiStage || index < routeStages.Count - 1)
+                ? WorkflowStageStatusValues.Active
+                : WorkflowStageStatusValues.Pending
         }).ToList();
 
         dbContext.WorkflowRuns.Add(run);
@@ -135,12 +140,21 @@ public sealed class WorkflowEngineService(
         var resourceKind = changeRequestId.HasValue ? "CHANGE_REQUEST" : "DOCUMENT_REVISION";
         var resourceId = changeRequestId ?? revisionId!.Value;
 
-        await internalNotificationService.NotifyStageActivatedAsync(
-            snapshotStages[0].ResponsibleRoleIdSnapshot,
-            actorUserId,
-            resourceKind,
-            resourceId,
-            cancellationToken);
+        var initialActiveRoleIds = snapshotStages
+            .Where(s => s.Status == WorkflowStageStatusValues.Active)
+            .Select(s => s.ResponsibleRoleIdSnapshot)
+            .Distinct()
+            .ToList();
+
+        foreach (var roleIdToNotify in initialActiveRoleIds)
+        {
+            await internalNotificationService.NotifyStageActivatedAsync(
+                roleIdToNotify,
+                actorUserId,
+                resourceKind,
+                resourceId,
+                cancellationToken);
+        }
 
         await serverAuthorization.WriteAuditEventAsync(
             actorUserId,
@@ -556,19 +570,80 @@ public sealed class WorkflowEngineService(
             await dbContext.SaveChangesAsync(cancellationToken);
 
             WorkflowRunStageEntity? activatedNextStage = null;
+            var siblingNotifyRoleIds = new List<Guid>();
+            string? siblingNotifyKind = null;
 
-            if (normalizedDecision == WorkflowDecisionValues.Approve)
+            var allStages = await dbContext.WorkflowRunStages
+                .Where(s => s.RunId == runId)
+                .OrderBy(s => s.Position)
+                .ToListAsync(cancellationToken);
+
+            var finalStage = allStages[^1];
+            var isFinalStage = stage.Id == finalStage.Id;
+
+            if (normalizedDecision == WorkflowDecisionValues.Reject)
             {
-                var nextStage = await dbContext.WorkflowRunStages
-                    .Where(s => s.RunId == runId && s.Position > stage.Position)
-                    .OrderBy(s => s.Position)
-                    .FirstOrDefaultAsync(cancellationToken);
+                // Fail-fast on REJECT: close all remaining active/pending stages immediately and notify sibling reviewers.
+                siblingNotifyRoleIds = allStages
+                    .Where(s => s.Id != stage.Id && s.Status == WorkflowStageStatusValues.Active)
+                    .Select(s => s.ResponsibleRoleIdSnapshot)
+                    .Distinct()
+                    .ToList();
+                siblingNotifyKind = "WORKFLOW_REJECTED";
 
-                if (nextStage is not null)
+                outcomeStatus = WorkflowRunStatusValues.Rejected;
+
+                await dbContext.WorkflowRunStages
+                    .Where(s => s.RunId == runId &&
+                                (s.Status == WorkflowStageStatusValues.Pending || s.Status == WorkflowStageStatusValues.Active))
+                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, WorkflowStageStatusValues.Cancelled), cancellationToken);
+
+                await dbContext.WorkflowRuns
+                    .Where(r => r.Id == runId)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(r => r.Status, outcomeStatus)
+                        .SetProperty(r => r.EndedAt, now), cancellationToken);
+
+                if (context.Run.RevisionId.HasValue)
                 {
-                    nextStage.Status = WorkflowStageStatusValues.Active;
-                    activatedNextStage = nextStage;
+                    await dbContext.DocumentRevisions
+                        .Where(r => r.Id == context.Run.RevisionId.Value)
+                        .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, outcomeStatus), cancellationToken);
+
+                    dbContext.ReleaseHistoryEvents.Add(new ReleaseHistoryEventEntity
+                    {
+                        Id = Guid.NewGuid(),
+                        RevisionId = context.Run.RevisionId.Value,
+                        EventType = "REVISION_REJECTED",
+                        ActorUserId = context.Actor.Id,
+                        ChangeRequestId = context.Revision?.ChangeRequestId,
+                        RecordedAt = now
+                    });
+                }
+                else if (context.Run.ChangeRequestId.HasValue)
+                {
+                    await dbContext.ChangeRequests
+                        .Where(cr => cr.Id == context.Run.ChangeRequestId.Value)
+                        .ExecuteUpdateAsync(s => s.SetProperty(cr => cr.Status, outcomeStatus), cancellationToken);
+                }
+            }
+            else if (normalizedDecision == WorkflowDecisionValues.Return)
+            {
+                var remainingActiveParallel = isFinalStage
+                    ? []
+                    : allStages
+                        .Where(s => s.Id != finalStage.Id && s.Id != stage.Id && s.Status == WorkflowStageStatusValues.Active)
+                        .ToList();
+
+                if (remainingActiveParallel.Count > 0)
+                {
+                    // Collect-All on parallel RETURN: keep sibling active stages open and alert them immediately.
                     outcomeStatus = WorkflowRunStatusValues.InProgress;
+                    siblingNotifyRoleIds = remainingActiveParallel
+                        .Select(s => s.ResponsibleRoleIdSnapshot)
+                        .Distinct()
+                        .ToList();
+                    siblingNotifyKind = "WORKFLOW_RETURNED";
 
                     if (context.Run.RevisionId.HasValue)
                     {
@@ -584,6 +659,48 @@ public sealed class WorkflowEngineService(
                     }
                 }
                 else
+                {
+                    // Final stage returned, or last parallel reviewer finished with RETURN -> return to developer.
+                    outcomeStatus = WorkflowRunStatusValues.Returned;
+
+                    await dbContext.WorkflowRunStages
+                        .Where(s => s.RunId == runId && s.Status == WorkflowStageStatusValues.Pending)
+                        .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, WorkflowStageStatusValues.Cancelled), cancellationToken);
+
+                    await dbContext.WorkflowRuns
+                        .Where(r => r.Id == runId)
+                        .ExecuteUpdateAsync(s => s
+                            .SetProperty(r => r.Status, outcomeStatus)
+                            .SetProperty(r => r.EndedAt, now), cancellationToken);
+
+                    if (context.Run.RevisionId.HasValue)
+                    {
+                        await dbContext.DocumentRevisions
+                            .Where(r => r.Id == context.Run.RevisionId.Value)
+                            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, outcomeStatus), cancellationToken);
+
+                        dbContext.ReleaseHistoryEvents.Add(new ReleaseHistoryEventEntity
+                        {
+                            Id = Guid.NewGuid(),
+                            RevisionId = context.Run.RevisionId.Value,
+                            EventType = "REVISION_RETURNED",
+                            ActorUserId = context.Actor.Id,
+                            ChangeRequestId = context.Revision?.ChangeRequestId,
+                            RecordedAt = now
+                        });
+                    }
+                    else if (context.Run.ChangeRequestId.HasValue)
+                    {
+                        await dbContext.ChangeRequests
+                            .Where(cr => cr.Id == context.Run.ChangeRequestId.Value)
+                            .ExecuteUpdateAsync(s => s.SetProperty(cr => cr.Status, outcomeStatus), cancellationToken);
+                    }
+                }
+            }
+            else
+            {
+                // APPROVE
+                if (isFinalStage)
                 {
                     outcomeStatus = WorkflowRunStatusValues.Approved;
                     await dbContext.WorkflowRuns
@@ -617,46 +734,92 @@ public sealed class WorkflowEngineService(
                             .ExecuteUpdateAsync(s => s.SetProperty(cr => cr.Status, "APPROVED"), cancellationToken);
                     }
                 }
-            }
-            else
-            {
-                outcomeStatus = normalizedDecision == WorkflowDecisionValues.Return
-                    ? WorkflowRunStatusValues.Returned
-                    : WorkflowRunStatusValues.Rejected;
-
-                await dbContext.WorkflowRunStages
-                    .Where(s => s.RunId == runId && s.Status == WorkflowStageStatusValues.Pending)
-                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, WorkflowStageStatusValues.Cancelled), cancellationToken);
-
-                await dbContext.WorkflowRuns
-                    .Where(r => r.Id == runId)
-                    .ExecuteUpdateAsync(s => s
-                        .SetProperty(r => r.Status, outcomeStatus)
-                        .SetProperty(r => r.EndedAt, now), cancellationToken);
-
-                if (context.Run.RevisionId.HasValue)
+                else
                 {
-                    await dbContext.DocumentRevisions
-                        .Where(r => r.Id == context.Run.RevisionId.Value)
-                        .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, outcomeStatus), cancellationToken);
+                    var remainingActiveParallel = allStages
+                        .Where(s => s.Id != finalStage.Id && s.Id != stage.Id && s.Status == WorkflowStageStatusValues.Active)
+                        .ToList();
 
-                    dbContext.ReleaseHistoryEvents.Add(new ReleaseHistoryEventEntity
+                    if (remainingActiveParallel.Count > 0)
                     {
-                        Id = Guid.NewGuid(),
-                        RevisionId = context.Run.RevisionId.Value,
-                        EventType = outcomeStatus == WorkflowRunStatusValues.Returned
-                            ? "REVISION_RETURNED"
-                            : "REVISION_REJECTED",
-                        ActorUserId = context.Actor.Id,
-                        ChangeRequestId = context.Revision?.ChangeRequestId,
-                        RecordedAt = now
-                    });
-                }
-                else if (context.Run.ChangeRequestId.HasValue)
-                {
-                    await dbContext.ChangeRequests
-                        .Where(cr => cr.Id == context.Run.ChangeRequestId.Value)
-                        .ExecuteUpdateAsync(s => s.SetProperty(cr => cr.Status, outcomeStatus), cancellationToken);
+                        outcomeStatus = WorkflowRunStatusValues.InProgress;
+                        if (context.Run.RevisionId.HasValue)
+                        {
+                            await dbContext.DocumentRevisions
+                                .Where(r => r.Id == context.Run.RevisionId.Value)
+                                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, "IN_REVIEW"), cancellationToken);
+                        }
+                        else if (context.Run.ChangeRequestId.HasValue)
+                        {
+                            await dbContext.ChangeRequests
+                                .Where(cr => cr.Id == context.Run.ChangeRequestId.Value)
+                                .ExecuteUpdateAsync(s => s.SetProperty(cr => cr.Status, "IN_REVIEW"), cancellationToken);
+                        }
+                    }
+                    else
+                    {
+                        var anyParallelReturned = allStages.Any(
+                            s => s.Id != finalStage.Id && s.Status == WorkflowStageStatusValues.Returned);
+
+                        if (anyParallelReturned)
+                        {
+                            // All parallel reviewers finished, and at least one returned -> return to developer now.
+                            outcomeStatus = WorkflowRunStatusValues.Returned;
+
+                            await dbContext.WorkflowRunStages
+                                .Where(s => s.RunId == runId && s.Status == WorkflowStageStatusValues.Pending)
+                                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, WorkflowStageStatusValues.Cancelled), cancellationToken);
+
+                            await dbContext.WorkflowRuns
+                                .Where(r => r.Id == runId)
+                                .ExecuteUpdateAsync(s => s
+                                    .SetProperty(r => r.Status, outcomeStatus)
+                                    .SetProperty(r => r.EndedAt, now), cancellationToken);
+
+                            if (context.Run.RevisionId.HasValue)
+                            {
+                                await dbContext.DocumentRevisions
+                                    .Where(r => r.Id == context.Run.RevisionId.Value)
+                                    .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, outcomeStatus), cancellationToken);
+
+                                dbContext.ReleaseHistoryEvents.Add(new ReleaseHistoryEventEntity
+                                {
+                                    Id = Guid.NewGuid(),
+                                    RevisionId = context.Run.RevisionId.Value,
+                                    EventType = "REVISION_RETURNED",
+                                    ActorUserId = context.Actor.Id,
+                                    ChangeRequestId = context.Revision?.ChangeRequestId,
+                                    RecordedAt = now
+                                });
+                            }
+                            else if (context.Run.ChangeRequestId.HasValue)
+                            {
+                                await dbContext.ChangeRequests
+                                    .Where(cr => cr.Id == context.Run.ChangeRequestId.Value)
+                                    .ExecuteUpdateAsync(s => s.SetProperty(cr => cr.Status, outcomeStatus), cancellationToken);
+                            }
+                        }
+                        else
+                        {
+                            // All parallel reviewers approved -> open Final Approver gate!
+                            finalStage.Status = WorkflowStageStatusValues.Active;
+                            activatedNextStage = finalStage;
+                            outcomeStatus = WorkflowRunStatusValues.InProgress;
+
+                            if (context.Run.RevisionId.HasValue)
+                            {
+                                await dbContext.DocumentRevisions
+                                    .Where(r => r.Id == context.Run.RevisionId.Value)
+                                    .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, "IN_REVIEW"), cancellationToken);
+                            }
+                            else if (context.Run.ChangeRequestId.HasValue)
+                            {
+                                await dbContext.ChangeRequests
+                                    .Where(cr => cr.Id == context.Run.ChangeRequestId.Value)
+                                    .ExecuteUpdateAsync(s => s.SetProperty(cr => cr.Status, "IN_REVIEW"), cancellationToken);
+                            }
+                        }
+                    }
                 }
             }
 
@@ -674,7 +837,28 @@ public sealed class WorkflowEngineService(
                     notifResourceId,
                     cancellationToken);
             }
-            else
+
+            if (siblingNotifyRoleIds.Count > 0 && siblingNotifyKind is not null)
+            {
+                var siblingUserIds = await (
+                    from ur in dbContext.UserRoles.AsNoTracking()
+                    join u in dbContext.Users.AsNoTracking() on ur.UserId equals u.Id
+                    where siblingNotifyRoleIds.Contains(ur.RoleId) && u.IsActive && u.Id != context.Actor.Id
+                    select u.Id
+                ).Distinct().ToListAsync(cancellationToken);
+
+                foreach (var siblingUserId in siblingUserIds)
+                {
+                    await internalNotificationService.NotifyWorkflowOutcomeAsync(
+                        siblingUserId,
+                        siblingNotifyKind,
+                        notifResourceKind,
+                        notifResourceId,
+                        cancellationToken);
+                }
+            }
+
+            if (outcomeStatus != WorkflowRunStatusValues.InProgress)
             {
                 var outcomeKind = outcomeStatus switch
                 {
@@ -923,12 +1107,29 @@ public sealed class WorkflowEngineService(
                 decDto);
         }).ToList();
 
-        var activeStage = stageDtos.FirstOrDefault(s => s.Status == WorkflowStageStatusValues.Active);
+        var activeStagesList = stageDtos
+            .Where(s => s.Status == WorkflowStageStatusValues.Active)
+            .ToList();
+
+        var userActiveRoleIds = activeStagesList.Count > 0
+            ? await (
+                from ur in dbContext.UserRoles.AsNoTracking()
+                join r in dbContext.Roles.AsNoTracking() on ur.RoleId equals r.Id
+                where ur.UserId == actorUserId && r.IsActive
+                select r.Id)
+                .ToListAsync(cancellationToken)
+            : [];
+
+        var userRoleSet = userActiveRoleIds.ToHashSet();
+        var activeStage = activeStagesList.FirstOrDefault(s => userRoleSet.Contains(s.ResponsibleRoleIdSnapshot))
+            ?? activeStagesList.FirstOrDefault();
+
         var canDecideActive = false;
         var allowedDecisions = new List<string>();
 
         if (activeStage is not null &&
-            run.Status == WorkflowRunStatusValues.InProgress)
+            run.Status == WorkflowRunStatusValues.InProgress &&
+            userRoleSet.Contains(activeStage.ResponsibleRoleIdSnapshot))
         {
             var hasDecidePerm = await serverAuthorization.HasGeneralPermissionAsync(
                 actorPrincipal, "workflows.decide", cancellationToken);
@@ -939,26 +1140,16 @@ public sealed class WorkflowEngineService(
                 var hasDocReview = docPerms.TryGetValue(document.Id, out var map) &&
                     new[] { DocumentPermissionCatalog.ReviewApprove, DocumentPermissionCatalog.ReviewReturn, DocumentPermissionCatalog.ReviewReject }
                         .Any(code => map.TryGetValue(code, out var res) && res.Allowed);
-                if (hasDocReview)
+                if (hasDocReview && map is not null)
                 {
-                    canDecideActive = await (
-                        from ur in dbContext.UserRoles.AsNoTracking()
-                        join r in dbContext.Roles.AsNoTracking() on ur.RoleId equals r.Id
-                        where ur.UserId == actorUserId &&
-                              r.Id == activeStage.ResponsibleRoleIdSnapshot &&
-                              r.IsActive
-                        select r.Id)
-                        .AnyAsync(cancellationToken);
-                    if (canDecideActive && map is not null)
+                    canDecideActive = true;
+                    foreach (var (decision, code) in new[]
                     {
-                        foreach (var (decision, code) in new[]
-                        {
-                            (WorkflowDecisionValues.Approve, DocumentPermissionCatalog.ReviewApprove),
-                            (WorkflowDecisionValues.Return, DocumentPermissionCatalog.ReviewReturn),
-                            (WorkflowDecisionValues.Reject, DocumentPermissionCatalog.ReviewReject)
-                        })
-                            if (map.TryGetValue(code, out var resolution) && resolution.Allowed) allowedDecisions.Add(decision);
-                    }
+                        (WorkflowDecisionValues.Approve, DocumentPermissionCatalog.ReviewApprove),
+                        (WorkflowDecisionValues.Return, DocumentPermissionCatalog.ReviewReturn),
+                        (WorkflowDecisionValues.Reject, DocumentPermissionCatalog.ReviewReject)
+                    })
+                        if (map.TryGetValue(code, out var resolution) && resolution.Allowed) allowedDecisions.Add(decision);
                 }
             }
         }

@@ -77,9 +77,10 @@ describe('Subject permission editor', () => {
     mount();
     const cell = await screen.findByLabelText('أنظمة الشركة — عرض');
     expect(cell).toBeChecked();
+    expect(screen.queryByText('غير ممنوح')).not.toBeInTheDocument();
     fireEvent.click(cell);
     expect(cell).not.toBeChecked();
-    expect(screen.getByText('منع فردي')).toBeInTheDocument();
+    expect(screen.queryByText('منع فردي')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'حسب الأدوار: أنظمة الشركة — عرض' }));
     expect(cell).toBeChecked();
     expect(screen.getByRole('button', { name: 'حفظ' })).toBeDisabled();

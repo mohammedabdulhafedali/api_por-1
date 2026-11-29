@@ -109,8 +109,8 @@ public static class PlatformPermissionCatalog
         new("create", "إضافة", "Create"),
         new("edit", "تعديل", "Edit"),
         new("delete", "حذف", "Delete"),
-        new("manage", "إدارة", "Manage"),
-        new("assign", "تعيين", "Assign"),
+        new("manage", "تعديل", "Edit"),
+        new("assign", "إسناد الأدوار", "Assign Roles"),
         new("reset_password", "إعادة تعيين كلمة المرور", "Reset Password"),
         new("submit", "إرسال", "Submit"),
         new("decide", "اعتماد", "Decide"),
@@ -120,40 +120,41 @@ public static class PlatformPermissionCatalog
 
     public static readonly IReadOnlyList<MatrixScreenRowDto> ScreenRows =
     [
-        // 1. Navigation & Monitoring
-        new("UI-17", "navigation", "التنقل العام والمراقبة", "Global Navigation & Monitoring", "لوحة التحكم", "Dashboard", "/api/v1/dashboard", ["view"]),
+        // 1. Dashboard
+        new("UI-17", "navigation", "لوحة الداشبورد", "Dashboard", "لوحة الداشبورد", "Dashboard", "/api/v1/dashboard", ["view"]),
 
-        // 2. Administration & Identity
-        new("UI-15", "administration", "الإدارة والهوية", "Administration & Identity", "المستخدمون", "Users", "/api/v1/users", ["view", "create", "edit", "delete", "assign", "reset_password"]),
-        new("UI-25-ROLES", "administration", "الإدارة والهوية", "Administration & Identity", "الأدوار التنظيمية", "Roles Management", "/api/v1/roles", ["view", "create", "edit", "delete"]),
-        new("UI-25-PERMS", "administration", "الإدارة والهوية", "Administration & Identity", "مصفوفة الصلاحيات والاستثناءات", "Permissions & Overrides", "/api/v1/permissions", ["view", "manage"]),
-        new("UI-16", "administration", "الإدارة والهوية", "Administration & Identity", "سجل التدقيق", "Audit Log", "/api/v1/audit-events", ["view"]),
-
-        // 3. Systems & Entities
+        // 2. Systems & Entities
         new("UI-01", "systems", "الأنظمة والجهات", "Systems & Entities", "أنظمة الشركة", "Company Systems", "/api/v1/company-systems", ["view", "create", "edit", "delete"]),
-        new("UI-03", "systems", "الأنظمة والجهات", "Systems & Entities", "الأنظمة المزودة (الداخلية والخارجية)", "Provider Systems", "/api/v1/internal-providers", ["view", "create", "edit", "delete"]),
-        new("UI-02", "systems", "الأنظمة والجهات", "Systems & Entities", "الجهات المستهلكة وتصنيفاتها", "Consumer Entities", "/api/v1/consumers", ["view", "create", "edit", "delete"]),
-        new("UI-GROUPS", "systems", "الأنظمة والجهات", "Systems & Entities", "مجموعات API", "API Groups", "/api/v1/api-groups", ["view", "create", "edit", "delete"]),
+        new("UI-02", "systems", "الأنظمة والجهات", "Systems & Entities", "الجهات المستهلكة", "Consumer Entities", "/api/v1/consumers", ["view", "create", "edit", "delete"]),
+        new("UI-03", "systems", "الأنظمة والجهات", "Systems & Entities", "الأنظمة المزودة", "Provider Systems", "/api/v1/internal-providers", ["view", "create", "edit", "delete"]),
 
-        // 4. Settings & Governance Config
-        new("UI-04", "settings", "الإعدادات والتهيئة", "Settings & Configuration", "أنواع الملفات", "File Types", "/api/v1/file-types", ["view", "create", "edit", "delete"]),
-        new("UI-23", "settings", "الإعدادات والتهيئة", "Settings & Configuration", "قوالب متطلبات الملفات", "Requirement Templates", "/api/v1/requirement-templates", ["view", "create", "edit", "delete"]),
-        new("UI-05", "settings", "الإعدادات والتهيئة", "Settings & Configuration", "مسارات الاعتماد ومراحلها", "Approval Routes", "/api/v1/approval-routes", ["view", "create", "edit", "delete"]),
-        new("UI-06", "settings", "الإعدادات والتهيئة", "Settings & Configuration", "أنواع التغيير وسياساتها", "Change Types & Policies", "/api/v1/change-types", ["view", "create", "edit", "delete"]),
+        // 3. Settings
+        new("UI-04", "settings", "الإعدادات", "Settings", "أنواع الملفات", "File Types", "/api/v1/file-types", ["view", "create", "edit", "delete"]),
+        new("UI-23", "settings", "الإعدادات", "Settings", "قوالب متطلبات الملفات", "Requirement Templates", "/api/v1/requirement-templates", ["view", "create", "edit", "delete"]),
+        new("UI-05", "settings", "الإعدادات", "Settings", "مسارات الاعتماد", "Approval Routes", "/api/v1/approval-routes", ["view", "create", "edit", "delete"]),
+        new("UI-06", "settings", "الإعدادات", "Settings", "أنواع طلبات التغيير", "Change Request Types", "/api/v1/change-types", ["view", "create", "edit", "delete"]),
+        new("UI-06P", "settings", "الإعدادات", "Settings", "سياسات التغيير", "Change Policies", "/api/v1/change-policies", ["view", "create", "edit", "delete"]),
 
-        // 5. API Documents & Document ACL
-        new("UI-21", "documents", "وثائق API والتفويض", "API Documents & ACL", "وثائق API", "API Documents", "/api/v1/api-documents", ["view", "create", "edit", "delete", "assign"]),
-        new("UI-21A", "documents", "وثائق API والتفويض", "API Documents & ACL", "صلاحيات كل وثيقة", "Document Access Control", "/api/v1/api-documents/{documentId}/access", ["view", "manage"]),
+        // 4. Administration
+        new("UI-25-ROLES", "administration", "الإدارة", "Administration", "الأدوار والصلاحيات", "Roles & Permissions", "/api/v1/roles", ["view", "create", "edit", "delete"]),
+        new("UI-25-PERMS", "administration", "الإدارة", "Administration", "صلاحيات النظام", "System Permissions", "/api/v1/permissions", ["view", "edit"]),
+        new("UI-21A", "administration", "الإدارة", "Administration", "صلاحيات الوثائق", "Document Permissions", "/api/v1/api-documents/{documentId}/access", ["view", "edit"]),
+        new("UI-15", "administration", "الإدارة", "Administration", "المستخدمون", "Users", "/api/v1/users", ["view", "create", "edit", "delete", "assign"]),
+        new("UI-16", "administration", "الإدارة", "Administration", "سجل التدقيق", "Audit Log", "/api/v1/audit-events", ["view"]),
 
-        // 6. Integrations, Versions, Files, Workflows & Publishing
-        new("UI-22", "integrations", "التكاملات ودورة الاعتماد والنشر", "Integrations, Workflows & Publishing", "التكاملات", "Integrations", "/api/v1/integrations", ["view", "create", "delete", "assign"]),
-        new("UI-12", "integrations", "التكاملات ودورة الاعتماد والنشر", "Integrations, Workflows & Publishing", "إصدارات API", "API Versions", "/api/v1/integrations/{integrationId}/versions", ["view", "create"]),
-        new("UI-12-USAGE", "integrations", "التكاملات ودورة الاعتماد والنشر", "Integrations, Workflows & Publishing", "تعيين الإصدار المستخدم", "Consumer Version Usage", "/api/v1/integrations/{integrationId}/consumer-version", ["view", "manage"]),
-        new("UI-10-REV", "integrations", "التكاملات ودورة الاعتماد والنشر", "Integrations, Workflows & Publishing", "مراجعات حزمة التوثيق", "Document Revisions", "/api/v1/versions/{versionId}/revisions", ["view", "create", "submit"]),
-        new("UI-10-FILES", "integrations", "التكاملات ودورة الاعتماد والنشر", "Integrations, Workflows & Publishing", "ملفات المراجعة", "Revision Files", "/api/v1/revisions/{revisionId}/files", ["view", "create", "delete", "download"]),
-        new("UI-13", "integrations", "التكاملات ودورة الاعتماد والنشر", "Integrations, Workflows & Publishing", "طلبات التغيير", "Change Requests", "/api/v1/change-requests", ["view", "create", "edit", "submit"]),
-        new("UI-11", "integrations", "التكاملات ودورة الاعتماد والنشر", "Integrations, Workflows & Publishing", "المراجعات والاعتمادات", "Approval Workflows", "/api/v1/workflows", ["view", "decide"]),
-        new("UI-14", "integrations", "التكاملات ودورة الاعتماد والنشر", "Integrations, Workflows & Publishing", "النشر وإيقاف النشر", "Publications", "/api/v1/publications", ["view", "create", "withdraw"])
+        // 5. API Documents
+        new("UI-GROUPS", "documents", "وثائق API", "API Documents", "مجموعة واجهات API", "API Interface Groups", "/api/v1/api-groups", ["view", "create", "edit", "delete"]),
+        new("UI-21", "documents", "وثائق API", "API Documents", "وثائق API", "API Documents", "/api/v1/api-documents", ["view", "create", "edit", "delete", "assign"]),
+
+        // 6. Integrations
+        new("UI-22", "integrations", "التكاملات", "Integrations", "التكاملات", "Integrations", "/api/v1/integrations", ["view", "create", "delete", "assign"]),
+        new("UI-12", "integrations", "التكاملات", "Integrations", "إصدارات API", "API Versions", "/api/v1/integrations/{integrationId}/versions", ["view", "create"]),
+        new("UI-12-USAGE", "integrations", "التكاملات", "Integrations", "تعيين الإصدار المستخدم", "Consumer Version Usage", "/api/v1/integrations/{integrationId}/consumer-version", ["view", "manage"]),
+        new("UI-10-REV", "integrations", "التكاملات", "Integrations", "مراجعات حزمة التوثيق", "Document Revisions", "/api/v1/versions/{versionId}/revisions", ["view", "create", "submit"]),
+        new("UI-10-FILES", "integrations", "التكاملات", "Integrations", "ملفات المراجعة", "Revision Files", "/api/v1/revisions/{revisionId}/files", ["view", "create", "delete", "download"]),
+        new("UI-13", "integrations", "التكاملات", "Integrations", "طلبات التغيير", "Change Requests", "/api/v1/change-requests", ["view", "create", "edit", "submit"]),
+        new("UI-11", "integrations", "التكاملات", "Integrations", "المراجعات والاعتمادات", "Approval Workflows", "/api/v1/workflows", ["view", "decide"]),
+        new("UI-14", "integrations", "التكاملات", "Integrations", "النشر وإيقاف النشر", "Publications", "/api/v1/publications", ["view", "create", "withdraw"])
     ];
 
     public static readonly IReadOnlyList<PermissionCatalogMetadataEntry> CanonicalEntries =
@@ -176,7 +177,7 @@ public static class PlatformPermissionCatalog
         new(UserPermissionCodes.RolesDelete, "roles", "delete", "UI-25-ROLES", "administration", "delete"),
 
         new(UserPermissionCodes.PermissionsView, "permissions", "view", "UI-25-PERMS", "administration", "view"),
-        new(UserPermissionCodes.PermissionsManage, "permissions", "manage", "UI-25-PERMS", "administration", "manage"),
+        new(UserPermissionCodes.PermissionsManage, "permissions", "manage", "UI-25-PERMS", "administration", "edit"),
 
         new("audit.view", "audit", "view", "UI-16", "administration", "view"),
 
@@ -197,10 +198,10 @@ public static class PlatformPermissionCatalog
         new("consumers.delete", "consumers", "delete", "UI-02", "systems", "delete"),
         new("consumers.manage", "consumers", "manage", "LEGACY_COMPOUND", "legacy", "manage"),
 
-        new("api_groups.view", "api_groups", "view", "UI-GROUPS", "systems", "view"),
-        new("api_groups.create", "api_groups", "create", "UI-GROUPS", "systems", "create"),
-        new("api_groups.edit", "api_groups", "edit", "UI-GROUPS", "systems", "edit"),
-        new("api_groups.delete", "api_groups", "delete", "UI-GROUPS", "systems", "delete"),
+        new("api_groups.view", "api_groups", "view", "UI-GROUPS", "documents", "view"),
+        new("api_groups.create", "api_groups", "create", "UI-GROUPS", "documents", "create"),
+        new("api_groups.edit", "api_groups", "edit", "UI-GROUPS", "documents", "edit"),
+        new("api_groups.delete", "api_groups", "delete", "UI-GROUPS", "documents", "delete"),
         new("api_groups.manage", "api_groups", "manage", "LEGACY_COMPOUND", "legacy", "manage"),
 
         // Settings
@@ -222,10 +223,20 @@ public static class PlatformPermissionCatalog
         new("routes.delete", "routes", "delete", "UI-05", "settings", "delete"),
         new("routes.manage", "routes", "manage", "LEGACY_COMPOUND", "legacy", "manage"),
 
-        new("changes.config.view", "changes.config", "view", "UI-06", "settings", "view"),
-        new("changes.config.create", "changes.config", "create", "UI-06", "settings", "create"),
-        new("changes.config.edit", "changes.config", "edit", "UI-06", "settings", "edit"),
-        new("changes.config.delete", "changes.config", "delete", "UI-06", "settings", "delete"),
+        new("change_types.view", "change_types", "view", "UI-06", "settings", "view"),
+        new("change_types.create", "change_types", "create", "UI-06", "settings", "create"),
+        new("change_types.edit", "change_types", "edit", "UI-06", "settings", "edit"),
+        new("change_types.delete", "change_types", "delete", "UI-06", "settings", "delete"),
+
+        new("change_policies.view", "change_policies", "view", "UI-06P", "settings", "view"),
+        new("change_policies.create", "change_policies", "create", "UI-06P", "settings", "create"),
+        new("change_policies.edit", "change_policies", "edit", "UI-06P", "settings", "edit"),
+        new("change_policies.delete", "change_policies", "delete", "UI-06P", "settings", "delete"),
+
+        new("changes.config.view", "changes.config", "view", "LEGACY_COMPOUND", "legacy", "view"),
+        new("changes.config.create", "changes.config", "create", "LEGACY_COMPOUND", "legacy", "create"),
+        new("changes.config.edit", "changes.config", "edit", "LEGACY_COMPOUND", "legacy", "edit"),
+        new("changes.config.delete", "changes.config", "delete", "LEGACY_COMPOUND", "legacy", "delete"),
         new("changes.config.manage", "changes.config", "manage", "LEGACY_COMPOUND", "legacy", "manage"),
 
         // API Documents & ACL
@@ -235,8 +246,8 @@ public static class PlatformPermissionCatalog
         new("api_documents.delete", "api_documents", "delete", "UI-21", "documents", "delete"),
         new("api_documents.assign_developer", "api_documents", "assign_developer", "UI-21", "documents", "assign"),
 
-        new("documents.permissions.view", "documents.permissions", "view", "UI-21A", "documents", "view"),
-        new("documents.permissions.manage", "documents.permissions", "manage", "UI-21A", "documents", "manage"),
+        new("documents.permissions.view", "documents.permissions", "view", "UI-21A", "administration", "view"),
+        new("documents.permissions.manage", "documents.permissions", "manage", "UI-21A", "administration", "edit"),
 
         // Integrations, Versions, Files, Workflows & Publishing
         new("integrations.view", "integrations", "view", "UI-22", "integrations", "view"),
@@ -293,6 +304,14 @@ public static class PlatformPermissionCatalog
             ["changes.config.create"] = "changes.config.manage",
             ["changes.config.edit"] = "changes.config.manage",
             ["changes.config.delete"] = "changes.config.manage",
+            ["change_types.view"] = "changes.config.view",
+            ["change_types.create"] = "changes.config.create",
+            ["change_types.edit"] = "changes.config.edit",
+            ["change_types.delete"] = "changes.config.delete",
+            ["change_policies.view"] = "changes.config.view",
+            ["change_policies.create"] = "changes.config.create",
+            ["change_policies.edit"] = "changes.config.edit",
+            ["change_policies.delete"] = "changes.config.delete",
             ["company_systems.delete"] = "company_systems.edit",
             ["providers.delete"] = "providers.edit",
             ["users.delete"] = UserPermissionCodes.UsersEdit,

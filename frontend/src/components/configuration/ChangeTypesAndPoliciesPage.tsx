@@ -198,12 +198,12 @@ export function ChangeTypesAndPoliciesPage({
   const c = COPY[lang];
   const commonStrings = UI_STRINGS[lang];
   const permSet = useMemo(() => new Set(permissions.map((p) => p.toLowerCase())), [permissions]);
-  const canView = permSet.has('changes.config.view');
-  const canCreate = permSet.has('changes.config.create');
-  const canEdit = permSet.has('changes.config.edit');
-  const canDelete = permSet.has('changes.config.delete');
-
   const tab: ActiveTab = section;
+  const prefix = tab === 'types' ? 'change_types' : 'change_policies';
+  const canView = permSet.has(`${prefix}.view`) || permSet.has('changes.config.view');
+  const canCreate = permSet.has(`${prefix}.create`) || permSet.has('changes.config.create');
+  const canEdit = permSet.has(`${prefix}.edit`) || permSet.has('changes.config.edit');
+  const canDelete = permSet.has(`${prefix}.delete`) || permSet.has('changes.config.delete');
   const [mode, setMode] = useState<PageMode>('list');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');

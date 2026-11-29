@@ -337,7 +337,7 @@ public sealed class ConfigurationModule : IBackendModule
                 var options = await service.GetAssignableRoutesForChangeTypesAsync(cancellationToken);
                 return Results.Ok(options);
             })
-            .RequireGeneralPermission("changes.config.view", "CHANGE_TYPE_ROUTES_DENIED", "CHANGE_TYPE")
+            .RequireGeneralPermission("change_types.view", "CHANGE_TYPE_ROUTES_DENIED", "CHANGE_TYPE")
             .WithName("GetAssignableRoutesForChangeTypes")
             .Produces<IReadOnlyList<ApprovalRouteOptionDto>>(StatusCodes.Status200OK);
 
@@ -354,7 +354,7 @@ public sealed class ConfigurationModule : IBackendModule
                     page, pageSize, search, isActive, httpContext.TraceIdentifier, cancellationToken);
                 return Results.Ok(result);
             })
-            .RequireGeneralPermission("changes.config.view", "CHANGE_TYPES_LIST_DENIED", "CHANGE_TYPE")
+            .RequireGeneralPermission("change_types.view", "CHANGE_TYPES_LIST_DENIED", "CHANGE_TYPE")
             .WithName("ListChangeTypes")
             .Produces<PagedResult<ChangeTypeDto>>(StatusCodes.Status200OK);
 
@@ -369,7 +369,7 @@ public sealed class ConfigurationModule : IBackendModule
                 return Results.Created($"/api/v1/change-types/{created.Id}", created);
             })
             .WithCsrfValidation()
-            .RequireGeneralPermission("changes.config.create", "CHANGE_TYPE_CREATE_DENIED", "CHANGE_TYPE")
+            .RequireGeneralPermission("change_types.create", "CHANGE_TYPE_CREATE_DENIED", "CHANGE_TYPE")
             .WithRequestValidation<CreateChangeTypeRequest>()
             .WithName("CreateChangeType")
             .Produces<ChangeTypeDto>(StatusCodes.Status201Created);
@@ -386,7 +386,7 @@ public sealed class ConfigurationModule : IBackendModule
                 return Results.Ok(updated);
             })
             .WithCsrfValidation()
-            .RequireGeneralPermission("changes.config.edit", "CHANGE_TYPE_EDIT_DENIED", "CHANGE_TYPE")
+            .RequireGeneralPermission("change_types.edit", "CHANGE_TYPE_EDIT_DENIED", "CHANGE_TYPE")
             .WithRequestValidation<UpdateChangeTypeRequest>()
             .WithName("UpdateChangeType")
             .Produces<ChangeTypeDto>(StatusCodes.Status200OK);
@@ -401,7 +401,7 @@ public sealed class ConfigurationModule : IBackendModule
                 return Results.NoContent();
             })
             .WithCsrfValidation()
-            .RequireGeneralPermission("changes.config.delete", "CHANGE_TYPE_DELETE_DENIED", "CHANGE_TYPE")
+            .RequireGeneralPermission("change_types.delete", "CHANGE_TYPE_DELETE_DENIED", "CHANGE_TYPE")
             .WithName("DeleteChangeType")
             .Produces(StatusCodes.Status204NoContent);
 
@@ -422,7 +422,7 @@ public sealed class ConfigurationModule : IBackendModule
                     page, pageSize, search, isActive, httpContext.TraceIdentifier, cancellationToken);
                 return Results.Ok(result);
             })
-            .RequireGeneralPermission("changes.config.view", "CHANGE_POLICIES_LIST_DENIED", "CHANGE_POLICY")
+            .RequireGeneralPermission("change_policies.view", "CHANGE_POLICIES_LIST_DENIED", "CHANGE_POLICY")
             .WithName("ListChangePolicies")
             .Produces<PagedResult<ChangePolicyDto>>(StatusCodes.Status200OK);
 
@@ -437,7 +437,7 @@ public sealed class ConfigurationModule : IBackendModule
                 return Results.Created($"/api/v1/change-policies/{created.Id}", created);
             })
             .WithCsrfValidation()
-            .RequireGeneralPermission("changes.config.create", "CHANGE_POLICY_CREATE_DENIED", "CHANGE_POLICY")
+            .RequireGeneralPermission("change_policies.create", "CHANGE_POLICY_CREATE_DENIED", "CHANGE_POLICY")
             .WithRequestValidation<CreateChangePolicyRequest>()
             .WithName("CreateChangePolicy")
             .Produces<ChangePolicyDto>(StatusCodes.Status201Created);
@@ -454,7 +454,7 @@ public sealed class ConfigurationModule : IBackendModule
                 return Results.Ok(updated);
             })
             .WithCsrfValidation()
-            .RequireGeneralPermission("changes.config.edit", "CHANGE_POLICY_EDIT_DENIED", "CHANGE_POLICY")
+            .RequireGeneralPermission("change_policies.edit", "CHANGE_POLICY_EDIT_DENIED", "CHANGE_POLICY")
             .WithRequestValidation<UpdateChangePolicyRequest>()
             .WithName("UpdateChangePolicy")
             .Produces<ChangePolicyDto>(StatusCodes.Status200OK);
@@ -469,7 +469,7 @@ public sealed class ConfigurationModule : IBackendModule
                 return Results.NoContent();
             })
             .WithCsrfValidation()
-            .RequireGeneralPermission("changes.config.delete", "CHANGE_POLICY_DELETE_DENIED", "CHANGE_POLICY")
+            .RequireGeneralPermission("change_policies.delete", "CHANGE_POLICY_DELETE_DENIED", "CHANGE_POLICY")
             .WithName("DeleteChangePolicy")
             .Produces(StatusCodes.Status204NoContent);
     }

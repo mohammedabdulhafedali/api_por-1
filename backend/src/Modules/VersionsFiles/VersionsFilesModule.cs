@@ -45,7 +45,9 @@ public sealed class VersionsFilesModule : IBackendModule
         services.AddSingleton<IFileSecurityScanner, ConfiguredFileSecurityScanner>();
         services.AddSingleton<FileUploadContentValidator>();
         services.AddSingleton<IWordGovernanceDerivativeService, OpenXmlWordGovernanceDerivativeService>();
+        services.AddSingleton<IGovernanceCertificateDocxGenerator, OpenXmlGovernanceCertificateDocxGenerator>();
         services.AddScoped<IVersionsFilesService, VersionsFilesService>();
+        services.AddScoped<IGovernanceCertificateService, GovernanceCertificateService>();
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
@@ -305,7 +307,42 @@ public sealed class VersionsFilesModule : IBackendModule
             .RequireGeneralPermission("files.download", "REVISION_FILE_DOWNLOAD_DENIED", "REVISION_FILE")
             .WithName("DownloadCleanRevisionFile");
 
-        // 4. Word Governance Derivative PoC (V08 / OP-03)
+        // 4. Dynamic Governance Certificate (JSON + OpenXML DOCX Export)
+        revisionGroup.MapGet("/{revisionId:guid}/governance-certificate", async (
+                Guid revisionId,
+                HttpContext httpContext,
+                IGovernanceCertificateService certificateService,
+                CancellationToken cancellationToken) =>
+            {
+                var certificate = await certificateService.GetCertificateAsync(
+                    httpContext.User, revisionId, cancellationToken);
+                return Results.Ok(certificate);
+            })
+            .RequireGeneralPermission("files.view", "GOVERNANCE_CERTIFICATE_READ_DENIED", "DOCUMENT_REVISION")
+            .WithName("GetRevisionGovernanceCertificate")
+            .Produces<GovernanceCertificateDto>(StatusCodes.Status200OK);
+
+        revisionGroup.MapGet("/{revisionId:guid}/governance-certificate/docx", async (
+                Guid revisionId,
+                [FromQuery] string? lang,
+                HttpContext httpContext,
+                IGovernanceCertificateService certificateService,
+                CancellationToken cancellationToken) =>
+            {
+                var (bytes, fileName) = await certificateService.GenerateDocxAsync(
+                    httpContext.User, revisionId, lang, cancellationToken);
+                httpContext.Response.Headers.XContentTypeOptions = "nosniff";
+                httpContext.Response.Headers.CacheControl = "no-store, no-cache";
+                return Results.File(
+                    bytes,
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    fileDownloadName: fileName,
+                    enableRangeProcessing: false);
+            })
+            .RequireGeneralPermission("files.view", "GOVERNANCE_CERTIFICATE_EXPORT_DENIED", "DOCUMENT_REVISION")
+            .WithName("ExportRevisionGovernanceCertificateDocx");
+
+        // 5. Word Governance Derivative PoC (V08 / OP-03 — legacy)
         revisionGroup.MapPost("/{revisionId:guid}/files/{fileId:guid}/word-derivative", async (
                 Guid revisionId,
                 Guid fileId,

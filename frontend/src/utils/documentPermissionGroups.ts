@@ -14,7 +14,6 @@ export const DOCUMENT_GROUPS = [
       'doc.files.upload',
       'doc.files.delete',
       'doc.files.rescan',
-      'doc.files.word_generate',
     ],
   },
   {
