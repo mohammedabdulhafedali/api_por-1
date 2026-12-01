@@ -268,6 +268,13 @@ function formatSummaryValue(key: string, value: unknown, lang: AppLanguage): str
   return String(value);
 }
 
+export function formatLocalDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} · ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
 export function formatAuditEventDetailsText(
   item: AuditEventListItem,
   lang: AppLanguage
@@ -283,9 +290,7 @@ export function formatAuditEventDetailsText(
   const resourceText = item.resourceDisplayName
     ? `${rkLabel} — ${item.resourceDisplayName}`
     : rkLabel;
-  const timeText = new Date(item.recordedAt).toLocaleString(
-    lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US'
-  );
+  const timeText = formatLocalDateTime(item.recordedAt);
 
   const lines =
     lang === 'ar'

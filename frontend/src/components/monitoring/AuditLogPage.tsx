@@ -8,6 +8,7 @@ import {
 import { AppLanguage } from '../../constants/uiBaseline';
 import {
   formatAuditEventDetailsText,
+  formatLocalDateTime,
   getAuditOperationLabel,
   getAuditResourceKindLabel,
   getAuditResultLabel,
@@ -254,10 +255,8 @@ export function AuditLogPage({ lang, permissions, onSessionExpired }: AuditLogPa
                   {data.items.map((item) => (
                     <tr key={item.id}>
                       <td>
-                        <code className="ltr-code">
-                          {new Date(item.recordedAt).toLocaleString(
-                            lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US'
-                          )}
+                        <code className="ltr-code" dir="ltr">
+                          {formatLocalDateTime(item.recordedAt)}
                         </code>
                       </td>
                       <td>

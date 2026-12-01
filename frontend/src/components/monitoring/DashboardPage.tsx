@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiProblemError } from '../../api/authApi';
 import {
   IntegrationItem,
@@ -28,6 +28,7 @@ import { Button, ErrorState, LoadingState, StatusBadge } from '../ui';
 interface DashboardPageProps {
   lang: AppLanguage;
   userName: string;
+  permissions?: string[];
   onSessionExpired: () => void;
   onNavigateToScreen: (navId: string) => void;
 }
@@ -41,9 +42,24 @@ interface SystemCardViewModel {
 
 export function DashboardPage({
   lang,
+  permissions,
   onSessionExpired,
   onNavigateToScreen,
 }: DashboardPageProps) {
+  const hasExplicitPerms = permissions !== undefined;
+  const permSet = useMemo(
+    () => new Set((permissions ?? []).map((p) => p.toLowerCase())),
+    [permissions]
+  );
+  const canViewSystems = !hasExplicitPerms || permSet.has('company_systems.view');
+  const canViewConsumers = !hasExplicitPerms || permSet.has('consumers.view');
+  const canViewProviders = !hasExplicitPerms || permSet.has('providers.view');
+  const canViewDocs = !hasExplicitPerms || permSet.has('api_documents.view');
+  const canViewIntegrations = !hasExplicitPerms || permSet.has('integrations.view');
+  const canViewVersions = !hasExplicitPerms || permSet.has('versions.view');
+  const canViewPublications = !hasExplicitPerms || permSet.has('publications.view');
+  const canViewWorkflows = !hasExplicitPerms || permSet.has('workflows.view');
+
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -52,6 +68,12 @@ export function DashboardPage({
   const [consumersCount, setConsumersCount] = useState(0);
   const [providersCount, setProvidersCount] = useState(0);
   const [apiRoutesCount, setApiRoutesCount] = useState(0);
+  const [systemsForbidden, setSystemsForbidden] = useState(false);
+  const [sectorsForbidden, setSectorsForbidden] = useState(false);
+  const [consumersForbidden, setConsumersForbidden] = useState(false);
+  const [providersForbidden, setProvidersForbidden] = useState(false);
+  const [docsForbidden, setDocsForbidden] = useState(false);
+  const [linksForbidden, setLinksForbidden] = useState(false);
   const [systemCards, setSystemCards] = useState<SystemCardViewModel[]>([]);
   const [collapsedMap, setCollapsedMap] = useState<Record<string, boolean>>({});
   const [pendingTasks, setPendingTasks] = useState<WorkflowInboxItem[]>([]);
@@ -63,6 +85,8 @@ export function DashboardPage({
   const loadDashboardData = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
+    const forbiddenResult = () =>
+      Promise.reject(new ApiProblemError('Forbidden', 403, 'Forbidden'));
     try {
       const [
         systemsRes,
@@ -74,13 +98,13 @@ export function DashboardPage({
         integrationsRes,
         summaryRes,
       ] = await Promise.allSettled([
-        listCompanySystems({ page: 1, pageSize: 50, lang }),
-        listConsumerCategories({ page: 1, pageSize: 50, lang }),
-        listConsumers({ page: 1, pageSize: 50, lang }),
-        listInternalProviders({ page: 1, pageSize: 50, lang }),
-        listExternalProviders({ page: 1, pageSize: 50, lang }),
-        listApiDocuments({ page: 1, pageSize: 100 }, lang),
-        listIntegrations({ page: 1, pageSize: 100 }, lang),
+        canViewSystems ? listCompanySystems({ page: 1, pageSize: 50, lang }) : forbiddenResult(),
+        canViewConsumers ? listConsumerCategories({ page: 1, pageSize: 50, lang }) : forbiddenResult(),
+        canViewConsumers ? listConsumers({ page: 1, pageSize: 50, lang }) : forbiddenResult(),
+        canViewProviders ? listInternalProviders({ page: 1, pageSize: 50, lang }) : forbiddenResult(),
+        canViewProviders ? listExternalProviders({ page: 1, pageSize: 50, lang }) : forbiddenResult(),
+        canViewDocs ? listApiDocuments({ page: 1, pageSize: 100 }, lang) : forbiddenResult(),
+        canViewIntegrations ? listIntegrations({ page: 1, pageSize: 100 }, lang) : forbiddenResult(),
         getDashboardSummary(lang),
       ]);
 
@@ -100,6 +124,15 @@ export function DashboardPage({
           return;
         }
       }
+
+      const is403 = (r: PromiseSettledResult<unknown>) =>
+        r.status === 'rejected' && (r.reason as ApiProblemError)?.status === 403;
+
+      setSystemsForbidden(!canViewSystems || is403(systemsRes));
+      setSectorsForbidden(!canViewConsumers || is403(categoriesRes));
+      setConsumersForbidden(!canViewConsumers || is403(consumersRes));
+      setProvidersForbidden(!canViewProviders || (is403(internalProvRes) && is403(externalProvRes)));
+      setDocsForbidden(!canViewDocs && summaryRes.status !== 'fulfilled');
 
       const systems: CompanySystemItem[] =
         systemsRes.status === 'fulfilled' ? systemsRes.value.items : [];
@@ -132,16 +165,24 @@ export function DashboardPage({
       const integrations: IntegrationItem[] =
         integrationsRes.status === 'fulfilled' ? integrationsRes.value.items : [];
 
+      const canInspectLinks =
+        canViewIntegrations &&
+        !is403(integrationsRes) &&
+        (canViewVersions || canViewPublications);
+      setLinksForbidden(!canInspectLinks);
+
       // Verify which integrations have actually passed all stages (APPROVED revision or PUBLISHED publication)
-      const candidateIntegrations = integrations.filter(
-        (integ) => integ.documentState !== 'ARCHIVED' && integ.versionsCount > 0
-      );
+      const candidateIntegrations = canInspectLinks
+        ? integrations.filter(
+            (integ) => integ.documentState !== 'ARCHIVED' && integ.versionsCount > 0
+          )
+        : [];
 
       const stageChecks = await Promise.all(
         candidateIntegrations.map(async (integ) => {
           const [versRes, pubsRes] = await Promise.allSettled([
-            listIntegrationVersions(integ.id, lang),
-            getIntegrationPublications(integ.id, lang),
+            canViewVersions ? listIntegrationVersions(integ.id, lang) : forbiddenResult(),
+            canViewPublications ? getIntegrationPublications(integ.id, lang) : forbiddenResult(),
           ]);
 
           const hasApprovedVersion =
@@ -171,7 +212,6 @@ export function DashboardPage({
         const consumersSet = new Set<string>();
 
         for (const integ of completedIntegrations) {
-          // If this system is the CONSUMER in the completed integration, the other side is a PROVIDER to this system
           if (
             integ.consumerName === sys.name &&
             integ.providerName &&
@@ -179,7 +219,6 @@ export function DashboardPage({
           ) {
             providersSet.add(integ.providerName);
           }
-          // If this system is the PROVIDER in the completed integration, the other side is a CONSUMER of this system
           if (
             integ.providerName === sys.name &&
             integ.consumerName &&
@@ -199,10 +238,14 @@ export function DashboardPage({
 
       setSystemCards(cards);
 
-      try {
-        const inboxRes = await getWorkflowInbox(lang);
-        setPendingTasks(inboxRes.items ?? []);
-      } catch {
+      if (canViewWorkflows) {
+        try {
+          const inboxRes = await getWorkflowInbox(lang);
+          setPendingTasks(inboxRes.items ?? []);
+        } catch {
+          setPendingTasks([]);
+        }
+      } else {
         setPendingTasks([]);
       }
     } catch (err) {
@@ -214,7 +257,18 @@ export function DashboardPage({
     } finally {
       setLoading(false);
     }
-  }, [lang, onSessionExpired]);
+  }, [
+    canViewConsumers,
+    canViewDocs,
+    canViewIntegrations,
+    canViewProviders,
+    canViewPublications,
+    canViewSystems,
+    canViewVersions,
+    canViewWorkflows,
+    lang,
+    onSessionExpired,
+  ]);
 
   useEffect(() => {
     void loadDashboardData();
@@ -288,7 +342,9 @@ export function DashboardPage({
           <span className="ref-stat-label">
             {lang === 'ar' ? 'الأنظمة:' : 'Systems:'}
           </span>
-          <strong className="ref-stat-num">{systemsCount}</strong>
+          <strong className="ref-stat-num" style={systemsForbidden ? { fontSize: '0.78rem', opacity: 0.8 } : undefined}>
+            {systemsForbidden ? (lang === 'ar' ? 'غير مصرح' : 'No Access') : systemsCount}
+          </strong>
         </button>
 
         <button
@@ -299,7 +355,9 @@ export function DashboardPage({
           <span className="ref-stat-label">
             {lang === 'ar' ? 'القطاعات:' : 'Sectors:'}
           </span>
-          <strong className="ref-stat-num">{sectorsCount}</strong>
+          <strong className="ref-stat-num" style={sectorsForbidden ? { fontSize: '0.78rem', opacity: 0.8 } : undefined}>
+            {sectorsForbidden ? (lang === 'ar' ? 'غير مصرح' : 'No Access') : sectorsCount}
+          </strong>
         </button>
 
         <button
@@ -310,7 +368,9 @@ export function DashboardPage({
           <span className="ref-stat-label">
             {lang === 'ar' ? 'جهات مستهلكة:' : 'Consumers:'}
           </span>
-          <strong className="ref-stat-num cyan">{consumersCount}</strong>
+          <strong className="ref-stat-num cyan" style={consumersForbidden ? { fontSize: '0.78rem', opacity: 0.8 } : undefined}>
+            {consumersForbidden ? (lang === 'ar' ? 'غير مصرح' : 'No Access') : consumersCount}
+          </strong>
         </button>
 
         <button
@@ -321,7 +381,9 @@ export function DashboardPage({
           <span className="ref-stat-label">
             {lang === 'ar' ? 'جهات مزوّدة:' : 'Providers:'}
           </span>
-          <strong className="ref-stat-num purple">{providersCount}</strong>
+          <strong className="ref-stat-num purple" style={providersForbidden ? { fontSize: '0.78rem', opacity: 0.8 } : undefined}>
+            {providersForbidden ? (lang === 'ar' ? 'غير مصرح' : 'No Access') : providersCount}
+          </strong>
         </button>
 
         <button
@@ -332,7 +394,9 @@ export function DashboardPage({
           <span className="ref-stat-label">
             {lang === 'ar' ? 'مسارات الـ API:' : 'API Routes:'}
           </span>
-          <strong className="ref-stat-num">{apiRoutesCount}</strong>
+          <strong className="ref-stat-num" style={docsForbidden ? { fontSize: '0.78rem', opacity: 0.8 } : undefined}>
+            {docsForbidden ? (lang === 'ar' ? 'غير مصرح' : 'No Access') : apiRoutesCount}
+          </strong>
         </button>
       </div>
 
@@ -443,84 +507,103 @@ export function DashboardPage({
         </section>
       )}
 
-      <div className="ref-systems-grid">
-        {systemCards.map((card) => {
-          const isProvidersCollapsed = Boolean(collapsedMap[`${card.id}:providers`]);
-          const isConsumersCollapsed = Boolean(collapsedMap[`${card.id}:consumers`]);
-          const hasProviders = card.providerEntities.length > 0;
-          const hasConsumers = card.consumerEntities.length > 0;
+      {systemsForbidden ? (
+        <section className="surface-card">
+          <ErrorState
+            title={lang === 'ar' ? 'ليس لديك صلاحية عرض سجل الأنظمة' : 'No Permission to View Company Systems'}
+            message={
+              lang === 'ar'
+                ? 'حسابك لا يملك صلاحية استعراض أنظمة الشركة والجهات المرتبطة بها.'
+                : 'Your account does not have permission to view company systems and their linked entities.'
+            }
+          />
+        </section>
+      ) : (
+        <div className="ref-systems-grid">
+          {systemCards.map((card) => {
+            const isProvidersCollapsed = Boolean(collapsedMap[`${card.id}:providers`]);
+            const isConsumersCollapsed = Boolean(collapsedMap[`${card.id}:consumers`]);
+            const hasProviders = card.providerEntities.length > 0;
+            const hasConsumers = card.consumerEntities.length > 0;
 
-          return (
-            <article key={card.id} className="ref-system-card">
-              <div className="ref-system-card-head">
-                <h2 className="ref-system-title heading-font">{card.name}</h2>
-              </div>
-
-              {hasProviders && (
-                <div className="ref-system-providers-box">
-                  <button
-                    type="button"
-                    className="ref-system-providers-toggle"
-                    aria-expanded={!isProvidersCollapsed}
-                    onClick={() => toggleCardDrawer(`${card.id}:providers`)}
-                  >
-                    <span>{lang === 'ar' ? 'جهات مزوّدة' : 'Provider Entities'}</span>
-                    <span className={`ref-chevron ${isProvidersCollapsed ? 'collapsed' : ''}`}>
-                      ⌄
-                    </span>
-                  </button>
-
-                  {!isProvidersCollapsed && (
-                    <div className="ref-system-chips-wrap">
-                      {card.providerEntities.map((ent) => (
-                        <span key={ent} className="ref-entity-chip">
-                          {ent}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+            return (
+              <article key={card.id} className="ref-system-card">
+                <div className="ref-system-card-head">
+                  <h2 className="ref-system-title heading-font">{card.name}</h2>
                 </div>
-              )}
 
-              {hasConsumers && (
-                <div className="ref-system-providers-box">
-                  <button
-                    type="button"
-                    className="ref-system-providers-toggle"
-                    aria-expanded={!isConsumersCollapsed}
-                    onClick={() => toggleCardDrawer(`${card.id}:consumers`)}
-                  >
-                    <span>{lang === 'ar' ? 'جهات مستهلكة' : 'Consumer Entities'}</span>
-                    <span className={`ref-chevron ${isConsumersCollapsed ? 'collapsed' : ''}`}>
-                      ⌄
-                    </span>
-                  </button>
+                {hasProviders && (
+                  <div className="ref-system-providers-box">
+                    <button
+                      type="button"
+                      className="ref-system-providers-toggle"
+                      aria-expanded={!isProvidersCollapsed}
+                      onClick={() => toggleCardDrawer(`${card.id}:providers`)}
+                    >
+                      <span>{lang === 'ar' ? 'جهات مزوّدة' : 'Provider Entities'}</span>
+                      <span className={`ref-chevron ${isProvidersCollapsed ? 'collapsed' : ''}`}>
+                        ⌄
+                      </span>
+                    </button>
 
-                  {!isConsumersCollapsed && (
-                    <div className="ref-system-chips-wrap">
-                      {card.consumerEntities.map((ent) => (
-                        <span key={ent} className="ref-entity-chip">
-                          {ent}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {!hasProviders && !hasConsumers && (
-                <div className="ref-system-providers-box">
-                  <div className="ref-system-chips-wrap">
-                    <span className="ref-entity-chip muted">
-                      {lang === 'ar' ? 'لا توجد جهات مرتبطة' : 'No linked entities'}
-                    </span>
+                    {!isProvidersCollapsed && (
+                      <div className="ref-system-chips-wrap">
+                        {card.providerEntities.map((ent) => (
+                          <span key={ent} className="ref-entity-chip">
+                            {ent}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                </div>
-              )}
-            </article>
-          );
-        })}
-      </div>
+                )}
+
+                {hasConsumers && (
+                  <div className="ref-system-providers-box">
+                    <button
+                      type="button"
+                      className="ref-system-providers-toggle"
+                      aria-expanded={!isConsumersCollapsed}
+                      onClick={() => toggleCardDrawer(`${card.id}:consumers`)}
+                    >
+                      <span>{lang === 'ar' ? 'جهات مستهلكة' : 'Consumer Entities'}</span>
+                      <span className={`ref-chevron ${isConsumersCollapsed ? 'collapsed' : ''}`}>
+                        ⌄
+                      </span>
+                    </button>
+
+                    {!isConsumersCollapsed && (
+                      <div className="ref-system-chips-wrap">
+                        {card.consumerEntities.map((ent) => (
+                          <span key={ent} className="ref-entity-chip">
+                            {ent}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {!hasProviders && !hasConsumers && (
+                  <div className="ref-system-providers-box">
+                    <div className="ref-system-chips-wrap">
+                      <span className="ref-entity-chip muted">
+                        {linksForbidden
+                          ? lang === 'ar'
+                            ? 'ليس لديك صلاحية عرض الجهات المرتبطة'
+                            : 'No permission to view linked entities'
+                          : lang === 'ar'
+                            ? 'لا توجد جهات مرتبطة'
+                            : 'No linked entities'}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

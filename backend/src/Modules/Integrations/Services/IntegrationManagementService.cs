@@ -299,11 +299,18 @@ public sealed class IntegrationManagementService(
                 .Distinct()
                 .CountAsync(cancellationToken);
 
-        var auditRows = await dbContext.AuditEvents.AsNoTracking()
-            .Where(a => a.ResourceId == integration.Id || a.ResourceId == doc.Id)
-            .OrderByDescending(a => a.RecordedAt)
-            .Take(15)
-            .ToListAsync(cancellationToken);
+        var canViewAudit = await serverAuthorization.HasGeneralPermissionAsync(
+            actorPrincipal,
+            "audit.view",
+            cancellationToken);
+
+        var auditRows = !canViewAudit
+            ? []
+            : await dbContext.AuditEvents.AsNoTracking()
+                .Where(a => a.ResourceId == integration.Id || a.ResourceId == doc.Id)
+                .OrderByDescending(a => a.RecordedAt)
+                .Take(15)
+                .ToListAsync(cancellationToken);
 
         var actorIds = auditRows.Where(a => a.ActorUserId.HasValue).Select(a => a.ActorUserId!.Value).Distinct().ToList();
         var actorNames = actorIds.Count == 0

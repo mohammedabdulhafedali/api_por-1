@@ -40,6 +40,8 @@ export interface ChangeRequestItem {
   approvalRouteName: string;
   reason: string;
   consumerImpact?: string | null;
+  requiresNewApiVersion?: boolean;
+  targetVersionLabel?: string | null;
   status: string;
   isEditable: boolean;
   requestedBy: string;
@@ -48,10 +50,13 @@ export interface ChangeRequestItem {
   latestWorkflowRunId?: string | null;
   latestWorkflowRunStatus?: string | null;
   latestDecisionNotes?: string | null;
+  linkedApiVersionId?: string | null;
+  linkedVersionLabel?: string | null;
   linkedRevisionId?: string | null;
   linkedRevisionNumber?: number | null;
   linkedRevisionStatus?: string | null;
   canOpenWorkingCopy?: boolean;
+  canCreateNewVersion?: boolean;
   approvalStages?: ChangeRequestApprovalStageItem[];
   affectedFiles: AffectedSourceFileItem[];
   traceId?: string;
@@ -129,6 +134,18 @@ export async function getIntegrationChangeRequests(
   return ensureOk<IntegrationChangeRequestsWorkspaceResponse>(res, lang);
 }
 
+export async function getChangeRequestDetails(
+  requestId: string,
+  lang: AppLanguage
+): Promise<ChangeRequestItem> {
+  const res = await fetch(`/api/v1/change-requests/${requestId}`, {
+    method: 'GET',
+    credentials: 'include',
+    headers: { 'Accept-Language': lang },
+  });
+  return ensureOk<ChangeRequestItem>(res, lang);
+}
+
 export async function createChangeRequest(
   integrationId: string,
   payload: {
@@ -136,6 +153,8 @@ export async function createChangeRequest(
     changeTypeId: string;
     reason: string;
     consumerImpact?: string | null;
+    requiresNewApiVersion?: boolean;
+    targetVersionLabel?: string | null;
     affectedSourceFileIds: string[];
   },
   lang: AppLanguage
@@ -160,6 +179,8 @@ export async function updateChangeRequest(
     changeTypeId: string;
     reason: string;
     consumerImpact?: string | null;
+    requiresNewApiVersion?: boolean;
+    targetVersionLabel?: string | null;
     affectedSourceFileIds: string[];
   },
   lang: AppLanguage

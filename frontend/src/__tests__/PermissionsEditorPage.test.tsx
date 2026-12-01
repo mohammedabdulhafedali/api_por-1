@@ -84,11 +84,12 @@ describe('Subject permission editor', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'الوثائق' }));
     expect(await screen.findByRole('button', { name: 'الملفات' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'طلبات التغيير' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'إدارة الوصول' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'بيانات الوثيقة' })).toBeVisible();
     const integrationGroup = screen.getByRole('group', { name: 'التكاملات' });
     const documentGroup = screen.getByRole('group', { name: 'وثائق API' });
     expect(within(integrationGroup).getByRole('button', { name: 'الملفات' })).toBeVisible();
-    expect(within(documentGroup).getByRole('button', { name: 'إدارة الوصول' })).toBeVisible();
+    expect(within(documentGroup).getByRole('button', { name: 'بيانات الوثيقة' })).toBeVisible();
+    expect(within(documentGroup).queryByRole('button', { name: 'إدارة الوصول' })).not.toBeInTheDocument();
     expect(within(documentGroup).queryByRole('button', { name: 'الملفات' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /التكاملات —/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'النظام' }));
@@ -104,7 +105,8 @@ describe('Subject permission editor', () => {
     expect(within(integrations).getByRole('button', { name: 'Files' })).toBeVisible();
     expect(within(integrations).getByRole('button', { name: 'Change Requests' })).toBeVisible();
     const documents = screen.getByRole('group', { name: 'API Documents' });
-    expect(within(documents).getByRole('button', { name: 'Access Control' })).toBeVisible();
+    expect(within(documents).getByRole('button', { name: 'Document Details' })).toBeVisible();
+    expect(within(documents).queryByRole('button', { name: 'Access Control' })).not.toBeInTheDocument();
   });
 
   it('revokes inherited user access and resets the override independently', async () => {

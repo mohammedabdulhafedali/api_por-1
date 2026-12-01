@@ -13,7 +13,6 @@ import {
   updateApiDocument,
 } from '../../api/documentsAndIntegrationsApi';
 import { AppLanguage, UI_STRINGS } from '../../constants/uiBaseline';
-import { DocumentAccessMatrixPage } from './DocumentAccessMatrixPage';
 import {
   BackIconButton,
   CentralModalDialog,
@@ -37,7 +36,7 @@ interface ApiDocumentsPageProps {
   onSessionExpired: () => void;
 }
 
-type PageMode = 'list' | 'create' | 'edit' | 'details' | 'access';
+type PageMode = 'list' | 'create' | 'edit' | 'details';
 
 interface ModalState {
   variant: 'success' | 'error' | 'confirm';
@@ -220,8 +219,6 @@ export function ApiDocumentsPage({
   const canCreateGlobal = permSet.has('api_documents.create');
   const canEditGlobal = permSet.has('api_documents.edit');
   const canDeleteGlobal = permSet.has('api_documents.delete');
-  const canViewAclGlobal = permSet.has('documents.permissions.view');
-  const canManageAclGlobal = permSet.has('documents.permissions.manage');
 
   const [mode, setMode] = useState<PageMode>(initialMode);
   useEffect(() => {
@@ -510,16 +507,6 @@ export function ApiDocumentsPage({
                 setMode('details');
               }}
             />
-            {canViewAclGlobal && myDocPerms.has('doc.view') && myDocPerms.has('doc.access.manage') && (
-              <RowActionButton
-                icon="shield"
-                label={c.accessBtn}
-                onClick={() => {
-                  setSelectedDoc(row);
-                  setMode('access');
-                }}
-              />
-            )}
             {canEditGlobal && myDocPerms.has('doc.edit') && (
               <RowActionButton
                 icon="edit"
@@ -545,20 +532,7 @@ export function ApiDocumentsPage({
 
   return (
     <>
-      {mode === 'access' && selectedDoc ? (
-        <DocumentAccessMatrixPage
-          key={selectedDoc.id}
-          lang={lang}
-          documentId={selectedDoc.id}
-          canManageAcl={canManageAclGlobal && selectedDoc.myDocumentPermissions.includes('doc.access.manage')}
-          onBack={() => {
-            setMode('list');
-            void loadDocuments();
-          }}
-          onSessionExpired={onSessionExpired}
-          onAccessUpdated={() => void loadDocuments()}
-        />
-      ) : mode === 'details' && selectedDoc ? (
+      {mode === 'details' && selectedDoc ? (
         <section className="surface-card">
           <div className="card-header-row">
             <div>

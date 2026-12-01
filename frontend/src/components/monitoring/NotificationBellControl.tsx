@@ -11,12 +11,14 @@ interface NotificationBellControlProps {
   lang: AppLanguage;
   enabled: boolean;
   onNavigateToScreen: (navId: string) => void;
+  onOpenNotificationTarget?: (resourceKind: string, resourceId: string) => void;
 }
 
 export function NotificationBellControl({
   lang,
   enabled,
   onNavigateToScreen,
+  onOpenNotificationTarget,
 }: NotificationBellControlProps) {
   const [open, setOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -144,10 +146,14 @@ export function NotificationBellControl({
                       size="sm"
                       onClick={() => {
                         setOpen(false);
-                        onNavigateToScreen('UI-22');
+                        if (onOpenNotificationTarget && item.resourceKind && item.resourceId) {
+                          onOpenNotificationTarget(item.resourceKind, item.resourceId);
+                        } else {
+                          onNavigateToScreen('UI-22');
+                        }
                       }}
                     >
-                      {lang === 'ar' ? 'فتح التكاملات' : 'Open Integrations'}
+                      {lang === 'ar' ? 'فتح' : 'Open'}
                     </Button>
                   </div>
                 </div>

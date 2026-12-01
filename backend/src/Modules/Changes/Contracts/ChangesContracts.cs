@@ -24,6 +24,11 @@ public sealed record CreateChangeRequestInput : IValidatableObject
     [MaxLength(2000)]
     public string? ConsumerImpact { get; init; }
 
+    public bool RequiresNewApiVersion { get; init; }
+
+    [MaxLength(120, ErrorMessage = "يجب ألا يتجاوز رقم الإصدار المقترح 120 حرفًا / TargetVersionLabel must not exceed 120 characters.")]
+    public string? TargetVersionLabel { get; init; }
+
     public IReadOnlyList<Guid> AffectedSourceFileIds { get; init; } = [];
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
@@ -39,6 +44,12 @@ public sealed record CreateChangeRequestInput : IValidatableObject
         if (string.IsNullOrWhiteSpace(Reason))
         {
             yield return new ValidationResult("سبب طلب التغيير لا يمكن أن يكون فارغًا / Reason cannot be blank.", [nameof(Reason)]);
+        }
+        if (RequiresNewApiVersion && string.IsNullOrWhiteSpace(TargetVersionLabel))
+        {
+            yield return new ValidationResult(
+                "يجب تحديد رقم/تسمية الإصدار الجديد المقترح عند اختيار فتح إصدار API جديد / TargetVersionLabel is required when RequiresNewApiVersion is true.",
+                [nameof(TargetVersionLabel)]);
         }
         if (AffectedSourceFileIds.Count == 0 || AffectedSourceFileIds.Any(id => id == Guid.Empty))
         {
@@ -58,6 +69,11 @@ public sealed record UpdateChangeRequestInput : IValidatableObject
     [MaxLength(2000)]
     public string? ConsumerImpact { get; init; }
 
+    public bool RequiresNewApiVersion { get; init; }
+
+    [MaxLength(120, ErrorMessage = "يجب ألا يتجاوز رقم الإصدار المقترح 120 حرفًا / TargetVersionLabel must not exceed 120 characters.")]
+    public string? TargetVersionLabel { get; init; }
+
     public IReadOnlyList<Guid> AffectedSourceFileIds { get; init; } = [];
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
@@ -69,6 +85,12 @@ public sealed record UpdateChangeRequestInput : IValidatableObject
         if (string.IsNullOrWhiteSpace(Reason))
         {
             yield return new ValidationResult("سبب طلب التغيير لا يمكن أن يكون فارغًا / Reason cannot be blank.", [nameof(Reason)]);
+        }
+        if (RequiresNewApiVersion && string.IsNullOrWhiteSpace(TargetVersionLabel))
+        {
+            yield return new ValidationResult(
+                "يجب تحديد رقم/تسمية الإصدار الجديد المقترح عند اختيار فتح إصدار API جديد / TargetVersionLabel is required when RequiresNewApiVersion is true.",
+                [nameof(TargetVersionLabel)]);
         }
         if (AffectedSourceFileIds.Count == 0 || AffectedSourceFileIds.Any(id => id == Guid.Empty))
         {
@@ -114,6 +136,8 @@ public sealed record ChangeRequestDto(
     string ApprovalRouteName,
     string Reason,
     string? ConsumerImpact,
+    bool RequiresNewApiVersion,
+    string? TargetVersionLabel,
     string Status,
     bool IsEditable,
     Guid RequestedBy,
@@ -122,10 +146,13 @@ public sealed record ChangeRequestDto(
     Guid? LatestWorkflowRunId,
     string? LatestWorkflowRunStatus,
     string? LatestDecisionNotes,
+    Guid? LinkedApiVersionId,
+    string? LinkedVersionLabel,
     Guid? LinkedRevisionId,
     int? LinkedRevisionNumber,
     string? LinkedRevisionStatus,
     bool CanOpenWorkingCopy,
+    bool CanCreateNewVersion,
     IReadOnlyList<ChangeRequestApprovalStageDto> ApprovalStages,
     IReadOnlyList<AffectedSourceFileDto> AffectedFiles,
     string TraceId);

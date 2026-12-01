@@ -915,6 +915,8 @@ public static class BaselineSchemaConfiguration
             b.Property(x => x.ChangeTypeId).HasColumnName("change_type_id").IsRequired();
             b.Property(x => x.Reason).HasColumnName("reason").IsRequired();
             b.Property(x => x.ConsumerImpact).HasColumnName("consumer_impact");
+            b.Property(x => x.RequiresNewApiVersion).HasColumnName("requires_new_api_version").HasDefaultValue(false).IsRequired();
+            b.Property(x => x.TargetVersionLabel).HasColumnName("target_version_label").HasMaxLength(120);
             b.Property(x => x.Status).HasColumnName("status").HasMaxLength(32).IsRequired();
             b.Property(x => x.RequestedBy).HasColumnName("requested_by").IsRequired();
             b.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();

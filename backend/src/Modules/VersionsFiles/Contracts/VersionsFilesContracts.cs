@@ -55,7 +55,9 @@ public sealed record ApiVersionDto(
     DateTimeOffset CreatedAt,
     int RevisionsCount,
     string? LatestRevisionStatus,
-    string TraceId);
+    string TraceId,
+    bool HasApprovedRevision = false,
+    Guid? CreatedRevisionId = null);
 
 public sealed record IntegrationVersionsResponse(
     Guid IntegrationId,
@@ -68,21 +70,30 @@ public sealed record IntegrationVersionsResponse(
     bool CanCreateVersion,
     bool IsCurrentUserAssignedDeveloper,
     IReadOnlyList<ApiVersionDto> Versions,
-    string TraceId);
+    string TraceId,
+    bool CanArchiveVersion = false);
 
 public sealed record CreateApiVersionRequest : IValidatableObject
 {
-    [Required(ErrorMessage = "رقم/تسمية الإصدار مطلوبة / VersionLabel is required.")]
     [MaxLength(120, ErrorMessage = "يجب ألا يتجاوز رقم الإصدار 120 حرفًا / VersionLabel must not exceed 120 characters.")]
     public string VersionLabel { get; init; } = string.Empty;
 
+    public Guid? ChangeRequestId { get; init; }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        if (string.IsNullOrWhiteSpace(VersionLabel))
+        if (!ChangeRequestId.HasValue && string.IsNullOrWhiteSpace(VersionLabel))
         {
             yield return new ValidationResult(
                 "رقم/تسمية الإصدار لا يمكن أن يكون فارغًا / VersionLabel cannot be blank.",
                 [nameof(VersionLabel)]);
+        }
+
+        if (ChangeRequestId.HasValue && ChangeRequestId.Value == Guid.Empty)
+        {
+            yield return new ValidationResult(
+                "معرف طلب التغيير غير صالح / ChangeRequestId cannot be empty.",
+                [nameof(ChangeRequestId)]);
         }
     }
 }

@@ -883,9 +883,12 @@ public sealed class VersionsFilesS09IntegrationTests
                 Assert.Contains("2026-WORD-POC", opened.MainDocumentPart.HeaderParts.Single().Header!.InnerText);
             }
 
-            // Pattern 3 & Pattern 4 on a second API version so WORD_DOC maxCount=2 is respected cleanly
-            var (_, ver2Doc) = await SendJsonAsync(client, csrf, HttpMethod.Post,
+            // Pattern 3 & Pattern 4 on a fresh initial version after archiving the unapproved PoC v1 so WORD_DOC maxCount=2 is respected cleanly
+            Assert.Equal(HttpStatusCode.OK, (await SendJsonAsync(client, csrf, HttpMethod.Post,
+                $"/api/v1/versions/{versionId}/archive")).Status);
+            var (ver2Code, ver2Doc) = await SendJsonAsync(client, csrf, HttpMethod.Post,
                 $"/api/v1/integrations/{integrationId}/versions", new { versionLabel = "2026-WORD-POC-2" });
+            Assert.Equal(HttpStatusCode.Created, ver2Code);
             var ver2Id = ver2Doc!.RootElement.GetProperty("id").GetGuid();
             var (_, rev2Doc) = await SendJsonAsync(client, csrf, HttpMethod.Post,
                 $"/api/v1/versions/{ver2Id}/revisions");

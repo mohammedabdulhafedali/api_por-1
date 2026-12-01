@@ -446,16 +446,15 @@ public sealed class PublishingPortalS12IntegrationTests
                 new { documentId = docAId, referenceCode = "INT-ALPHA-S12", developerUserIds = new[] { adminId, pubUserId } });
             var intAId = intADoc!.RootElement.GetProperty("id").GetGuid();
 
-            // Create two versions (v1.0 and v2.0) on Integration A
+            // Create initial version v1.0 on Integration A (direct second version creation without CR is blocked with 422)
             var (v1Code, v1Doc) = await SendJsonAsync(adminClient, adminCsrf, HttpMethod.Post, $"/api/v1/integrations/{intAId}/versions",
                 new { versionLabel = "v1.0" });
             Assert.Equal(HttpStatusCode.Created, v1Code);
             var v1Id = v1Doc!.RootElement.GetProperty("id").GetGuid();
 
-            var (v2Code, v2Doc) = await SendJsonAsync(adminClient, adminCsrf, HttpMethod.Post, $"/api/v1/integrations/{intAId}/versions",
+            var (directV2BlockedCode, _) = await SendJsonAsync(adminClient, adminCsrf, HttpMethod.Post, $"/api/v1/integrations/{intAId}/versions",
                 new { versionLabel = "v2.0" });
-            Assert.Equal(HttpStatusCode.Created, v2Code);
-            var v2Id = v2Doc!.RootElement.GetProperty("id").GetGuid();
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, directV2BlockedCode);
 
             // Revision #1 on v1.0 with TWO files: spec-selected.json and internal-notes.json
             var (_, rev1Doc) = await SendJsonAsync(adminClient, adminCsrf, HttpMethod.Post, $"/api/v1/versions/{v1Id}/revisions");
@@ -505,9 +504,44 @@ public sealed class PublishingPortalS12IntegrationTests
             Assert.Single(pub1Doc.RootElement.GetProperty("files").EnumerateArray());
             Assert.Equal(selectedFileId, pub1Doc.RootElement.GetProperty("files")[0].GetProperty("revisionFileId").GetGuid());
 
-            // Revision #1 on v2.0 -> upload, submit, approve, publish
-            var (_, rev2Doc) = await SendJsonAsync(adminClient, adminCsrf, HttpMethod.Post, $"/api/v1/versions/{v2Id}/revisions");
-            var rev2Id = rev2Doc!.RootElement.GetProperty("id").GetGuid();
+            // Create v2.0 through an APPROVED Change Request with requiresNewApiVersion = true -> replace selectedFileId, submit, approve, publish
+            var (crV2Code, crV2Doc) = await SendJsonAsync(adminClient, adminCsrf, HttpMethod.Post,
+                $"/api/v1/integrations/{intAId}/change-requests",
+                new
+                {
+                    sourceRevisionId = rev1Id,
+                    changeTypeId = ctId,
+                    reason = "Release API v2.0 contract",
+                    requiresNewApiVersion = true,
+                    targetVersionLabel = "v2.0",
+                    affectedSourceFileIds = new[] { selectedFileId }
+                });
+            Assert.Equal(HttpStatusCode.Created, crV2Code);
+            var crV2Id = crV2Doc!.RootElement.GetProperty("id").GetGuid();
+
+            var (_, crV2SubDoc) = await SendJsonAsync(adminClient, adminCsrf, HttpMethod.Post, $"/api/v1/change-requests/{crV2Id}/submit");
+            var crV2RunId = crV2SubDoc!.RootElement.GetProperty("workflowRunId").GetGuid();
+            var (_, crV2RunDoc) = await SendJsonAsync(pubClient, pubCsrf, HttpMethod.Get, $"/api/v1/workflows/{crV2RunId}");
+            var crV2Stage1Id = crV2RunDoc!.RootElement.GetProperty("stages")[0].GetProperty("id").GetGuid();
+            Assert.Equal(HttpStatusCode.OK, (await SendJsonAsync(pubClient, pubCsrf, HttpMethod.Post,
+                $"/api/v1/workflows/{crV2RunId}/stages/{crV2Stage1Id}/decisions",
+                new { decision = "APPROVE", notes = "Approved opening v2.0." })).Status);
+
+            var (v2Code, v2Doc) = await SendJsonAsync(adminClient, adminCsrf, HttpMethod.Post,
+                $"/api/v1/integrations/{intAId}/versions",
+                new { versionLabel = "v2.0", changeRequestId = crV2Id });
+            Assert.Equal(HttpStatusCode.Created, v2Code);
+            var v2Id = v2Doc!.RootElement.GetProperty("id").GetGuid();
+            var rev2Id = v2Doc.RootElement.GetProperty("createdRevisionId").GetGuid();
+
+            // Remove carried-forward spec-selected.json and upload alpha-v2.json
+            var (_, rev2FilesDoc) = await SendJsonAsync(adminClient, adminCsrf, HttpMethod.Get, $"/api/v1/revisions/{rev2Id}/files");
+            var carriedSelectedId = rev2FilesDoc!.RootElement.EnumerateArray()
+                .First(f => f.GetProperty("originalName").GetString() == "spec-selected.json")
+                .GetProperty("id").GetGuid();
+            Assert.Equal(HttpStatusCode.NoContent, (await SendJsonAsync(adminClient, adminCsrf, HttpMethod.Delete,
+                $"/api/v1/revisions/{rev2Id}/files/{carriedSelectedId}")).Status);
+
             var v2Bytes = Encoding.UTF8.GetBytes("{\"openapi\":\"3.1.0\",\"info\":{\"title\":\"Alpha v2\"}}");
             var (_, upV2Doc) = await UploadJsonFileAsync(adminClient, adminCsrf, rev2Id, jsonFileTypeId, "alpha-v2.json", v2Bytes);
             var v2FileId = upV2Doc!.RootElement.GetProperty("id").GetGuid();

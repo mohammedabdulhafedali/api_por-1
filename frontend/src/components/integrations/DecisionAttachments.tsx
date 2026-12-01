@@ -93,21 +93,27 @@ export function DecisionAttachmentHistory({ runId, lang, onError }: {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [entries, setEntries] = useState<WorkflowDecisionHistoryEntry[]>([]);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<'forbidden' | 'error' | null>(null);
   const [reload, setReload] = useState(0);
   const ar = lang === 'ar';
   useEffect(() => {
     if (!open) return;
     let active = true;
-    setLoading(true); setFailed(false);
+    setLoading(true); setFailed(null);
     void getWorkflowHistory(runId, lang).then(history => {
       if (active) setEntries(history.entries.filter(e => e.decision.attachments?.length));
-    }).catch(() => { if (active) setFailed(true); }).finally(() => { if (active) setLoading(false); });
+    }).catch((err: unknown) => {
+      if (active) {
+        const status = (err as { status?: number })?.status;
+        setFailed(status === 403 ? 'forbidden' : 'error');
+      }
+    }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [runId, lang, open, reload]);
   return <details className="revision-disclosure" onToggle={e => setOpen(e.currentTarget.open)}>
     <summary>{ar ? 'مرفقات قرارات المراجعة' : 'Review decision attachments'}</summary>
     {open && (loading ? <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
+      : failed === 'forbidden' ? <p className="card-subtitle">{ar ? 'ليس لديك صلاحية عرض مرفقات قرارات المراجعة.' : 'You do not have permission to view review decision attachments.'}</p>
       : failed ? <Button type="button" variant="outline" onClick={() => setReload(v => v + 1)}>{ar ? 'تعذر التحميل — إعادة المحاولة' : 'Unable to load — retry'}</Button>
       : entries.length ? entries.map(entry => <section key={entry.decision.id}>
         <strong>{entry.stageNameSnapshot} · {entry.decision.actorUserName}</strong>

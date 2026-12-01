@@ -123,6 +123,11 @@ function canAccessNavItem(navId: string, permSet: ReadonlySet<string>): boolean 
 export function App({ initialAuthenticatedUser }: AppProps = {}) {
   const [lang, setLang] = useState<AppLanguage>(getInitialLanguage);
   const [theme, setTheme] = useState<AppTheme>(getInitialTheme);
+  const [pendingNotificationTarget, setPendingNotificationTarget] = useState<{
+    resourceKind: string;
+    resourceId: string;
+    nonce: number;
+  } | null>(null);
   const [sessionUser, setSessionUser] = useState<AuthenticatedUser | null>(
     initialAuthenticatedUser ?? null
   );
@@ -138,6 +143,7 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
   const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState<boolean>(false);
   const [userMenuOpen, setUserMenuOpen] = useState<boolean>(false);
+  const [noAccessModalOpen, setNoAccessModalOpen] = useState<boolean>(false);
 
   // Standalone page mode ('catalog' | 'create' | 'edit') — Create/Edit are standalone pages, NOT modals (PRD-06)
   const [workspaceMode, setWorkspaceMode] = useState<ShellWorkspaceMode>('catalog');
@@ -314,6 +320,7 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
 
   const navigateByNavId = (navId: string) => {
     if (!canAccessNavItem(navId, userPermSet)) {
+      setNoAccessModalOpen(true);
       return;
     }
     const standalone = STANDALONE_NAV_ITEMS.find((item) => item.id === navId);
@@ -537,10 +544,15 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
               lang={lang}
               enabled={true}
               onNavigateToScreen={(navId) => {
-                const target = ALL_NAV_ITEMS.find((item) => item.id === navId);
-                if (target) {
-                  setActiveNavItem(target);
-                }
+                navigateByNavId(navId);
+              }}
+              onOpenNotificationTarget={(resourceKind, resourceId) => {
+                setPendingNotificationTarget({
+                  resourceKind,
+                  resourceId,
+                  nonce: Date.now(),
+                });
+                navigateByNavId('UI-22');
               }}
             />
             <div className="user-profile-dropdown-wrap">
@@ -732,6 +744,7 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
             lang={lang}
             permissions={sessionUser.permissions}
             initialMode={activeNavItem.id === 'UI-08' ? 'create' : 'list'}
+            notificationTarget={pendingNotificationTarget}
             onSessionExpired={() => {
               setShowChangePassword(false);
               setSessionUser(null);
@@ -788,10 +801,11 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
               }
             />
           </section>
-        ) : activeNavItem.id === 'UI-17' ? (
+        ) : activeNavItem.id === 'UI-17' && userPermSet.has('dashboard.view') ? (
           <DashboardPage
             lang={lang}
             userName={sessionUser.fullName}
+            permissions={sessionUser.permissions}
             onSessionExpired={() => {
               setShowChangePassword(false);
               setSessionUser(null);
@@ -1276,6 +1290,20 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
         closeAriaLabel={t.modalCloseAria}
         onConfirm={handleCloseModal}
         onCancel={activeModal === 'confirm' ? () => setActiveModal(null) : undefined}
+      />
+
+      <CentralModalDialog
+        isOpen={noAccessModalOpen}
+        variant="error"
+        title={lang === 'ar' ? 'ليس لديك صلاحية عرض هذه الشاشة' : 'No Permission to View Screen'}
+        message={
+          lang === 'ar'
+            ? 'حسابك لا يملك الصلاحية اللازمة لفتح هذا القسم.'
+            : 'Your account does not have the required permission to open this section.'
+        }
+        confirmLabel={t.modalConfirmBtn}
+        closeAriaLabel={t.modalCloseAria}
+        onConfirm={() => setNoAccessModalOpen(false)}
       />
     </>
   );

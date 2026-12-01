@@ -786,7 +786,18 @@ export function PermissionsEditorPage({
                 ) : (
                   <PermissionMatrixTable
                     rows={documentRows}
-                    columns={docColumns.map((p) => ({ id: p.code, label: ar ? ({ 'doc.revisions.create': 'إنشاء مسودة توثيق', 'doc.revisions.submit': 'إرسال التوثيق للاعتماد' } as Record<string, string>)[p.code] ?? p.labelAr : p.labelEn }))}
+                    columns={docColumns.map((p) => ({
+                      id: p.code,
+                      label: ar
+                        ? ({
+                            'doc.manage_integration': 'إنشاء تكامل',
+                            'doc.revisions.create': 'إنشاء مسودة توثيق',
+                            'doc.revisions.submit': 'إرسال التوثيق للاعتماد',
+                          } as Record<string, string>)[p.code] ?? p.labelAr
+                        : ({
+                            'doc.manage_integration': 'Create Integration',
+                          } as Record<string, string>)[p.code] ?? p.labelEn,
+                    }))}
                     rowLabel={t('الوثيقة / مجموعة API', 'Document / API group')}
                     disabled={!canManageDocuments || saving}
                     labels={tableLabels}

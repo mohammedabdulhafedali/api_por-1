@@ -161,6 +161,13 @@ public sealed class PublishingPortalService(
                 messageEn: $"Cannot publish revision #{revision.RevisionNumber} because its status is '{revision.Status}'; only APPROVED revisions can be published.");
         }
 
+        if (string.Equals(document.State, "ARCHIVED", StringComparison.OrdinalIgnoreCase))
+        {
+            throw ApiContractException.UnprocessableEntity(
+                messageAr: "لا يمكن نشر نسخة توثيق لوثيقة مؤرشفة.",
+                messageEn: "Cannot publish a revision for an archived API document.");
+        }
+
         if (version.IsArchived)
         {
             throw ApiContractException.UnprocessableEntity(
@@ -168,23 +175,16 @@ public sealed class PublishingPortalService(
                 messageEn: $"Cannot publish revision #{revision.RevisionNumber} because API version '{version.VersionLabel}' is archived.");
         }
 
-        var existingPublication = await dbContext.Publications.AsNoTracking()
-            .Where(p => p.RevisionId == revisionId)
-            .OrderByDescending(p => p.PublishedAt)
-            .FirstOrDefaultAsync(cancellationToken);
+        var activePublicationExists = await dbContext.Publications.AsNoTracking()
+            .AnyAsync(
+                p => p.RevisionId == revisionId && p.State == PublicationStateValues.Published,
+                cancellationToken);
 
-        if (existingPublication is not null)
+        if (activePublicationExists)
         {
-            if (string.Equals(existingPublication.State, PublicationStateValues.Published, StringComparison.OrdinalIgnoreCase))
-            {
-                throw ApiContractException.Conflict(
-                    messageAr: $"النسخة #{revision.RevisionNumber} من الإصدار ({version.VersionLabel}) منشورة بالفعل حاليًا ولا يمكن تكرار نشرها.",
-                    messageEn: $"Revision #{revision.RevisionNumber} of version '{version.VersionLabel}' is already published.");
-            }
-
             throw ApiContractException.Conflict(
-                messageAr: $"سبق إيقاف نشر النسخة #{revision.RevisionNumber} من الإصدار ({version.VersionLabel}) نهائيًا؛ لا يمكن إعادة نشر نفس النسخة. أنشئ نسخة عمل جديدة أو إصدارًا جديدًا.",
-                messageEn: $"Revision #{revision.RevisionNumber} of version '{version.VersionLabel}' was previously withdrawn and cannot be republished; create a new working copy or API version instead.");
+                messageAr: $"النسخة #{revision.RevisionNumber} من الإصدار ({version.VersionLabel}) منشورة بالفعل حاليًا ولا يمكن تكرار نشرها.",
+                messageEn: $"Revision #{revision.RevisionNumber} of version '{version.VersionLabel}' is already published.");
         }
 
         var selectedIds = (request.RevisionFileIds ?? [])
@@ -328,8 +328,38 @@ public sealed class PublishingPortalService(
                 messageEn: "This publication has already been withdrawn.");
         }
 
+        var hasOtherPublishedOnSameVersion = await (
+            from p in dbContext.Publications.AsNoTracking()
+            join r in dbContext.DocumentRevisions.AsNoTracking() on p.RevisionId equals r.Id
+            where r.ApiVersionId == version.Id &&
+                  p.Id != publication.Id &&
+                  p.State == PublicationStateValues.Published
+            select p.Id)
+            .AnyAsync(cancellationToken);
+
+        var now = DateTimeOffset.UtcNow;
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
         publication.State = PublicationStateValues.Withdrawn;
-        publication.WithdrawnAt = DateTimeOffset.UtcNow;
+        publication.WithdrawnAt = now;
+
+        var clearedActiveConsumerUsage = false;
+        if (!hasOtherPublishedOnSameVersion)
+        {
+            var activeUsages = await dbContext.ConsumerVersionUsage
+                .Where(
+                    u => u.IntegrationId == version.IntegrationId &&
+                         u.ApiVersionId == version.Id &&
+                         u.ValidTo == null)
+                .ToListAsync(cancellationToken);
+
+            foreach (var usage in activeUsages)
+            {
+                usage.ValidTo = now;
+                clearedActiveConsumerUsage = true;
+            }
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
 
         await serverAuthorization.WriteAuditEventAsync(
@@ -345,8 +375,11 @@ public sealed class PublishingPortalService(
                 versionLabel = version.VersionLabel,
                 revisionId = revision.Id,
                 withdrawnAt = publication.WithdrawnAt,
+                clearedActiveConsumerUsage,
             },
             cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
 
         return (await LoadSinglePublicationDtoAsync(publication.Id, cancellationToken))!;
     }
