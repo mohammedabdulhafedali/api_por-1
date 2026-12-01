@@ -109,6 +109,21 @@ public sealed class VersionsFilesModule : IBackendModule
             .WithTags("Document Revisions (V04-V06)")
             .RequireAuthorization();
 
+        versionGroup.MapPost("/{versionId:guid}/archive", async (
+                Guid versionId,
+                HttpContext httpContext,
+                IVersionsFilesService service,
+                CancellationToken cancellationToken) =>
+            {
+                var archived = await service.ArchiveApiVersionAsync(
+                    httpContext.User, versionId, httpContext.TraceIdentifier, cancellationToken);
+                return Results.Ok(archived);
+            })
+            .WithCsrfValidation()
+            .RequireGeneralPermission("versions.create", "API_VERSION_ARCHIVE_DENIED", "API_VERSION")
+            .WithName("ArchiveApiVersion")
+            .Produces<ApiVersionDto>(StatusCodes.Status200OK);
+
         versionGroup.MapGet("/{versionId:guid}/revisions", async (
                 Guid versionId,
                 HttpContext httpContext,

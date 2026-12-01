@@ -84,12 +84,28 @@ public sealed record AffectedSourceFileDto(
     string Sha256,
     long SizeBytes);
 
+public sealed record ChangeRequestApprovalStageDto(
+    Guid? StageId,
+    Guid? RunId,
+    int Position,
+    string StageName,
+    Guid ResponsibleRoleId,
+    string ResponsibleRoleName,
+    string Status,
+    Guid? ActorUserId,
+    string? ActorUserName,
+    string? Decision,
+    string? Notes,
+    DateTimeOffset? DecidedAt,
+    bool CanCurrentUserDecide);
+
 public sealed record ChangeRequestDto(
     Guid Id,
     Guid IntegrationId,
     Guid DocumentId,
     string ReferenceCode,
     Guid SourceRevisionId,
+    Guid SourceApiVersionId,
     int SourceRevisionNumber,
     string VersionLabel,
     Guid ChangeTypeId,
@@ -106,6 +122,11 @@ public sealed record ChangeRequestDto(
     Guid? LatestWorkflowRunId,
     string? LatestWorkflowRunStatus,
     string? LatestDecisionNotes,
+    Guid? LinkedRevisionId,
+    int? LinkedRevisionNumber,
+    string? LinkedRevisionStatus,
+    bool CanOpenWorkingCopy,
+    IReadOnlyList<ChangeRequestApprovalStageDto> ApprovalStages,
     IReadOnlyList<AffectedSourceFileDto> AffectedFiles,
     string TraceId);
 

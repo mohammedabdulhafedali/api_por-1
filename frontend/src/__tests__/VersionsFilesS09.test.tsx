@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthenticatedUser } from '../api/authApi';
 import { DocumentRevisionItem } from '../api/versionsFilesApi';
@@ -53,8 +53,8 @@ describe('Sprint S09 Revisions (UI-11 / V05-V06), Verified Download (V07) & Word
     vi.restoreAllMocks();
   });
 
-  it('supports V05 readiness & submit -> V06 working copy -> V07 verified download -> V08 Word derivative diagnostics & OP-03 gating', async () => {
-    let revisionStatus = 'DRAFT';
+  function renderWorkspace(initialStatus = 'DRAFT', publishing = false, publicationStates: string[] = [], withWorkflow = false, actionableWorkflow = false) {
+    let revisionStatus = initialStatus;
     let currentRevisions: DocumentRevisionItem[] = [
       {
         id: 'rev-s09-1',
@@ -70,7 +70,8 @@ describe('Sprint S09 Revisions (UI-11 / V05-V06), Verified Download (V07) & Word
         approvedAt: null,
         filesCount: 2,
         pendingScanCount: 0,
-        isProtected: false,
+        isProtected: initialStatus === 'APPROVED',
+        latestWorkflowRunId: withWorkflow ? 'run-layout' : null,
         isReadyForSubmission: true,
         missingRequiredTypesCount: 0,
         submissionBlockersAr: [],
@@ -166,6 +167,17 @@ describe('Sprint S09 Revisions (UI-11 / V05-V06), Verified Download (V07) & Word
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       const method = (init?.method ?? 'GET').toUpperCase();
 
+      if (url.startsWith('/api/v1/workflows/run-layout')) {
+        const decision = {
+          id: 'decision-layout', decision: 'APPROVE', actorUserName: 'مستخدم تجريبي',
+          notes: 'ملاحظة مراجعة تجريبية', decidedAt: '2026-11-24T20:10:00Z',
+        };
+        return new Response(JSON.stringify(url.endsWith('/history')
+          ? { entries: [{ stagePosition: 1, stageNameSnapshot: 'مراجعة تجريبية', responsibleRoleName: 'مراجع تجريبي', decision }] }
+          : { id: 'run-layout', status: actionableWorkflow ? 'IN_PROGRESS' : 'APPROVED', canCurrentUserDecideActiveStage: actionableWorkflow, activeStageId: 'stage-layout',
+              stages: [{ id: 'stage-layout', position: 1, stageNameSnapshot: 'مراجعة تجريبية', responsibleRoleName: 'مراجع تجريبي', status: actionableWorkflow ? 'ACTIVE' : 'APPROVED', decision: actionableWorkflow ? null : decision }] }
+        ), { status: 200 });
+      }
       if (url === '/api/v1/auth/csrf') {
         return new Response(JSON.stringify({ token: 'csrf-s09', headerName: 'X-CSRF-TOKEN' }), { status: 200 });
       }
@@ -204,6 +216,27 @@ describe('Sprint S09 Revisions (UI-11 / V05-V06), Verified Download (V07) & Word
           }),
           { status: 200 }
         );
+      }
+      if (url === '/api/v1/integrations/int-s09-1/versions') {
+        return new Response(JSON.stringify({
+          versions: [{
+            id: 'ver-s09-1', versionLabel: 'V2026.9', revisionsCount: 1,
+            latestRevisionStatus: initialStatus, createdAt: '2026-11-24T19:30:00Z',
+          }],
+        }), { status: 200 });
+      }
+      if (url === '/api/v1/integrations/int-s09-1/publications') {
+        return new Response(JSON.stringify({
+          canCreatePublication: publishing,
+          publications: publicationStates.map((state, index) => ({
+            id: `pub-${index}`, apiVersionId: 'ver-s09-1', state,
+          })),
+        }), { status: 200 });
+      }
+      if (url === '/api/v1/revisions/rev-s09-1/publications' && method === 'POST') {
+        return new Response(JSON.stringify({
+          versionLabel: 'V2026.9', files: [files[1]],
+        }), { status: 201 });
       }
       if (url.startsWith('/api/v1/integrations/int-s09-1/files-workspace')) {
         const selectedRev = currentRevisions.find((r) => r.id === selectedRevisionId) ?? currentRevisions[0];
@@ -327,11 +360,110 @@ describe('Sprint S09 Revisions (UI-11 / V05-V06), Verified Download (V07) & Word
     render(
       <IntegrationsPage
         lang="ar"
-        permissions={S09_DEV_USER.permissions}
+        permissions={[...S09_DEV_USER.permissions, ...(publishing ? ['publications.view'] : []), ...(withWorkflow ? ['workflows.view'] : []), ...(actionableWorkflow ? ['workflows.decide'] : [])]}
         onSessionExpired={vi.fn()}
       />
     );
 
+    return {
+      fetchSpy,
+      approve() {
+        revisionStatus = 'APPROVED';
+        currentRevisions[0] = { ...currentRevisions[0], status: 'APPROVED', isProtected: true };
+      },
+    };
+  }
+
+  it('separates revision selection, approval and collapsed history and configuration', async () => {
+    renderWorkspace('APPROVED', false, [], true);
+    fireEvent.click(await screen.findByRole('button', { name: 'التفاصيل' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'نسخ التوثيق' }));
+    expect(await screen.findByRole('region', { name: 'نسخ التوثيق' })).toBeVisible();
+    const approval = await screen.findByRole('region', { name: /اعتماد نسخة التوثيق/ });
+    const stages = within(approval).getByRole('table', { name: /اعتماد نسخة التوثيق/ });
+    expect(within(stages).getByText('مستخدم تجريبي')).toBeVisible();
+    expect(within(stages).getByText('موافقة')).toBeVisible();
+    expect(within(stages).queryByRole('columnheader', { name: 'الإجراءات' })).not.toBeInTheDocument();
+    const cells = within(within(stages).getAllByRole('row')[1]).getAllByRole('cell');
+    expect(cells[2]).toHaveTextContent('مراجع تجريبي');
+    expect(cells[3]).toHaveTextContent('مستخدم تجريبي');
+    expect(cells[4]).toHaveTextContent('موافقة');
+    expect(cells[5]).toHaveTextContent('ملاحظة مراجعة تجريبية');
+    expect(screen.getByText('المعروضة حاليًا').closest('tr')).toHaveClass('revision-selected-row');
+    const history = within(approval).getByText('سجل قرارات المراحل ومحاولات المراجعة').closest('details')!;
+    expect(history).not.toHaveAttribute('open');
+    fireEvent.click(within(history).getByText('سجل قرارات المراحل ومحاولات المراجعة'));
+    expect(history).toHaveAttribute('open');
+    expect(within(history).getByRole('columnheader', { name: 'الملاحظة' })).toBeVisible();
+    const configuration = screen.getByText('إعداد مسار الاعتماد').closest('details')!;
+    expect(configuration).not.toHaveAttribute('open');
+    fireEvent.click(screen.getByText('إعداد مسار الاعتماد'));
+    expect(configuration).toHaveAttribute('open');
+    expect(within(configuration).getByText('الأمن السيبراني')).toBeVisible();
+  });
+
+  it('keeps stage actions visible for an eligible reviewer of an active stage', async () => {
+    renderWorkspace('SUBMITTED', false, [], true, true);
+    fireEvent.click(await screen.findByRole('button', { name: 'التفاصيل' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'نسخ التوثيق' }));
+    const approval = await screen.findByRole('region', { name: /اعتماد نسخة التوثيق/ });
+    const stages = within(approval).getByRole('table', { name: /اعتماد نسخة التوثيق/ });
+    expect(within(stages).getByRole('columnheader', { name: 'الإجراءات' })).toBeVisible();
+    expect(within(stages).getByRole('button')).toBeVisible();
+    expect(within(stages).getByText('قيد المراجعة')).toBeVisible();
+  });
+
+  it.each([
+    { states: ['WITHDRAWN'], label: 'متوقف النشر' },
+    { states: ['PUBLISHED'], label: 'منشور' },
+    { states: ['WITHDRAWN', 'PUBLISHED'], label: 'منشور' },
+    { states: [], label: 'غير منشور' },
+  ])('shows $label beside the documentation approval status', async ({ states, label }) => {
+    renderWorkspace('APPROVED', true, states);
+    fireEvent.click(await screen.findByRole('button', { name: 'التفاصيل' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'الإصدارات' }));
+    expect(await screen.findByText(label)).toBeVisible();
+    expect(screen.getByText('التوثيق: معتمدة')).toBeVisible();
+  });
+
+  it('selects publication files independently using labelled table rows', async () => {
+    const { fetchSpy } = renderWorkspace('APPROVED', true);
+    fireEvent.click(await screen.findByRole('button', { name: 'التفاصيل' }));
+    fireEvent.click(await screen.findByRole('button', { name: /النشر وإصدار المستهلك/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'نشر' }));
+    const table = await screen.findByRole('table', { name: 'الملفات السليمة المتاحة للنشر الانتقائي' });
+    const checkboxes = within(table).getAllByRole('checkbox');
+    expect(checkboxes).toHaveLength(2);
+    expect(checkboxes[0]).toBeChecked();
+    expect(checkboxes[1]).toBeChecked();
+    expect(within(table).getAllByRole('row')).toHaveLength(3);
+    fireEvent.click(checkboxes[0]);
+    expect(checkboxes[0]).not.toBeChecked();
+    expect(checkboxes[1]).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'نشر الحزمة' }));
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(
+      '/api/v1/revisions/rev-s09-1/publications',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ revisionFileIds: ['rfile-word'] }) })
+    ));
+  });
+
+  it('shows approved revision actions directly and expands file requirements on demand', async () => {
+    renderWorkspace('APPROVED');
+    fireEvent.click(await screen.findByRole('button', { name: 'التفاصيل' }));
+    const requirements = await screen.findByText('اكتملت متطلبات الملفات');
+    expect(requirements.closest('details')).not.toHaveAttribute('open');
+    expect(screen.getAllByRole('link', { name: 'تنزيل' })).toHaveLength(2);
+    expect(screen.getByText(/نسخة التوثيق #1 · معتمدة · للقراءة فقط/)).toBeVisible();
+    fireEvent.click(requirements);
+    expect(requirements.closest('details')).toHaveAttribute('open');
+    expect(screen.queryByText(/إجراءات النسخة/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /سجل الاعتماد/ })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'إنشاء مسودة توثيق جديدة' }));
+    expect(await screen.findByRole('combobox', { name: /طلب التغيير المعتمد/ })).toBeVisible();
+  });
+
+  it('supports V05 readiness & submit -> V06 working copy -> V07 verified download -> V08 Word derivative diagnostics & OP-03 gating', async () => {
+    const { fetchSpy, approve } = renderWorkspace();
     const detailsBtn = await screen.findByRole('button', { name: 'التفاصيل' });
     fireEvent.click(detailsBtn);
 
@@ -339,7 +471,7 @@ describe('Sprint S09 Revisions (UI-11 / V05-V06), Verified Download (V07) & Word
     fireEvent.click(filesTabBtn);
 
     // Checklist shows 1/1-2 (مكتمل) & V07 verified download click
-    expect(await screen.findByText(/تقدم استيفاء الملفات الإلزامية قبل التقديم/i)).toBeInTheDocument();
+    expect(await screen.findByText(/اكتملت متطلبات الملفات/i)).toBeInTheDocument();
     const dlLinks = await screen.findAllByRole('link', { name: 'تنزيل' });
     expect(dlLinks[0]).toHaveAttribute('href', '/api/v1/revisions/rev-s09-1/files/rfile-spec/download');
     fireEvent.click(dlLinks[0]);
@@ -363,11 +495,10 @@ describe('Sprint S09 Revisions (UI-11 / V05-V06), Verified Download (V07) & Word
     // After submit, close success dialog -> protected revision banner appears (V06)
     const okSubmittedBtn = await screen.findByRole('button', { name: 'إغلاق نافذة الرسالة' });
     fireEvent.click(okSubmittedBtn);
-    expect(await screen.findByText(/ومحمية بالكامل من رفع أو حذف أو تعديل الملفات/)).toBeInTheDocument();
+    expect(await screen.findByText(/للقراءة فقط/)).toBeInTheDocument();
 
     // Simulate backend workflow approving revision #1, switch to Revisions tab (UI-11), and open Working Copy (V06)
-    revisionStatus = 'APPROVED';
-    currentRevisions[0] = { ...currentRevisions[0], status: 'APPROVED', isProtected: true };
+    approve();
     fireEvent.click(screen.getByRole('button', { name: 'المراجعات' }));
 
     const createWcBtns = await screen.findAllByRole('button', { name: 'إنشاء نسخة عمل جديدة' });
@@ -380,7 +511,7 @@ describe('Sprint S09 Revisions (UI-11 / V05-V06), Verified Download (V07) & Word
     const okWcBtn = await screen.findByRole('button', { name: 'إغلاق نافذة الرسالة' });
     fireEvent.click(okWcBtn);
 
-    expect(await screen.findByText('مسودة مراجعة #2 · DRAFT')).toBeInTheDocument();
+    expect(await screen.findByText('نسخة التوثيق #2 · مسودة')).toBeInTheDocument();
     expect(fetchSpy).toHaveBeenCalledWith(
       '/api/v1/versions/ver-s09-1/revisions',
       expect.objectContaining({ method: 'POST' })

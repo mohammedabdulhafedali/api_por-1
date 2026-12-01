@@ -9,12 +9,29 @@ export interface AffectedSourceFileItem {
   sizeBytes: number;
 }
 
+export interface ChangeRequestApprovalStageItem {
+  stageId?: string | null;
+  runId?: string | null;
+  position: number;
+  stageName: string;
+  responsibleRoleId: string;
+  responsibleRoleName: string;
+  status: string;
+  actorUserId?: string | null;
+  actorUserName?: string | null;
+  decision?: string | null;
+  notes?: string | null;
+  decidedAt?: string | null;
+  canCurrentUserDecide?: boolean;
+}
+
 export interface ChangeRequestItem {
   id: string;
   integrationId: string;
   documentId: string;
   referenceCode: string;
   sourceRevisionId: string;
+  sourceApiVersionId?: string;
   sourceRevisionNumber: number;
   versionLabel: string;
   changeTypeId: string;
@@ -31,6 +48,11 @@ export interface ChangeRequestItem {
   latestWorkflowRunId?: string | null;
   latestWorkflowRunStatus?: string | null;
   latestDecisionNotes?: string | null;
+  linkedRevisionId?: string | null;
+  linkedRevisionNumber?: number | null;
+  linkedRevisionStatus?: string | null;
+  canOpenWorkingCopy?: boolean;
+  approvalStages?: ChangeRequestApprovalStageItem[];
   affectedFiles: AffectedSourceFileItem[];
   traceId?: string;
 }

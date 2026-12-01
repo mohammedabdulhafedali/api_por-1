@@ -1226,26 +1226,11 @@ public sealed class MasterDataService(
                 messageEn: "The requested API group was not found.");
         }
 
-        if (request.Name is not null)
+        if (request.Name is not null || request.Description is not null || request.ClearDescription)
         {
-            var trimmedName = request.Name.Trim();
-            var upperName = trimmedName.ToUpperInvariant();
-            if (await dbContext.ApiGroups.AsNoTracking().AnyAsync(g => g.Id != groupId && g.Name.ToUpper() == upperName, cancellationToken))
-            {
-                throw ApiContractException.Conflict(
-                    messageAr: "اسم مجموعة API مستخدم بالفعل لمجموعة أخرى.",
-                    messageEn: "Another API group already uses this name.");
-            }
-            entity.Name = trimmedName;
-        }
-
-        if (request.ClearDescription)
-        {
-            entity.Description = null;
-        }
-        else if (request.Description is not null)
-        {
-            entity.Description = NormalizeOptionalText(request.Description);
+            throw ApiContractException.UnprocessableEntity(
+                messageAr: "لا يمكن تعديل بيانات مجموعة واجهات API بعد حفظها؛ يمكنك إنشاء مجموعة جديدة بدلاً من ذلك.",
+                messageEn: "API Group details cannot be modified after saving; please create a new API group instead.");
         }
 
         var wasActive = entity.IsActive;

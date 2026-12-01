@@ -161,6 +161,32 @@ public sealed class PublishingPortalService(
                 messageEn: $"Cannot publish revision #{revision.RevisionNumber} because its status is '{revision.Status}'; only APPROVED revisions can be published.");
         }
 
+        if (version.IsArchived)
+        {
+            throw ApiContractException.UnprocessableEntity(
+                messageAr: $"لا يمكن نشر النسخة #{revision.RevisionNumber} لأن الإصدار ({version.VersionLabel}) مؤرشف.",
+                messageEn: $"Cannot publish revision #{revision.RevisionNumber} because API version '{version.VersionLabel}' is archived.");
+        }
+
+        var existingPublication = await dbContext.Publications.AsNoTracking()
+            .Where(p => p.RevisionId == revisionId)
+            .OrderByDescending(p => p.PublishedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (existingPublication is not null)
+        {
+            if (string.Equals(existingPublication.State, PublicationStateValues.Published, StringComparison.OrdinalIgnoreCase))
+            {
+                throw ApiContractException.Conflict(
+                    messageAr: $"النسخة #{revision.RevisionNumber} من الإصدار ({version.VersionLabel}) منشورة بالفعل حاليًا ولا يمكن تكرار نشرها.",
+                    messageEn: $"Revision #{revision.RevisionNumber} of version '{version.VersionLabel}' is already published.");
+            }
+
+            throw ApiContractException.Conflict(
+                messageAr: $"سبق إيقاف نشر النسخة #{revision.RevisionNumber} من الإصدار ({version.VersionLabel}) نهائيًا؛ لا يمكن إعادة نشر نفس النسخة. أنشئ نسخة عمل جديدة أو إصدارًا جديدًا.",
+                messageEn: $"Revision #{revision.RevisionNumber} of version '{version.VersionLabel}' was previously withdrawn and cannot be republished; create a new working copy or API version instead.");
+        }
+
         var selectedIds = (request.RevisionFileIds ?? [])
             .Where(id => id != Guid.Empty)
             .Distinct()
@@ -890,7 +916,8 @@ public sealed class PublishingPortalService(
         var publications = await dbContext.Publications
             .AsNoTracking()
             .Where(p => revisionIds.Contains(p.RevisionId))
-            .OrderByDescending(p => p.PublishedAt)
+            .OrderBy(p => p.State == PublicationStateValues.Published ? 0 : 1)
+            .ThenByDescending(p => p.PublishedAt)
             .ToListAsync(cancellationToken);
 
         if (publications.Count == 0)

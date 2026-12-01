@@ -62,8 +62,11 @@ describe('Subject permission editor', () => {
 
   it('opens the selected role without another selector and preserves grants outside the visible section', async () => {
     mount('roles');
-    expect(await screen.findByRole('heading', { name: 'صلاحيات الدور: دور تجريبي' })).toBeInTheDocument();
+    const heading = await screen.findByRole('heading', { name: 'صلاحيات الدور: دور تجريبي' });
+    expect(heading).toBeInTheDocument();
+    expect(heading.closest('.editor-header-main')).toContainElement(screen.getByRole('tablist', { name: 'نطاق الصلاحيات' }));
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'الأنظمة والجهات' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByLabelText('أنظمة الشركة — إضافة'));
     fireEvent.click(screen.getByRole('button', { name: 'الإدارة' }));
     expect(screen.getByLabelText('المستخدمون — عرض')).not.toBeChecked();
@@ -91,7 +94,7 @@ describe('Subject permission editor', () => {
 
   it('retains independent document cell changes across action groups and pagination and sends only changed cells', async () => {
     mount(); await screen.findByLabelText('أنظمة الشركة — عرض');
-    fireEvent.click(screen.getByRole('tab', { name: 'صلاحيات الوثائق' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'الوثائق' }));
     await screen.findByText('وثيقة تجريبية 1');
     fireEvent.click(screen.getByLabelText('وثيقة تجريبية 1 — تنزيل الملفات'));
     expect(screen.getByLabelText('وثيقة تجريبية 1 — رفع الملفات')).toBeChecked();
@@ -113,7 +116,7 @@ describe('Subject permission editor', () => {
   it('keeps pending edits after a save conflict and warns before leaving', async () => {
     vi.mocked(documentsApi.patchSubjectDocumentPermissions).mockRejectedValue(new Error('تغيرت الصلاحيات؛ أعد التحميل.'));
     mount(); await screen.findByLabelText('أنظمة الشركة — عرض');
-    fireEvent.click(screen.getByRole('tab', { name: 'صلاحيات الوثائق' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'الوثائق' }));
     await screen.findByText('وثيقة تجريبية 1');
     fireEvent.click(screen.getByLabelText('وثيقة تجريبية 1 — عرض الوثيقة'));
     await confirmSave();
@@ -127,7 +130,7 @@ describe('Subject permission editor', () => {
   it('supports document ACL read-only access without displaying edit controls as enabled', async () => {
     mount('roles', ['permissions.view', 'documents.permissions.view']);
     await screen.findByLabelText('أنظمة الشركة — عرض');
-    fireEvent.click(screen.getByRole('tab', { name: 'صلاحيات الوثائق' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'الوثائق' }));
     expect(await screen.findByLabelText('وثيقة تجريبية 1 — عرض الوثيقة')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'حفظ' })).toBeDisabled();
     expect(documentsApi.getSubjectDocumentPermissions).toHaveBeenCalledWith('roles', 'role-1', 1, '', 'ar', expect.any(AbortSignal));
@@ -168,7 +171,7 @@ describe('Subject permission editor', () => {
     expect(await screen.findByLabelText('وثائق API — عرض')).toBeInTheDocument();
     expect(screen.queryByLabelText(/تعيين/)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'صلاحيات الوثائق' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'الوثائق' }));
     await screen.findByText('وثيقة تجريبية 1');
     expect(screen.queryByText('التكامل والمطورون')).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/تعيين المطورين/)).not.toBeInTheDocument();

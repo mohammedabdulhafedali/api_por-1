@@ -85,7 +85,7 @@ public sealed class ChangeRequestsService(
         var approvedRevisions = await (
             from rev in dbContext.DocumentRevisions.AsNoTracking()
             join ver in dbContext.ApiVersions.AsNoTracking() on rev.ApiVersionId equals ver.Id
-            where ver.IntegrationId == integration.Id && rev.Status == "APPROVED"
+            where ver.IntegrationId == integration.Id && !ver.IsArchived && rev.Status == "APPROVED"
             orderby ver.CreatedAt descending, rev.RevisionNumber descending
             select new { rev, ver.VersionLabel })
             .ToListAsync(cancellationToken);
@@ -123,7 +123,7 @@ public sealed class ChangeRequestsService(
             .OrderByDescending(c => c.CreatedAt)
             .ToListAsync(cancellationToken);
 
-        var dtos = await BuildChangeRequestDtosAsync(crEntities, integration, traceId, cancellationToken);
+        var dtos = await BuildChangeRequestDtosAsync(actorPrincipal, access, crEntities, integration, traceId, cancellationToken);
         var derivedTitle = await BuildDerivedTitleAsync(access.Document, cancellationToken);
 
         return new IntegrationChangeRequestsWorkspaceResponse(
@@ -156,19 +156,28 @@ public sealed class ChangeRequestsService(
 
         EnsureDocumentNotArchived(access);
 
-        var sourceRevision = await (
+        var sourceRow = await (
             from rev in dbContext.DocumentRevisions.AsNoTracking()
             join ver in dbContext.ApiVersions.AsNoTracking() on rev.ApiVersionId equals ver.Id
             where rev.Id == request.SourceRevisionId && ver.IntegrationId == integration.Id
-            select rev)
+            select new { rev, ver.IsArchived, ver.VersionLabel })
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (sourceRevision is null)
+        if (sourceRow is null)
         {
             throw ApiContractException.NotFound(
                 messageAr: "المراجعة المرجعية المطلوبة غير موجودة ضمن هذا التكامل.",
                 messageEn: "Specified source revision was not found for this integration.");
         }
+
+        if (sourceRow.IsArchived)
+        {
+            throw ApiContractException.UnprocessableEntity(
+                messageAr: $"لا يمكن إنشاء طلب تغيير لأن الإصدار ({sourceRow.VersionLabel}) مؤرشف.",
+                messageEn: $"Cannot create a change request for archived API version '{sourceRow.VersionLabel}'.");
+        }
+
+        var sourceRevision = sourceRow.rev;
 
         if (!string.Equals(sourceRevision.Status, "APPROVED", StringComparison.OrdinalIgnoreCase))
         {
@@ -228,7 +237,7 @@ public sealed class ChangeRequestsService(
             },
             cancellationToken);
 
-        var dtos = await BuildChangeRequestDtosAsync([entity], integration, traceId, cancellationToken);
+        var dtos = await BuildChangeRequestDtosAsync(actorPrincipal, access, [entity], integration, traceId, cancellationToken);
         return dtos[0];
     }
 
@@ -247,14 +256,14 @@ public sealed class ChangeRequestsService(
                 messageEn: "Change request was not found.");
         }
 
-        var (_, integration) = await documentAuthorization.RequireIntegrationDocumentPermissionAsync(
+        var (access, integration) = await documentAuthorization.RequireIntegrationDocumentPermissionAsync(
             actorPrincipal,
             cr.IntegrationId,
             DocumentPermissionCatalog.View,
             "CHANGE_REQUEST_READ_DENIED",
             cancellationToken);
 
-        var dtos = await BuildChangeRequestDtosAsync([cr], integration, traceId, cancellationToken);
+        var dtos = await BuildChangeRequestDtosAsync(actorPrincipal, access, [cr], integration, traceId, cancellationToken);
         return dtos[0];
     }
 
@@ -329,7 +338,7 @@ public sealed class ChangeRequestsService(
             new { integrationId = integration.Id, changeTypeId = request.ChangeTypeId, affectedFilesCount = distinctFileIds.Count },
             cancellationToken);
 
-        var dtos = await BuildChangeRequestDtosAsync([cr], integration, traceId, cancellationToken);
+        var dtos = await BuildChangeRequestDtosAsync(actorPrincipal, access, [cr], integration, traceId, cancellationToken);
         return dtos[0];
     }
 
@@ -418,7 +427,7 @@ public sealed class ChangeRequestsService(
             cancellationToken);
 
         var refreshed = await dbContext.ChangeRequests.AsNoTracking().FirstAsync(c => c.Id == cr.Id, cancellationToken);
-        var dtos = await BuildChangeRequestDtosAsync([refreshed], integration, traceId, cancellationToken);
+        var dtos = await BuildChangeRequestDtosAsync(actorPrincipal, access, [refreshed], integration, traceId, cancellationToken);
         return new SubmitChangeRequestResponse(dtos[0], workflowRunId, traceId);
     }
 
@@ -465,6 +474,8 @@ public sealed class ChangeRequestsService(
     }
 
     private async Task<IReadOnlyList<ChangeRequestDto>> BuildChangeRequestDtosAsync(
+        ClaimsPrincipal actorPrincipal,
+        AuthorizedDocumentAccess access,
         IReadOnlyList<ChangeRequestEntity> crs,
         IntegrationEntity integration,
         string traceId,
@@ -478,13 +489,12 @@ public sealed class ChangeRequestsService(
         var crIds = crs.Select(c => c.Id).ToList();
         var revIds = crs.Select(c => c.SourceRevisionId).Distinct().ToList();
         var typeIds = crs.Select(c => c.ChangeTypeId).Distinct().ToList();
-        var userIds = crs.Select(c => c.RequestedBy).Distinct().ToList();
 
         var revisions = await (
             from rev in dbContext.DocumentRevisions.AsNoTracking()
             join ver in dbContext.ApiVersions.AsNoTracking() on rev.ApiVersionId equals ver.Id
             where revIds.Contains(rev.Id)
-            select new { rev.Id, rev.RevisionNumber, ver.VersionLabel })
+            select new { rev.Id, rev.ApiVersionId, rev.RevisionNumber, ver.VersionLabel })
             .ToDictionaryAsync(x => x.Id, cancellationToken);
 
         var types = await (
@@ -494,9 +504,20 @@ public sealed class ChangeRequestsService(
             select new { ct.Id, ct.Name, ct.RouteId, RouteName = route.Name })
             .ToDictionaryAsync(x => x.Id, cancellationToken);
 
-        var users = await dbContext.Users.AsNoTracking()
-            .Where(u => userIds.Contains(u.Id))
-            .ToDictionaryAsync(u => u.Id, u => u.FullName, cancellationToken);
+        var routeIds = types.Values.Select(t => t.RouteId).Distinct().ToList();
+        var routeStagesByRoute = routeIds.Count == 0
+            ? new Dictionary<Guid, List<(int Position, string StageName, Guid RoleId, string RoleName)>>()
+            : (await (
+                from rs in dbContext.ApprovalRouteStages.AsNoTracking()
+                join rl in dbContext.Roles.AsNoTracking() on rs.ResponsibleRoleId equals rl.Id
+                where routeIds.Contains(rs.RouteId)
+                orderby rs.Position
+                select new { rs.RouteId, rs.Position, rs.StageName, rs.ResponsibleRoleId, RoleName = rl.Name })
+                .ToListAsync(cancellationToken))
+                .GroupBy(x => x.RouteId)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Select(x => (x.Position, x.StageName, RoleId: x.ResponsibleRoleId, x.RoleName)).ToList());
 
         var filesByCr = (await (
             from crf in dbContext.ChangeRequestFiles.AsNoTracking()
@@ -521,23 +542,144 @@ public sealed class ChangeRequestsService(
             .ToDictionary(g => g.Key, g => g.First());
 
         var runIds = latestRunsByCr.Values.Select(r => r.Id).ToList();
-        var latestNotes = runIds.Count == 0
-            ? new Dictionary<Guid, string>()
-            : (await (
+
+        var runStagesRows = runIds.Count == 0
+            ? []
+            : await (
                 from st in dbContext.WorkflowRunStages.AsNoTracking()
-                join dec in dbContext.WorkflowDecisions.AsNoTracking() on st.Id equals dec.RunStageId
-                where runIds.Contains(st.RunId) && dec.Notes != null
-                orderby dec.DecidedAt descending
-                select new { st.RunId, dec.Notes })
-                .ToListAsync(cancellationToken))
-                .GroupBy(x => x.RunId)
-                .ToDictionary(g => g.Key, g => g.First().Notes!);
+                join rl in dbContext.Roles.AsNoTracking() on st.ResponsibleRoleIdSnapshot equals rl.Id
+                join dec in dbContext.WorkflowDecisions.AsNoTracking() on st.Id equals dec.RunStageId into decGroup
+                from dec in decGroup.DefaultIfEmpty()
+                orderby st.Position
+                where runIds.Contains(st.RunId)
+                select new
+                {
+                    st.Id,
+                    st.RunId,
+                    st.Position,
+                    st.StageNameSnapshot,
+                    st.ResponsibleRoleIdSnapshot,
+                    RoleName = rl.Name,
+                    st.Status,
+                    ActorUserId = dec != null ? (Guid?)dec.ActorUserId : null,
+                    Decision = dec != null ? dec.Decision : null,
+                    Notes = dec != null ? dec.Notes : null,
+                    DecidedAt = dec != null ? (DateTimeOffset?)dec.DecidedAt : null
+                })
+                .ToListAsync(cancellationToken);
+
+        var allUserIds = crs.Select(c => c.RequestedBy)
+            .Concat(runStagesRows.Where(s => s.ActorUserId.HasValue).Select(s => s.ActorUserId!.Value))
+            .Distinct()
+            .ToList();
+
+        var users = await dbContext.Users.AsNoTracking()
+            .Where(u => allUserIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.FullName, cancellationToken);
+
+        var hasActiveStages = runStagesRows.Any(s => string.Equals(s.Status, "ACTIVE", StringComparison.OrdinalIgnoreCase));
+        var actorActiveRoleSet = hasActiveStages
+            ? (await (
+                from ur in dbContext.UserRoles.AsNoTracking()
+                join rl in dbContext.Roles.AsNoTracking() on ur.RoleId equals rl.Id
+                where ur.UserId == access.Actor.Id && rl.IsActive
+                select rl.Id)
+                .ToListAsync(cancellationToken)).ToHashSet()
+            : new HashSet<Guid>();
+
+        bool DocAllows(string code) => access.EffectivePermissions.TryGetValue(code, out var res) && res.Allowed;
+        var hasGlobalDecide = hasActiveStages && await serverAuthorization.HasGeneralPermissionAsync(actorPrincipal, "workflows.decide", cancellationToken);
+        var hasDocReview = DocAllows(DocumentPermissionCatalog.ReviewApprove) ||
+                           DocAllows(DocumentPermissionCatalog.ReviewReturn) ||
+                           DocAllows(DocumentPermissionCatalog.ReviewReject);
+
+        var hasRevisionsCreate = await serverAuthorization.HasGeneralPermissionAsync(actorPrincipal, "revisions.create", cancellationToken);
+        var notArchived = !string.Equals(access.Document.State, "ARCHIVED", StringComparison.OrdinalIgnoreCase);
+        var canUserCreateWorkingCopy = notArchived && hasRevisionsCreate && DocAllows(DocumentPermissionCatalog.RevisionCreate);
+
+        var linkedRevisionsByCr = (await dbContext.DocumentRevisions.AsNoTracking()
+            .Where(r => r.ChangeRequestId.HasValue && crIds.Contains(r.ChangeRequestId.Value))
+            .OrderByDescending(r => r.RevisionNumber)
+            .Select(r => new { CrId = r.ChangeRequestId!.Value, r.Id, r.RevisionNumber, r.Status })
+            .ToListAsync(cancellationToken))
+            .GroupBy(x => x.CrId)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var versionsIds = revisions.Values.Select(v => v.ApiVersionId).Distinct().ToList();
+        var versionsWithActiveDraft = versionsIds.Count == 0
+            ? new HashSet<Guid>()
+            : (await dbContext.DocumentRevisions.AsNoTracking()
+                .Where(r => versionsIds.Contains(r.ApiVersionId) && (r.Status == "DRAFT" || r.Status == "RETURNED"))
+                .Select(r => r.ApiVersionId)
+                .Distinct()
+                .ToListAsync(cancellationToken)).ToHashSet();
+
+        var runStagesByRun = runStagesRows
+            .GroupBy(x => x.RunId)
+            .ToDictionary(g => g.Key, g => g.OrderBy(x => x.Position).ToList());
+
+        var latestNotes = runStagesRows
+            .Where(s => !string.IsNullOrWhiteSpace(s.Notes) && s.DecidedAt.HasValue)
+            .GroupBy(s => s.RunId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.DecidedAt).First().Notes!);
 
         return crs.Select(cr =>
         {
             revisions.TryGetValue(cr.SourceRevisionId, out var revInfo);
             types.TryGetValue(cr.ChangeTypeId, out var typeInfo);
             latestRunsByCr.TryGetValue(cr.Id, out var run);
+            linkedRevisionsByCr.TryGetValue(cr.Id, out var linkedRev);
+
+            IReadOnlyList<ChangeRequestApprovalStageDto> stageDtos = [];
+            if (run is not null && runStagesByRun.TryGetValue(run.Id, out var rStages))
+            {
+                var runInProgress = string.Equals(run.Status, "IN_PROGRESS", StringComparison.OrdinalIgnoreCase);
+                stageDtos = rStages.Select(s =>
+                {
+                    var isStageActive = string.Equals(s.Status, "ACTIVE", StringComparison.OrdinalIgnoreCase);
+                    var canDecideStage = runInProgress && isStageActive && hasGlobalDecide && hasDocReview &&
+                                         actorActiveRoleSet.Contains(s.ResponsibleRoleIdSnapshot);
+
+                    return new ChangeRequestApprovalStageDto(
+                        StageId: s.Id,
+                        RunId: s.RunId,
+                        Position: s.Position,
+                        StageName: s.StageNameSnapshot,
+                        ResponsibleRoleId: s.ResponsibleRoleIdSnapshot,
+                        ResponsibleRoleName: s.RoleName,
+                        Status: s.Status,
+                        ActorUserId: s.ActorUserId,
+                        ActorUserName: s.ActorUserId.HasValue ? users.GetValueOrDefault(s.ActorUserId.Value) : null,
+                        Decision: s.Decision,
+                        Notes: s.Notes,
+                        DecidedAt: s.DecidedAt,
+                        CanCurrentUserDecide: canDecideStage);
+                }).ToList();
+            }
+            else if (typeInfo is not null && routeStagesByRoute.TryGetValue(typeInfo.RouteId, out var previewStages))
+            {
+                stageDtos = previewStages.Select(ps => new ChangeRequestApprovalStageDto(
+                    StageId: null,
+                    RunId: null,
+                    Position: ps.Position,
+                    StageName: ps.StageName,
+                    ResponsibleRoleId: ps.RoleId,
+                    ResponsibleRoleName: ps.RoleName,
+                    Status: "NOT_SUBMITTED",
+                    ActorUserId: null,
+                    ActorUserName: null,
+                    Decision: null,
+                    Notes: null,
+                    DecidedAt: null,
+                    CanCurrentUserDecide: false)).ToList();
+            }
+
+            var isCrApproved = string.Equals(cr.Status, ChangeRequestStatusValues.Approved, StringComparison.OrdinalIgnoreCase);
+            var canOpenWorkingCopy = isCrApproved &&
+                                     canUserCreateWorkingCopy &&
+                                     linkedRev is null &&
+                                     revInfo is not null &&
+                                     !versionsWithActiveDraft.Contains(revInfo.ApiVersionId);
 
             return new ChangeRequestDto(
                 cr.Id,
@@ -545,6 +687,7 @@ public sealed class ChangeRequestsService(
                 integration.DocumentId,
                 integration.ReferenceCode,
                 cr.SourceRevisionId,
+                revInfo?.ApiVersionId ?? Guid.Empty,
                 revInfo?.RevisionNumber ?? 0,
                 revInfo?.VersionLabel ?? string.Empty,
                 cr.ChangeTypeId,
@@ -561,6 +704,11 @@ public sealed class ChangeRequestsService(
                 run?.Id,
                 run?.Status,
                 run is not null && latestNotes.TryGetValue(run.Id, out var note) ? note : null,
+                linkedRev?.Id,
+                linkedRev?.RevisionNumber,
+                linkedRev?.Status,
+                canOpenWorkingCopy,
+                stageDtos,
                 filesByCr.GetValueOrDefault(cr.Id, []),
                 traceId);
         }).ToList();

@@ -309,14 +309,14 @@ export function PermissionsEditorPage({
       source:
         kind === 'users'
           ? sourceLabel(
-              decision === 'GRANT'
-                ? 'USER_GRANT'
-                : decision === 'REVOKE'
-                  ? 'USER_REVOKE'
-                  : general?.inherited[permission.id]
-                    ? 'ROLE_INHERITED'
-                    : 'DENIED_DEFAULT'
-            )
+            decision === 'GRANT'
+              ? 'USER_GRANT'
+              : decision === 'REVOKE'
+                ? 'USER_REVOKE'
+                : general?.inherited[permission.id]
+                  ? 'ROLE_INHERITED'
+                  : 'DENIED_DEFAULT'
+          )
           : undefined,
     };
   };
@@ -452,7 +452,20 @@ export function PermissionsEditorPage({
         const row = documents?.items.find((r) => r.documentId === documentId);
         const cell = row?.cells[permissionCode];
         if (!row?.canManage || !cell || !canManageDocuments) continue;
-        const decision: AclDecision = checked === null ? null : checked ? 'GRANT' : 'REVOKE';
+        const decision: AclDecision =
+          checked === null
+            ? null
+            : kind === 'roles'
+              ? checked
+                ? 'GRANT'
+                : null
+              : checked
+                ? cell.defaultAllowed
+                  ? null
+                  : 'GRANT'
+                : cell.defaultAllowed
+                  ? 'REVOKE'
+                  : null;
         const expectedDecision = previous[id] ? previous[id].expectedDecision : cell.decision;
         if (decision === expectedDecision) delete next[id];
         else next[id] = { documentId, permissionCode, decision, expectedDecision };
@@ -569,6 +582,29 @@ export function PermissionsEditorPage({
     <>
       <StandaloneFormPage
         formTitle={`${kind === 'roles' ? t('صلاحيات الدور', 'Role permissions') : t('صلاحيات المستخدم', 'User permissions')}: ${general?.name ?? subjectName ?? '…'}`}
+        headerContent={
+          <div className="permissions-tabs" role="tablist" aria-label={t('نطاق الصلاحيات', 'Permission scope')}>
+            {(['system', 'documents'] as const).map((value) => (
+              <button
+                type="button"
+                key={value}
+                id={`permissions-${value}-tab`}
+                role="tab"
+                aria-selected={tab === value}
+                aria-controls={`permissions-${value}-panel`}
+                disabled={saving}
+                onClick={() => setTab(value)}
+              >
+                {value === 'system' ? t('النظام', 'System') : t('الوثائق', 'Documents')}
+                {(value === 'system' ? systemChanges : documentChanges) > 0 && (
+                  <span className="permissions-change-dot" aria-label={t('تغييرات غير محفوظة', 'Unsaved changes')}>
+                    {' '}•
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        }
         backButtonLabel={t('رجوع', 'Back')}
         cancelButtonLabel={t('إلغاء', 'Cancel')}
         submitButtonLabel={t('حفظ', 'Save')}
@@ -590,35 +626,6 @@ export function PermissionsEditorPage({
         }}
       >
         <div className="permissions-editor" aria-busy={saving}>
-          {general?.roles.length ? (
-            <p className="permissions-role-summary">
-              {t('الأدوار المسندة: ', 'Assigned roles: ')}
-              {general.roles.join('، ')}
-            </p>
-          ) : null}
-
-          <div className="permissions-tabs" role="tablist" aria-label={t('نطاق الصلاحيات', 'Permission scope')}>
-            {(['system', 'documents'] as const).map((value) => (
-              <button
-                type="button"
-                key={value}
-                id={`permissions-${value}-tab`}
-                role="tab"
-                aria-selected={tab === value}
-                aria-controls={`permissions-${value}-panel`}
-                disabled={saving}
-                onClick={() => setTab(value)}
-              >
-                {value === 'system' ? t('صلاحيات النظام', 'System permissions') : t('صلاحيات الوثائق', 'Document permissions')}
-                {(value === 'system' ? systemChanges : documentChanges) > 0 && (
-                  <span className="permissions-change-dot" aria-label={t('تغييرات غير محفوظة', 'Unsaved changes')}>
-                    {' '}•
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-
           <div role="tabpanel" id="permissions-system-panel" aria-labelledby="permissions-system-tab" hidden={tab !== 'system'}>
             {generalLoading ? (
               <LoadingState title={t('جارٍ تحميل الصلاحيات…', 'Loading permissions…')} />
@@ -631,32 +638,33 @@ export function PermissionsEditorPage({
               />
             ) : (
               <>
-                <div className="permissions-groups" aria-label={t('أقسام النظام', 'System sections')}>
-                  {sections.map((s) => (
-                    <button
-                      type="button"
-                      key={s.groupId}
-                      aria-pressed={activeSection === s.groupId}
-                      disabled={saving}
-                      onClick={() => {
-                        setSection(s.groupId);
-                        setSearch('');
-                      }}
-                    >
-                      {ar ? s.groupLabelAr : s.groupLabelEn}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="permissions-toolbar">
-                  <input
-                    className="text-input"
-                    type="search"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder={t('ابحث عن شاشة…', 'Search screens…')}
-                    aria-label={t('بحث في الشاشات', 'Search screens')}
-                  />
+                <div className="permissions-controls">
+                  <div className="permissions-groups" aria-label={t('أقسام النظام', 'System sections')}>
+                    {sections.map((s) => (
+                      <button
+                        type="button"
+                        key={s.groupId}
+                        aria-pressed={activeSection === s.groupId}
+                        disabled={saving}
+                        onClick={() => {
+                          setSection(s.groupId);
+                          setSearch('');
+                        }}
+                      >
+                        {ar ? s.groupLabelAr : s.groupLabelEn}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="permissions-toolbar">
+                    <input
+                      className="form-input"
+                      type="search"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder={t('ابحث عن شاشة…', 'Search screens…')}
+                      aria-label={t('بحث في الشاشات', 'Search screens')}
+                    />
+                  </div>
                 </div>
 
                 <PermissionMatrixTable
@@ -723,36 +731,37 @@ export function PermissionsEditorPage({
                   </div>
                 )}
 
-                <div className="permissions-groups" aria-label={t('مجموعات إجراءات الوثائق', 'Document action groups')}>
-                  {DOCUMENT_GROUPS.map((g) => (
-                    <button
-                      type="button"
-                      key={g.id}
-                      aria-pressed={g.id === group.id}
+                <div className="permissions-controls">
+                  <div className="permissions-groups" aria-label={t('مجموعات إجراءات الوثائق', 'Document action groups')}>
+                    {DOCUMENT_GROUPS.map((g) => (
+                      <button
+                        type="button"
+                        key={g.id}
+                        aria-pressed={g.id === group.id}
+                        disabled={saving}
+                        onClick={() => setDocumentGroup(g.id)}
+                      >
+                        {ar ? g.ar : g.en}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="permissions-toolbar">
+                    <input
+                      className="form-input"
+                      type="search"
+                      value={docSearch}
                       disabled={saving}
-                      onClick={() => setDocumentGroup(g.id)}
-                    >
-                      {ar ? g.ar : g.en}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="permissions-toolbar">
-                  <input
-                    className="text-input"
-                    type="search"
-                    value={docSearch}
-                    disabled={saving}
-                    onChange={(e) => {
-                      setDocSearch(e.target.value);
-                      setPage(1);
-                    }}
-                    placeholder={t('ابحث عن وثيقة…', 'Search documents…')}
-                    aria-label={t('بحث في الوثائق', 'Search documents')}
-                  />
-                  <span>
-                    {documents?.totalCount ?? 0} {t('وثيقة', 'documents')}
-                  </span>
+                      onChange={(e) => {
+                        setDocSearch(e.target.value);
+                        setPage(1);
+                      }}
+                      placeholder={t('ابحث عن وثيقة…', 'Search documents…')}
+                      aria-label={t('بحث في الوثائق', 'Search documents')}
+                    />
+                    <span className="permissions-result-count">
+                      {documents?.totalCount ?? 0} {t('وثيقة', 'documents')}
+                    </span>
+                  </div>
                 </div>
 
                 {documentsLoading ? (
@@ -772,7 +781,6 @@ export function PermissionsEditorPage({
                     disabled={!canManageDocuments || saving}
                     labels={tableLabels}
                     onChange={updateDocuments}
-                    onReset={(id) => updateDocuments([id], null)}
                   />
                 )}
 

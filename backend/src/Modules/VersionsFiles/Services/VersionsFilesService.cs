@@ -32,6 +32,12 @@ public interface IVersionsFilesService
         string traceId,
         CancellationToken cancellationToken = default);
 
+    Task<ApiVersionDto> ArchiveApiVersionAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid versionId,
+        string traceId,
+        CancellationToken cancellationToken = default);
+
     Task<IntegrationFilesWorkspaceResponse> GetFilesWorkspaceAsync(
         ClaimsPrincipal actorPrincipal,
         Guid integrationId,
@@ -263,6 +269,100 @@ public sealed class VersionsFilesService(
             TraceId: traceId);
     }
 
+    public async Task<ApiVersionDto> ArchiveApiVersionAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid versionId,
+        string traceId,
+        CancellationToken cancellationToken = default)
+    {
+        var version = await dbContext.ApiVersions
+            .FirstOrDefaultAsync(v => v.Id == versionId, cancellationToken)
+            ?? throw ApiContractException.NotFound(
+                messageAr: "إصدار API المطلوب غير موجود.",
+                messageEn: "The requested API version was not found.");
+
+        var (access, integration) = await documentAuthorization.RequireIntegrationDocumentPermissionAsync(
+            actorPrincipal,
+            version.IntegrationId,
+            DocumentPermissionCatalog.VersionManage,
+            "API_VERSION_ARCHIVE_DENIED",
+            cancellationToken);
+
+        if (version.IsArchived)
+        {
+            throw ApiContractException.Conflict(
+                messageAr: $"الإصدار ({version.VersionLabel}) مؤرشف مسبقًا.",
+                messageEn: $"API version '{version.VersionLabel}' is already archived.");
+        }
+
+        var isActiveConsumerVersion = await dbContext.ConsumerVersionUsage.AsNoTracking()
+            .AnyAsync(u => u.ApiVersionId == version.Id && u.ValidTo == null, cancellationToken);
+        if (isActiveConsumerVersion)
+        {
+            throw ApiContractException.UnprocessableEntity(
+                messageAr: $"لا يمكن أرشفة الإصدار ({version.VersionLabel}) لأنه الإصدار النشط حاليًا لدى المستهلك؛ عيّن إصدارًا نشطًا بديلًا أولًا.",
+                messageEn: $"Cannot archive version '{version.VersionLabel}' because it is the active consumer version; assign an alternative active version first.");
+        }
+
+        var revisionIds = await dbContext.DocumentRevisions.AsNoTracking()
+            .Where(r => r.ApiVersionId == version.Id)
+            .Select(r => r.Id)
+            .ToListAsync(cancellationToken);
+
+        if (revisionIds.Count > 0)
+        {
+            var hasActivePublication = await dbContext.Publications.AsNoTracking()
+                .AnyAsync(p => revisionIds.Contains(p.RevisionId) && p.State == "PUBLISHED", cancellationToken);
+            if (hasActivePublication)
+            {
+                throw ApiContractException.UnprocessableEntity(
+                    messageAr: $"لا يمكن أرشفة الإصدار ({version.VersionLabel}) لوجود حزمة منشورة نشطة عليه؛ أوقف النشر أولًا.",
+                    messageEn: $"Cannot archive version '{version.VersionLabel}' while it has an active PUBLISHED package; withdraw publication first.");
+            }
+
+            var hasOpenWorkflow = await dbContext.WorkflowRuns.AsNoTracking()
+                .AnyAsync(w =>
+                    w.RevisionId.HasValue &&
+                    revisionIds.Contains(w.RevisionId.Value) &&
+                    (w.Status == "ACTIVE" || w.Status == "IN_REVIEW"),
+                    cancellationToken);
+            if (hasOpenWorkflow)
+            {
+                throw ApiContractException.UnprocessableEntity(
+                    messageAr: $"لا يمكن أرشفة الإصدار ({version.VersionLabel}) لوجود دورة اعتماد مفتوحة عليه.",
+                    messageEn: $"Cannot archive version '{version.VersionLabel}' while an approval workflow is still active.");
+            }
+        }
+
+        version.IsArchived = true;
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        await serverAuthorization.WriteAuditEventAsync(
+            access.Actor.Id,
+            "API_VERSION_ARCHIVED",
+            "API_VERSION",
+            version.Id,
+            "SUCCESS",
+            new { integrationId = integration.Id, integration.DocumentId, version.VersionLabel },
+            cancellationToken);
+
+        var latestStatus = await dbContext.DocumentRevisions.AsNoTracking()
+            .Where(r => r.ApiVersionId == version.Id)
+            .OrderByDescending(r => r.RevisionNumber)
+            .Select(r => r.Status)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return new ApiVersionDto(
+            version.Id,
+            version.IntegrationId,
+            version.VersionLabel,
+            version.IsArchived,
+            version.CreatedAt,
+            RevisionsCount: revisionIds.Count,
+            LatestRevisionStatus: latestStatus,
+            TraceId: traceId);
+    }
+
     public async Task<IntegrationFilesWorkspaceResponse> GetFilesWorkspaceAsync(
         ClaimsPrincipal actorPrincipal,
         Guid integrationId,
@@ -410,6 +510,13 @@ public sealed class VersionsFilesService(
             throw ApiContractException.UnprocessableEntity(
                 messageAr: "لا يمكن إنشاء مسودة مراجعة توثيق لوثيقة مؤرشفة.",
                 messageEn: "Cannot create a documentation revision for an archived API document.");
+        }
+
+        if (version.IsArchived)
+        {
+            throw ApiContractException.UnprocessableEntity(
+                messageAr: $"لا يمكن إنشاء مراجعة جديدة لأن الإصدار ({version.VersionLabel}) مؤرشف.",
+                messageEn: $"Cannot create a documentation revision for archived API version '{version.VersionLabel}'.");
         }
 
         var isWorkingCopyMode = request is not null && (request.BaseRevisionId.HasValue || request.ChangeRequestId.HasValue);
@@ -825,7 +932,7 @@ public sealed class VersionsFilesService(
         string traceId,
         CancellationToken cancellationToken = default)
     {
-        var (access, integration, _, revision) = await ResolveAuthorizedRevisionAsync(
+        var (access, integration, version, revision) = await ResolveAuthorizedRevisionAsync(
             actorPrincipal,
             revisionId,
             DocumentPermissionCatalog.FilesUpload,
@@ -854,6 +961,13 @@ public sealed class VersionsFilesService(
             throw ApiContractException.UnprocessableEntity(
                 messageAr: "لا يمكن رفع ملفات لوثيقة مؤرشفة.",
                 messageEn: "Cannot upload files to an archived API document.");
+        }
+
+        if (version.IsArchived)
+        {
+            throw ApiContractException.UnprocessableEntity(
+                messageAr: $"لا يمكن رفع ملفات لأن الإصدار ({version.VersionLabel}) مؤرشف.",
+                messageEn: $"Cannot upload files to archived API version '{version.VersionLabel}'.");
         }
 
         // V06 / PRD-04: If this draft is a Change Request working copy, enforce change-request file scope
@@ -1152,7 +1266,7 @@ public sealed class VersionsFilesService(
         string traceId,
         CancellationToken cancellationToken = default)
     {
-        var (access, integration, _, revision) = await ResolveAuthorizedRevisionAsync(
+        var (access, integration, version, revision) = await ResolveAuthorizedRevisionAsync(
             actorPrincipal,
             revisionId,
             DocumentPermissionCatalog.FilesRescan,
@@ -1279,7 +1393,7 @@ public sealed class VersionsFilesService(
         Guid revisionFileId,
         CancellationToken cancellationToken = default)
     {
-        var (access, integration, _, revision) = await ResolveAuthorizedRevisionAsync(
+        var (access, integration, version, revision) = await ResolveAuthorizedRevisionAsync(
             actorPrincipal,
             revisionId,
             DocumentPermissionCatalog.FilesDelete,

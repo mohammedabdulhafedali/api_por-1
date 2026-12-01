@@ -59,6 +59,7 @@ export function RowActionButton({
 export interface StandaloneFormPageProps {
   modeBadgeLabel?: string;
   formTitle: string;
+  headerContent?: ReactNode;
   formSubtitle?: string;
   backButtonLabel: string;
   submitButtonLabel: string;
@@ -76,6 +77,7 @@ export interface StandaloneFormPageProps {
  */
 export function StandaloneFormPage({
   formTitle,
+  headerContent,
   backButtonLabel,
   submitButtonLabel,
   cancelButtonLabel,
@@ -95,11 +97,12 @@ export function StandaloneFormPage({
     <section className="standalone-editor-page editor-page" aria-labelledby="standalone-form-heading">
       <form className="surface-card editor-form-card editor-card" onSubmit={handleFormSubmit} noValidate>
         <div className="editor-card-header editor-card-top">
-          <div className="editor-header-main">
+          <div className={headerContent ? 'editor-header-main editor-header-main--with-content' : 'editor-header-main'}>
             <BackIconButton label={backButtonLabel} onClick={onBack} />
             <h2 id="standalone-form-heading" className="card-title heading-font">
               <b>{formTitle}</b>
             </h2>
+            {headerContent}
           </div>
         </div>
 

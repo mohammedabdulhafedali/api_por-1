@@ -720,12 +720,14 @@ export function ChangeTypesAndPoliciesPage({
             required
             error={nameError}
           >
-            <TextInput
-              id="change-config-name"
-              value={nameInput}
-              hasError={Boolean(nameError)}
-              onChange={(e) => setNameInput(e.target.value)}
-            />
+            <div style={{ maxWidth: 540 }}>
+              <TextInput
+                id="change-config-name"
+                value={nameInput}
+                hasError={Boolean(nameError)}
+                onChange={(e) => setNameInput(e.target.value)}
+              />
+            </div>
           </FormField>
 
           {tab === 'types' ? (
@@ -739,19 +741,21 @@ export function ChangeTypesAndPoliciesPage({
                 required
                 error={relationError}
               >
-                <SelectInput
-                  id="change-type-route"
-                  value={selectedRouteId}
-                  hasError={Boolean(relationError)}
-                  onChange={(e) => setSelectedRouteId(e.target.value)}
-                  options={[
-                    { value: '', label: c.selectRoute },
-                    ...routeOptions.map((r) => ({
-                      value: r.id,
-                      label: `${r.name} (${c.stagesBadge(r.stageCount)})`,
-                    })),
-                  ]}
-                />
+                <div style={{ maxWidth: 540 }}>
+                  <SelectInput
+                    id="change-type-route"
+                    value={selectedRouteId}
+                    hasError={Boolean(relationError)}
+                    onChange={(e) => setSelectedRouteId(e.target.value)}
+                    options={[
+                      { value: '', label: c.selectRoute },
+                      ...routeOptions.map((r) => ({
+                        value: r.id,
+                        label: `${r.name} (${c.stagesBadge(r.stageCount)})`,
+                      })),
+                    ]}
+                  />
+                </div>
               </FormField>
             </>
           ) : (
@@ -765,23 +769,58 @@ export function ChangeTypesAndPoliciesPage({
                 {activeTypeOptions.length === 0 ? (
                   <p className="form-error-text">{c.noTypesNotice}</p>
                 ) : (
-                  <div className="badge-wrap-list" style={{ gap: 10 }}>
-                    {activeTypeOptions.map((ct) => (
-                      <label
-                        key={ct.id}
-                        className="checkbox-inline"
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={selectedTypeIds.has(ct.id)}
-                          onChange={() => togglePolicyType(ct.id)}
-                        />
-                        <span>
-                          {ct.name} ({ct.routeName})
-                        </span>
-                      </label>
-                    ))}
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
+                      gap: '10px 14px',
+                      maxWidth: 780,
+                      marginTop: 6,
+                    }}
+                  >
+                    {activeTypeOptions.map((ct) => {
+                      const isSelected = selectedTypeIds.has(ct.id);
+                      return (
+                        <label
+                          key={ct.id}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 12,
+                            padding: '10px 14px',
+                            borderRadius: 8,
+                            border: `1px solid ${isSelected ? 'var(--primary, #3b82f6)' : 'var(--border-color, #334155)'}`,
+                            backgroundColor: isSelected
+                              ? 'color-mix(in srgb, var(--primary, #3b82f6) 12%, var(--bg-card, #1e293b))'
+                              : 'var(--bg-card, #1e293b)',
+                            cursor: 'pointer',
+                            transition: 'all 0.15s ease',
+                            userSelect: 'none',
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => togglePolicyType(ct.id)}
+                            style={{
+                              width: 18,
+                              height: 18,
+                              accentColor: 'var(--primary, #3b82f6)',
+                              cursor: 'pointer',
+                              flexShrink: 0,
+                            }}
+                          />
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                            <span style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-main, #f8fafc)' }}>
+                              {ct.name}
+                            </span>
+                            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted, #94a3b8)' }}>
+                              {c.routeLabel}: {ct.routeName}
+                            </span>
+                          </div>
+                        </label>
+                      );
+                    })}
                   </div>
                 )}
               </FormField>

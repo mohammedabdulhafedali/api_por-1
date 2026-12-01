@@ -294,8 +294,9 @@ public sealed class IntegrationManagementService(
             : await (
                 from p in dbContext.Publications.AsNoTracking()
                 join rev in dbContext.DocumentRevisions.AsNoTracking() on p.RevisionId equals rev.Id
-                where versionIds.Contains(rev.ApiVersionId)
-                select p.Id)
+                where versionIds.Contains(rev.ApiVersionId) && p.State == "PUBLISHED"
+                select p.RevisionId)
+                .Distinct()
                 .CountAsync(cancellationToken);
 
         var auditRows = await dbContext.AuditEvents.AsNoTracking()

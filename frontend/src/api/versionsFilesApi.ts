@@ -214,6 +214,22 @@ export async function createIntegrationVersion(
   return ensureOk<ApiVersionItem>(res, lang);
 }
 
+export async function archiveApiVersion(
+  versionId: string,
+  lang: AppLanguage
+): Promise<ApiVersionItem> {
+  const csrf = await fetchCsrfToken(lang);
+  const res = await fetch(`/api/v1/versions/${versionId}/archive`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      [csrf.headerName]: csrf.token,
+      'Accept-Language': lang,
+    },
+  });
+  return ensureOk<ApiVersionItem>(res, lang);
+}
+
 export async function getIntegrationFilesWorkspace(
   integrationId: string,
   opts: { versionId?: string; revisionId?: string } = {},

@@ -492,19 +492,6 @@ export function CompanySystemsPage({
               {canEditGrp && (
                 <>
                   <RowActionButton
-                    icon="edit"
-                    label={copy.editBtn}
-                    onClick={() => {
-                      setEditingId(row.id);
-                      setFormName(row.name);
-                      setFormDesc(row.description ?? '');
-                      setHadInitialDesc(Boolean(row.description));
-                      setFormActive(row.isActive);
-                      setNameError('');
-                      setMode('edit');
-                    }}
-                  />
-                  <RowActionButton
                     icon="power"
                     label={row.isActive ? copy.deactivateBtn : copy.activateBtn}
                     variant={row.isActive ? 'warning' : 'success'}

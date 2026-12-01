@@ -106,6 +106,8 @@ const OPERATION_LABELS: Record<string, { ar: string; en: string }> = {
   INTEGRATION_CREATED: { ar: 'إنشاء تكامل', en: 'Integration Created' },
   INTEGRATION_DELETED: { ar: 'حذف تكامل', en: 'Integration Deleted' },
   INTEGRATION_DEVELOPERS_REPLACED: { ar: 'تحديث مطوري التكامل', en: 'Integration Developers Updated' },
+  API_VERSION_CREATED: { ar: 'إنشاء إصدار API', en: 'API Version Created' },
+  API_VERSION_ARCHIVED: { ar: 'أرشفة إصدار API', en: 'API Version Archived' },
   DOCUMENT_REVISION_CREATED: { ar: 'إنشاء مراجعة وثيقة', en: 'Document Revision Created' },
   DOCUMENT_WORKING_COPY_CREATED: { ar: 'إنشاء نسخة عمل جديدة', en: 'Working Copy Created' },
   FILE_UPLOADED_CLEAN: { ar: 'رفع ملف واجتياز الفحص الأمني', en: 'File Uploaded (Clean Scan)' },
