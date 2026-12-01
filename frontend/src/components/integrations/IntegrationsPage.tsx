@@ -1422,11 +1422,12 @@ export function IntegrationsPage({
     }
   };
 
-  const openUploadFile = () => {
+  const openUploadFile = (preferredFileTypeId?: string) => {
     setFormError(null);
     setSelectedLocalFile(null);
     setFileInputResetKey((k) => k + 1);
     const firstTypeId =
+      preferredFileTypeId ??
       filesWorkspace?.selectedRevision?.requirements[0]?.fileTypeId ??
       details?.requirementRules[0]?.fileTypeId ??
       '';
@@ -3281,7 +3282,7 @@ export function IntegrationsPage({
                                         variant="primary"
                                         size="sm"
                                         disabled={submitting}
-                                        onClick={openUploadFile}
+                                        onClick={() => openUploadFile()}
                                       >
                                         {c.filesUploadBtn}
                                       </Button>
@@ -3380,49 +3381,23 @@ export function IntegrationsPage({
                             </div>
                           )}
 
-                          {/* 2. Single unified requirements strip (merged rules + live checklist) */}
-                          {filesWorkspace.selectedRevision &&
-                          filesWorkspace.selectedRevision.requirements.length > 0 ? (
-                            <details className="file-requirements" key={filesWorkspace.selectedRevision.id}>
-                              <summary>
-                                {filesWorkspace.selectedRevision.requirements.every(req => fileRequirementState(req) === 'complete')
-                                  ? (lang === 'ar' ? 'اكتملت متطلبات الملفات' : 'File requirements met')
-                                  : (lang === 'ar' ? 'متطلبات الملفات غير مستوفاة' : 'File requirements not met')}
-                                <span>{lang === 'ar' ? 'التفاصيل' : 'Details'}</span>
-                              </summary>
-                              <div className="badge-wrap-list">
-                                {filesWorkspace.selectedRevision.requirements.map((req) => {
-                                  const ruleExt = details.requirementRules.find(
-                                    (r) => r.fileTypeId === req.fileTypeId
-                                  )?.extensions;
-                                  const state = fileRequirementState(req);
-                                  const exceeds = state === 'excess';
-                                  const isDone = state === 'complete';
-                                  return (
-                                    <StatusBadge
-                                      key={req.fileTypeId}
-                                      variant={exceeds ? 'danger' : isDone ? 'success' : 'warning'}
-                                    >
-                                      {`${req.fileTypeName}${ruleExt?.length ? ` (${ruleExt.join(', ')})` : ''}: ${req.uploadedCleanCount}/${req.minCount}–${req.maxCount} (${
-                                        exceeds
-                                          ? c.reqExceedsBadge
-                                          : isDone
-                                            ? c.reqSatisfiedBadge
-                                            : c.reqMissingBadge
-                                      })`}
-                                    </StatusBadge>
-                                  );
-                                })}
-                              </div>
-                              {filesWorkspace.selectedRevision.status === 'DRAFT' &&
-                                (lang === 'ar'
-                                  ? filesWorkspace.selectedRevision.submissionBlockersAr
-                                  : filesWorkspace.selectedRevision.submissionBlockersEn
-                                )?.length ? (
+                          {/* 2. Requirements & submission blockers notice only when draft has blockers */}
+                          {filesWorkspace.selectedRevision ? (
+                            filesWorkspace.selectedRevision.status === 'DRAFT' &&
+                            (lang === 'ar'
+                              ? filesWorkspace.selectedRevision.submissionBlockersAr
+                              : filesWorkspace.selectedRevision.submissionBlockersEn
+                            )?.length ? (
+                              <div
+                                className="slot-stat-box"
+                                style={{
+                                  marginBottom: 12,
+                                  borderInlineStart: '4px solid var(--brand-gold, #c68d28)',
+                                }}
+                              >
                                 <ul
                                   style={{
-                                    marginTop: 8,
-                                    marginBottom: 0,
+                                    margin: 0,
                                     paddingInlineStart: 18,
                                     fontSize: '0.85rem',
                                   }}
@@ -3434,8 +3409,8 @@ export function IntegrationsPage({
                                     <li key={idx}>{blocker}</li>
                                   ))}
                                 </ul>
-                              ) : null}
-                            </details>
+                              </div>
+                            ) : null
                           ) : details.requirementRules.length > 0 ? (
                             <details className="file-requirements">
                               <summary>{c.requirementsChecklistTitle}</summary>
@@ -3487,24 +3462,33 @@ export function IntegrationsPage({
                             </div>
                           )}
 
-                          {/* 3. Clean uploaded files table */}
+                          {/* 3. Clean unified files + requirements table */}
                           {!filesWorkspace.selectedRevision ? (
                             <p className="card-subtitle">{c.filesNoDraftNote}</p>
-                          ) : filesWorkspace.files.length === 0 ? (
+                          ) : filesWorkspace.files.length === 0 &&
+                            filesWorkspace.selectedRevision.requirements.length === 0 ? (
                             <p className="card-subtitle">{c.filesEmptyList}</p>
                           ) : (
-                            <div className="table-scroll">
+                            <div className="table-scroll-container">
                               <table className="data-table integration-files-table">
                                 <thead>
                                   <tr>
                                     <th>{lang === 'ar' ? 'الملف' : 'File'}</th>
                                     <th>{c.colFileType}</th>
+                                    <th>{lang === 'ar' ? 'حالة المتطلب' : 'Requirement'}</th>
                                     <th>{lang === 'ar' ? 'حالة الفحص' : 'Scan Status'}</th>
                                     <th>{c.colActions}</th>
                                   </tr>
                                 </thead>
                                 <tbody>
                                   {filesWorkspace.files.map((f) => {
+                                    const req = filesWorkspace.selectedRevision?.requirements.find(
+                                      (r) => r.fileTypeId === f.fileTypeId
+                                    );
+                                    const reqState = req ? fileRequirementState(req) : null;
+                                    const reqRange = req
+                                      ? `${req.uploadedCleanCount}/${req.minCount}${req.maxCount > req.minCount ? `–${req.maxCount}` : ''}`
+                                      : '';
                                     return (
                                       <tr key={f.id}>
                                         <td>
@@ -3515,6 +3499,29 @@ export function IntegrationsPage({
                                         </td>
                                         <td>
                                           <span className="tag">{f.fileTypeName}</span>
+                                        </td>
+                                        <td>
+                                          {req ? (
+                                            <StatusBadge
+                                              variant={
+                                                reqState === 'excess'
+                                                  ? 'danger'
+                                                  : reqState === 'complete'
+                                                    ? 'success'
+                                                    : 'warning'
+                                              }
+                                            >
+                                              {`${
+                                                reqState === 'excess'
+                                                  ? c.reqExceedsBadge
+                                                  : reqState === 'complete'
+                                                    ? c.reqSatisfiedBadge
+                                                    : c.reqMissingBadge
+                                              } (${reqRange})`}
+                                            </StatusBadge>
+                                          ) : (
+                                            <span className="cr-actor-muted">—</span>
+                                          )}
                                         </td>
                                         <td>{renderScanStatusBadge(f.scanStatus)}</td>
                                         <td>
@@ -3576,6 +3583,54 @@ export function IntegrationsPage({
                                       </tr>
                                     );
                                   })}
+                                  {filesWorkspace.selectedRevision.requirements
+                                    .filter(
+                                      (req) => !filesWorkspace.files.some((f) => f.fileTypeId === req.fileTypeId)
+                                    )
+                                    .map((req) => {
+                                      const reqRange = `${req.uploadedCleanCount}/${req.minCount}${req.maxCount > req.minCount ? `–${req.maxCount}` : ''}`;
+                                      const isRequiredMissing = req.minCount > 0;
+                                      const canUploadHere =
+                                        filesWorkspace.canUploadFiles &&
+                                        (filesWorkspace.selectedRevision?.status === 'DRAFT' ||
+                                          filesWorkspace.selectedRevision?.status === 'RETURNED');
+                                      return (
+                                        <tr key={`missing-${req.fileTypeId}`}>
+                                          <td>
+                                            <span className="cr-actor-muted">
+                                              {lang === 'ar' ? 'لم يُرفع ملف بعد' : 'No file uploaded yet'}
+                                            </span>
+                                          </td>
+                                          <td>
+                                            <span className="tag">{req.fileTypeName}</span>
+                                          </td>
+                                          <td>
+                                            <StatusBadge variant={isRequiredMissing ? 'warning' : 'neutral'}>
+                                              {isRequiredMissing
+                                                ? `${c.reqMissingBadge} (${reqRange})`
+                                                : `${lang === 'ar' ? 'اختياري' : 'Optional'} (${reqRange})`}
+                                            </StatusBadge>
+                                          </td>
+                                          <td>
+                                            <span className="cr-actor-muted">—</span>
+                                          </td>
+                                          <td>
+                                            {canUploadHere ? (
+                                              <Button
+                                                variant="primary"
+                                                size="sm"
+                                                disabled={submitting}
+                                                onClick={() => openUploadFile(req.fileTypeId)}
+                                              >
+                                                {c.filesUploadBtn}
+                                              </Button>
+                                            ) : (
+                                              <span className="cr-actor-muted">—</span>
+                                            )}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
                                 </tbody>
                               </table>
                             </div>

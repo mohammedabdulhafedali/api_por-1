@@ -470,15 +470,13 @@ describe('Sprint S09 Revisions (UI-11 / V05-V06), Verified Download (V07) & Word
     ));
   });
 
-  it('shows approved revision actions directly and expands file requirements on demand', async () => {
+  it('shows approved revision actions directly and shows requirement status in files table', async () => {
     renderWorkspace('APPROVED');
     fireEvent.click(await screen.findByRole('button', { name: 'التفاصيل' }));
-    const requirements = await screen.findByText('اكتملت متطلبات الملفات');
-    expect(requirements.closest('details')).not.toHaveAttribute('open');
+    expect(await screen.findByRole('columnheader', { name: 'حالة المتطلب' })).toBeVisible();
+    expect(screen.getAllByText(/مكتمل/).length).toBeGreaterThan(0);
     expect(screen.getAllByRole('link', { name: 'تنزيل' })).toHaveLength(2);
     expect(screen.getByText(/نسخة التوثيق #1 · معتمدة · للقراءة فقط/)).toBeVisible();
-    fireEvent.click(requirements);
-    expect(requirements.closest('details')).toHaveAttribute('open');
     expect(screen.queryByText(/إجراءات النسخة/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /سجل الاعتماد/ })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'إنشاء مسودة توثيق جديدة' }));
@@ -493,8 +491,8 @@ describe('Sprint S09 Revisions (UI-11 / V05-V06), Verified Download (V07) & Word
     const filesTabBtn = await screen.findByRole('button', { name: 'الملفات' });
     fireEvent.click(filesTabBtn);
 
-    // Checklist shows 1/1-2 (مكتمل) & V07 verified download click
-    expect(await screen.findByText(/اكتملت متطلبات الملفات/i)).toBeInTheDocument();
+    // Checklist column shows مكتمل & V07 verified download click
+    expect((await screen.findAllByText(/مكتمل/)).length).toBeGreaterThan(0);
     const dlLinks = await screen.findAllByRole('link', { name: 'تنزيل' });
     expect(dlLinks[0]).toHaveAttribute('href', '/api/v1/revisions/rev-s09-1/files/rfile-spec/download');
     fireEvent.click(dlLinks[0]);
