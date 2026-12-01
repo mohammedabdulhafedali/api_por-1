@@ -30,6 +30,7 @@ import {
   uploadRevisionFile,
 } from '../../api/versionsFilesApi';
 import { GovernanceCertificateModal } from './GovernanceCertificateModal';
+import { RevisionFilePreviewModal } from './RevisionFilePreviewModal';
 import {
   getWorkflowHistory,
   getWorkflowInbox,
@@ -918,6 +919,7 @@ export function IntegrationsPage({
   const [publishRevisionId, setPublishRevisionId] = useState('');
   const [publishSelectedFileIds, setPublishSelectedFileIds] = useState<Set<string>>(new Set());
   const [certificateRevisionId, setCertificateRevisionId] = useState<string | null>(null);
+  const [previewTargetFile, setPreviewTargetFile] = useState<RevisionFileItem | null>(null);
 
   const handleApiError = useCallback(
     (err: unknown, fallbackTitle: string) => {
@@ -1385,17 +1387,54 @@ export function IntegrationsPage({
     });
   };
 
+  const isRevisionInFlightStatus = (status: string): boolean =>
+    status === 'DRAFT' ||
+    status === 'RETURNED' ||
+    status === 'SUBMITTED' ||
+    status === 'IN_REVIEW';
+
+  const getEligibleWorkingCopyBaseRevisions = (
+    revisions: DocumentRevisionItem[]
+  ): DocumentRevisionItem[] => {
+    if (revisions.some((r) => isRevisionInFlightStatus(r.status))) {
+      return [];
+    }
+    const approvedSorted = revisions
+      .filter((r) => r.status === 'APPROVED')
+      .sort((a, b) => b.revisionNumber - a.revisionNumber);
+    const latestApproved = approvedSorted[0];
+    if (!latestApproved) {
+      return [];
+    }
+    const alreadyHasSuccessor = revisions.some(
+      (child) => child.baseRevisionId === latestApproved.id && child.status !== 'REJECTED'
+    );
+    return alreadyHasSuccessor ? [] : [latestApproved];
+  };
+
+  const canRevisionOpenWorkingCopy = (
+    revisions: DocumentRevisionItem[],
+    revisionId: string
+  ): boolean =>
+    getEligibleWorkingCopyBaseRevisions(revisions).some((r) => r.id === revisionId);
+
   const openCreateWorkingCopy = (preferredBaseId?: string) => {
     setFormError(null);
-    const approvedRevs = (filesWorkspace?.revisions ?? []).filter((r) => r.status === 'APPROVED');
+    const allRevs = filesWorkspace?.revisions ?? [];
+    const approvedRevs = getEligibleWorkingCopyBaseRevisions(allRevs);
     const chosenBaseId =
       preferredBaseId && approvedRevs.some((r) => r.id === preferredBaseId)
         ? preferredBaseId
         : approvedRevs[0]?.id ?? '';
     setWorkingCopyBaseRevisionId(chosenBaseId);
 
+    const usedCrIds = new Set(
+      allRevs.map((r) => r.changeRequestId).filter((id): id is string => Boolean(id))
+    );
     const matchingCrs = (filesWorkspace?.approvedChangeRequests ?? []).filter(
-      (cr) => !chosenBaseId || cr.sourceRevisionId === chosenBaseId
+      (cr) =>
+        !usedCrIds.has(cr.id) &&
+        (!chosenBaseId || cr.sourceRevisionId === chosenBaseId)
     );
     setWorkingCopyChangeRequestId(matchingCrs[0]?.id ?? '');
     setMode('create-working-copy');
@@ -2138,9 +2177,16 @@ export function IntegrationsPage({
           onSubmit={() => void handleCreateWorkingCopySubmit()}
         >
           {(() => {
-            const approvedRevs = filesWorkspace.revisions.filter((r) => r.status === 'APPROVED');
+            const approvedRevs = getEligibleWorkingCopyBaseRevisions(filesWorkspace.revisions);
+            const usedCrIds = new Set(
+              filesWorkspace.revisions
+                .map((r) => r.changeRequestId)
+                .filter((id): id is string => Boolean(id))
+            );
             const matchingCrs = (filesWorkspace.approvedChangeRequests ?? []).filter(
-              (cr) => !workingCopyBaseRevisionId || cr.sourceRevisionId === workingCopyBaseRevisionId
+              (cr) =>
+                !usedCrIds.has(cr.id) &&
+                (!workingCopyBaseRevisionId || cr.sourceRevisionId === workingCopyBaseRevisionId)
             );
             const selectedCr = matchingCrs.find((cr) => cr.id === workingCopyChangeRequestId) ?? null;
 
@@ -2950,18 +2996,17 @@ export function IntegrationsPage({
                                     {lang === 'ar' ? 'سجل الاعتماد (PDF / Word)' : 'Governance Record (PDF / Word)'}
                                   </Button>
                                   {filesWorkspace.canCreateWorkingCopy &&
-                                    filesWorkspace.revisions.some((r) => r.status === 'APPROVED') &&
-                                    !filesWorkspace.revisions.some((r) => r.status === 'DRAFT') && (
+                                    filesWorkspace.selectedRevision &&
+                                    canRevisionOpenWorkingCopy(
+                                      filesWorkspace.revisions,
+                                      filesWorkspace.selectedRevision.id
+                                    ) && (
                                       <Button
                                         variant="secondary"
                                         size="sm"
                                         disabled={submitting}
                                         onClick={() =>
-                                          openCreateWorkingCopy(
-                                            filesWorkspace.selectedRevision?.status === 'APPROVED'
-                                              ? filesWorkspace.selectedRevision.id
-                                              : undefined
-                                          )
+                                          openCreateWorkingCopy(filesWorkspace.selectedRevision!.id)
                                         }
                                       >
                                         {c.createWorkingCopyBtn}
@@ -2970,7 +3015,8 @@ export function IntegrationsPage({
                                 </>
                               ) : (
                                 filesWorkspace.canCreateDraftRevision &&
-                                selectedWorkspaceVersionId && (
+                                selectedWorkspaceVersionId &&
+                                !filesWorkspace.revisions.some((r) => r.status !== 'REJECTED') && (
                                   <Button
                                     variant="primary"
                                     size="sm"
@@ -3145,6 +3191,23 @@ export function IntegrationsPage({
                                                   {c.rescanBtn}
                                                 </Button>
                                               )}
+                                            {f.isAvailableForUse && (
+                                              <Button
+                                                variant={previewTargetFile?.id === f.id ? 'primary' : 'outline'}
+                                                size="sm"
+                                                onClick={() =>
+                                                  setPreviewTargetFile((curr) => (curr?.id === f.id ? null : f))
+                                                }
+                                              >
+                                                {previewTargetFile?.id === f.id
+                                                  ? lang === 'ar'
+                                                    ? 'إخفاء المعاينة'
+                                                    : 'Hide Preview'
+                                                  : lang === 'ar'
+                                                    ? 'معاينة'
+                                                    : 'Preview'}
+                                              </Button>
+                                            )}
                                             {f.isAvailableForUse && filesWorkspace.canDownloadFiles && (
                                               <a
                                                 className="btn btn-outline btn-sm"
@@ -3178,6 +3241,16 @@ export function IntegrationsPage({
                               </table>
                             </div>
                           )}
+
+                          {previewTargetFile &&
+                            filesWorkspace.files.some((f) => f.id === previewTargetFile.id) && (
+                              <RevisionFilePreviewModal
+                                file={previewTargetFile}
+                                canDownload={Boolean(filesWorkspace?.canDownloadFiles)}
+                                lang={lang}
+                                onClose={() => setPreviewTargetFile(null)}
+                              />
+                            )}
                         </>
                       )
                     ) : null
@@ -3259,8 +3332,7 @@ export function IntegrationsPage({
                             </div>
                           )}
                           {filesWorkspace.canCreateWorkingCopy &&
-                            filesWorkspace.revisions.some((r) => r.status === 'APPROVED') &&
-                            !filesWorkspace.revisions.some((r) => r.status === 'DRAFT') && (
+                            getEligibleWorkingCopyBaseRevisions(filesWorkspace.revisions).length > 0 && (
                               <Button
                                 variant="secondary"
                                 size="sm"
@@ -3371,9 +3443,8 @@ export function IntegrationsPage({
                                           {c.submitRevisionBtn}
                                         </Button>
                                       )}
-                                    {rev.status === 'APPROVED' &&
-                                      filesWorkspace.canCreateWorkingCopy &&
-                                      !filesWorkspace.revisions.some((r) => r.status === 'DRAFT') && (
+                                    {filesWorkspace.canCreateWorkingCopy &&
+                                      canRevisionOpenWorkingCopy(filesWorkspace.revisions, rev.id) && (
                                         <Button
                                           variant="secondary"
                                           size="sm"

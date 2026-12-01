@@ -435,6 +435,84 @@ export function getRevisionFileDownloadUrl(revisionId: string, fileId: string): 
   return `/api/v1/revisions/${revisionId}/files/${fileId}/download`;
 }
 
+export interface FilePreviewTableDto {
+  title?: string | null;
+  rows: string[][];
+}
+
+export interface DocxPreviewBlockDto {
+  kind: 'HEADING' | 'PARAGRAPH' | 'TABLE' | 'IMAGE' | string;
+  text?: string | null;
+  headingLevel?: number | null;
+  isListItem: boolean;
+  imageDataUrl?: string | null;
+  tableRows?: string[][] | null;
+}
+
+export interface ZipEntryPreviewDto {
+  path: string;
+  extension: string;
+  sizeBytes: number;
+  compressedBytes: number;
+}
+
+export interface RevisionFilePreviewDto {
+  fileId: string;
+  revisionId: string;
+  fileName: string;
+  catalogCode: string;
+  fileTypeName: string;
+  sizeBytes: number;
+  mediaType?: string | null;
+  previewKind: 'PDF' | 'TEXT' | 'DOCX' | 'XLSX' | 'ZIP' | string;
+  textContent?: string | null;
+  isTruncated: boolean;
+  paragraphs: string[];
+  tables: FilePreviewTableDto[];
+  zipEntries: ZipEntryPreviewDto[];
+  docxBlocks?: DocxPreviewBlockDto[] | null;
+  traceId?: string;
+}
+
+export async function getRevisionFilePreview(
+  revisionId: string,
+  fileId: string,
+  lang: AppLanguage
+): Promise<RevisionFilePreviewDto> {
+  const res = await fetch(`/api/v1/revisions/${revisionId}/files/${fileId}/preview`, {
+    method: 'GET',
+    credentials: 'include',
+    headers: { 'Accept-Language': lang },
+  });
+  return ensureOk<RevisionFilePreviewDto>(res, lang);
+}
+
+export async function fetchRevisionFileRawBuffer(
+  revisionId: string,
+  fileId: string,
+  lang: AppLanguage
+): Promise<ArrayBuffer> {
+  const res = await fetch(`/api/v1/revisions/${revisionId}/files/${fileId}/preview-raw`, {
+    method: 'GET',
+    credentials: 'include',
+    headers: { 'Accept-Language': lang },
+  });
+  if (!res.ok) {
+    throw await parseProblemError(res, lang);
+  }
+  return await res.arrayBuffer();
+}
+
+export async function fetchRevisionFilePreviewBlobUrl(
+  revisionId: string,
+  fileId: string,
+  lang: AppLanguage
+): Promise<string> {
+  const buf = await fetchRevisionFileRawBuffer(revisionId, fileId, lang);
+  const pdfBlob = new Blob([buf], { type: 'application/pdf' });
+  return URL.createObjectURL(pdfBlob);
+}
+
 export function getRevisionPackageDownloadUrl(revisionId: string): string {
   return `/api/v1/revisions/${revisionId}/files/download-package`;
 }
