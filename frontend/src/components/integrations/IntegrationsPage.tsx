@@ -138,6 +138,13 @@ const revisionLabels: Record<string, [string, string]> = {
   SUPERSEDED: ['مستبدلة', 'Superseded'],
 };
 
+function formatUsageDate(value: string, lang: AppLanguage) {
+  return new Date(value).toLocaleString(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', {
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+  });
+}
+
 const COPY = {
   ar: {
     pageTitle: 'التكاملات',
@@ -1873,7 +1880,7 @@ export function IntegrationsPage({
   };
 
   const handleSaveConsumerVersion = async () => {
-    if (!details || !selectedConsumerVerId) return;
+    if (!details || !selectedConsumerVerId || submitting || selectedConsumerVerId === consumerVersionData?.activeUsage?.apiVersionId) return;
     setSubmitting(true);
     try {
       const updated = await setIntegrationConsumerVersion(details.summary.id, selectedConsumerVerId, lang);
@@ -4260,18 +4267,30 @@ export function IntegrationsPage({
                                   ? `سجل اعتماد الإصدار النشط (${consumerVersionData.history.length})`
                                   : `Active Version History (${consumerVersionData.history.length})`}
                               </summary>
-                              <div style={{ display: 'grid', gap: 4, fontSize: 12.5, paddingTop: 4 }}>
-                                {consumerVersionData.history.map((h) => (
-                                  <div key={h.id} style={{ color: 'var(--text-muted)' }}>
-                                    <code className="ltr-code">{h.versionLabel}</code>
-                                    {' — '}
-                                    {h.assignedByName}
-                                    {' · '}
-                                    <code className="ltr-code">
-                                      {new Date(h.validFrom).toLocaleString(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US')}
-                                    </code>
-                                  </div>
-                                ))}
+                              <div className="consumer-version-history-scroll">
+                                <table className="data-table consumer-version-history-table" aria-label={lang === 'ar' ? 'سجل تغييرات الإصدار المستخدم' : 'Consumer version change history'}>
+                                  <thead>
+                                    <tr>
+                                      <th>{c.filesSelectVersionLabel}</th>
+                                      <th>{lang === 'ar' ? 'اعتمده' : 'Assigned by'}</th>
+                                      <th>{lang === 'ar' ? 'من (التوقيت المحلي)' : 'From (local time)'}</th>
+                                      <th>{lang === 'ar' ? 'إلى' : 'Until'}</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {consumerVersionData.history.map((h) => (
+                                      <tr key={h.id}>
+                                        <td><bdi dir="ltr">{h.versionLabel}</bdi></td>
+                                        <td>{h.assignedByName}</td>
+                                        <td><time dateTime={h.validFrom}><bdi dir="ltr">{formatUsageDate(h.validFrom, lang)}</bdi></time></td>
+                                        <td>{h.validTo
+                                          ? <time dateTime={h.validTo}><bdi dir="ltr">{formatUsageDate(h.validTo, lang)}</bdi></time>
+                                          : <StatusBadge variant="success">{lang === 'ar' ? 'المستخدم حاليًا' : 'Currently in use'}</StatusBadge>}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
                               </div>
                             </details>
                           )}

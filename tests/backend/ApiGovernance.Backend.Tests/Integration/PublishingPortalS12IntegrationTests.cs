@@ -537,6 +537,18 @@ public sealed class PublishingPortalS12IntegrationTests
             Assert.Equal(2, historyArr.Count);
             Assert.Single(historyArr, h => h.GetProperty("validTo").ValueKind == JsonValueKind.Null);
 
+            // Retrying the same assignment, including concurrent retries, must preserve history.
+            var activeUsageId = usageDoc.RootElement.GetProperty("activeUsage").GetProperty("id").GetGuid();
+            var repeatedAssignments = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ =>
+                SendJsonAsync(pubClient, pubCsrf, HttpMethod.Put,
+                    $"/api/v1/integrations/{intAId}/consumer-version", new { apiVersionId = v2Id })));
+            foreach (var repeated in repeatedAssignments)
+            {
+                Assert.Equal(HttpStatusCode.OK, repeated.Status);
+                Assert.Equal(activeUsageId, repeated.Doc!.RootElement.GetProperty("activeUsage").GetProperty("id").GetGuid());
+                Assert.Equal(2, repeated.Doc.RootElement.GetProperty("history").GetArrayLength());
+            }
+
             // P04 Portal Scoping: Staff user without ConsumerEntityId is rejected (403)
             Assert.Equal(HttpStatusCode.Forbidden, (await SendJsonAsync(pubClient, pubCsrf, HttpMethod.Get, "/api/v1/portal/integrations")).Status);
 

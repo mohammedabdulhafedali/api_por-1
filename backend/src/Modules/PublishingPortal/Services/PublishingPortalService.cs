@@ -414,6 +414,10 @@ public sealed class PublishingPortalService(
             "CONSUMER_VERSION_UPDATE_DENIED",
             cancellationToken);
 
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM integrations WHERE id = {integration.Id} FOR UPDATE", cancellationToken);
+
         var version = await dbContext.ApiVersions
             .AsNoTracking()
             .FirstOrDefaultAsync(v => v.Id == request.ApiVersionId && v.IntegrationId == integration.Id, cancellationToken);
@@ -442,9 +446,15 @@ public sealed class PublishingPortalService(
                 messageEn: $"API version '{version.VersionLabel}' cannot be set as active consumer version without an active PUBLISHED publication.");
         }
 
-        var now = DateTimeOffset.UtcNow;
+        var currentUsage = await dbContext.ConsumerVersionUsage.AsNoTracking()
+            .SingleOrDefaultAsync(u => u.IntegrationId == integration.Id && u.ValidTo == null, cancellationToken);
+        if (currentUsage?.ApiVersionId == version.Id)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return await GetConsumerVersionAsync(actorPrincipal, integrationId, traceId, cancellationToken);
+        }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var now = DateTimeOffset.UtcNow;
 
         // Close any active row first so partial unique index ux_consumer_version_usage_active_integration_id remains satisfied.
         await dbContext.ConsumerVersionUsage
