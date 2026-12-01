@@ -457,6 +457,12 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("requested_by");
 
+                    b.Property<bool>("RequiresNewApiVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("requires_new_api_version");
+
                     b.Property<Guid>("SourceRevisionId")
                         .HasColumnType("uuid")
                         .HasColumnName("source_revision_id");
@@ -466,6 +472,11 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("status");
+
+                    b.Property<string>("TargetVersionLabel")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("target_version_label");
 
                     b.HasKey("Id")
                         .HasName("pk_change_requests");

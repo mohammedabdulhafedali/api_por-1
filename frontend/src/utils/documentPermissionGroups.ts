@@ -7,7 +7,6 @@ export const DOCUMENT_GROUPS = [
       'doc.view',
       'doc.edit',
       'doc.delete',
-      'doc.access.manage',
       'doc.manage_integration',
       'doc.files.view',
       'doc.files.download',
@@ -56,13 +55,6 @@ export const DOCUMENT_SCREEN_GROUPS = [
     ar: 'بيانات الوثيقة',
     en: 'Document Details',
     codes: ['doc.view', 'doc.edit', 'doc.delete'],
-  },
-  {
-    id: 'access',
-    section: 'documents',
-    ar: 'إدارة الوصول',
-    en: 'Access Control',
-    codes: ['doc.access.manage'],
   },
   {
     id: 'integration',

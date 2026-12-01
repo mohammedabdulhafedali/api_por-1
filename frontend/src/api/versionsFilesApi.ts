@@ -12,6 +12,8 @@ export interface ApiVersionItem {
   createdAt: string;
   revisionsCount: number;
   latestRevisionStatus?: string | null;
+  hasApprovedRevision?: boolean;
+  createdRevisionId?: string | null;
 }
 
 export interface IntegrationVersionsResponse {
@@ -23,6 +25,7 @@ export interface IntegrationVersionsResponse {
   consumerName: string;
   apiGroupName: string;
   canCreateVersion: boolean;
+  canArchiveVersion?: boolean;
   isCurrentUserAssignedDeveloper: boolean;
   versions: ApiVersionItem[];
 }
@@ -198,7 +201,8 @@ export async function listIntegrationVersions(
 export async function createIntegrationVersion(
   integrationId: string,
   versionLabel: string,
-  lang: AppLanguage
+  lang: AppLanguage,
+  changeRequestId?: string
 ): Promise<ApiVersionItem> {
   const csrf = await fetchCsrfToken(lang);
   const res = await fetch(`/api/v1/integrations/${integrationId}/versions`, {
@@ -209,7 +213,11 @@ export async function createIntegrationVersion(
       [csrf.headerName]: csrf.token,
       'Accept-Language': lang,
     },
-    body: JSON.stringify({ versionLabel }),
+    body: JSON.stringify(
+      changeRequestId
+        ? { versionLabel, changeRequestId }
+        : { versionLabel }
+    ),
   });
   return ensureOk<ApiVersionItem>(res, lang);
 }

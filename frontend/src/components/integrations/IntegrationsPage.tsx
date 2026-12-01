@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiProblemError, BlockingDependencyGroup } from '../../api/authApi';
 import {
   EligibleIntegrationDocument,
@@ -18,6 +18,7 @@ import {
   deleteDraftRevisionFile,
   downloadBinaryFileVerified,
   getIntegrationFilesWorkspace,
+  getRevisionDetails,
   getRevisionFileDownloadUrl,
   getRevisionPackageDownloadUrl,
   IntegrationFilesWorkspaceResponse,
@@ -47,6 +48,7 @@ import {
 import {
   ChangeRequestItem,
   createChangeRequest,
+  getChangeRequestDetails,
   getIntegrationChangeRequests,
   getMyNotifications,
   IntegrationChangeRequestsWorkspaceResponse,
@@ -65,6 +67,11 @@ import {
   withdrawPublication,
 } from '../../api/publishingPortalApi';
 import { AppLanguage, UI_STRINGS } from '../../constants/uiBaseline';
+import {
+  formatLocalDateTime,
+  getAuditOperationLabel,
+  getAuditResultLabel,
+} from '../../utils/auditLabels';
 import {
   BackIconButton,
   Button,
@@ -88,6 +95,11 @@ interface IntegrationsPageProps {
   lang: AppLanguage;
   permissions: string[];
   initialMode?: 'list' | 'create';
+  notificationTarget?: {
+    resourceKind: string;
+    resourceId: string;
+    nonce: number;
+  } | null;
   onSessionExpired: () => void;
 }
 
@@ -131,7 +143,7 @@ const revisionLabels: Record<string, [string, string]> = {
   REJECTED: ['مرفوضة', 'Rejected'],
   ACTIVE: ['قيد المراجعة', 'Active'],
   PENDING: ['بانتظار المراجعة', 'Pending'],
-  SKIPPED: ['متجاوزة', 'Skipped'],
+  SKIPPED: ['أُغلقت تلقائيًا', 'Closed Automatically'],
   CANCELLED: ['ملغاة', 'Cancelled'],
   APPROVE: ['موافقة', 'Approve'],
   RETURN: ['إعادة للتعديل', 'Return'],
@@ -139,11 +151,11 @@ const revisionLabels: Record<string, [string, string]> = {
   SUPERSEDED: ['مستبدلة', 'Superseded'],
 };
 
-function formatUsageDate(value: string, lang: AppLanguage) {
-  return new Date(value).toLocaleString(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', {
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-  });
+function formatUsageDate(value: string) {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} · ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
 const COPY = {
@@ -831,6 +843,7 @@ export function IntegrationsPage({
   lang,
   permissions,
   initialMode = 'list',
+  notificationTarget = null,
   onSessionExpired,
 }: IntegrationsPageProps) {
   const c = COPY[lang];
@@ -841,11 +854,13 @@ export function IntegrationsPage({
   const canDeleteGlobal = permSet.has('integrations.delete');
   const canViewVersionsGlobal = permSet.has('versions.view');
   const canViewFilesGlobal = permSet.has('files.view');
+  const canViewRevisionsGlobal = permSet.has('revisions.view');
   const canViewWorkflowsGlobal = permSet.has('workflows.view');
   const canDecideWorkflowsGlobal = permSet.has('workflows.decide');
   const canViewChangesGlobal = permSet.has('changes.view');
   const canViewPublicationsGlobal = permSet.has('publications.view');
   const canViewConsumerUsageGlobal = permSet.has('versions.usage.view');
+  const canViewAuditGlobal = permSet.has('audit.view');
 
   const [mode, setMode] = useState<PageMode>(initialMode);
   useEffect(() => {
@@ -872,6 +887,9 @@ export function IntegrationsPage({
   // S08 / S09 Versions, Revisions & Files workspace state
   const [versionsData, setVersionsData] = useState<IntegrationVersionsResponse | null>(null);
   const [versionsLoading, setVersionsLoading] = useState(false);
+  const [expandedVersionId, setExpandedVersionId] = useState<string | null>(null);
+  const [expandedVersionRevisions, setExpandedVersionRevisions] = useState<DocumentRevisionItem[]>([]);
+  const [expandedRevisionsLoading, setExpandedRevisionsLoading] = useState(false);
   const [filesWorkspace, setFilesWorkspace] = useState<IntegrationFilesWorkspaceResponse | null>(null);
   const fileRevision = filesWorkspace?.selectedRevision;
   const fileStatusLabel = (status: string) => revisionLabels[status]?.[lang === 'ar' ? 0 : 1] ?? status;
@@ -910,7 +928,10 @@ export function IntegrationsPage({
   const [crChangeTypeId, setCrChangeTypeId] = useState('');
   const [crReason, setCrReason] = useState('');
   const [crConsumerImpact, setCrConsumerImpact] = useState('');
+  const [crRequiresNewApiVersion, setCrRequiresNewApiVersion] = useState(false);
+  const [crTargetVersionLabel, setCrTargetVersionLabel] = useState('');
   const [crSelectedFileIds, setCrSelectedFileIds] = useState<Set<string>>(new Set());
+  const [expandedCrIds, setExpandedCrIds] = useState<Record<string, boolean>>({});
   const [notificationsData, setNotificationsData] = useState<NotificationsListResponse | null>(null);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   // S12 P01-P03 Publishing & Consumer Version Usage state
@@ -930,6 +951,12 @@ export function IntegrationsPage({
   const [publishSelectedFileIds, setPublishSelectedFileIds] = useState<Set<string>>(new Set());
   const [certificateRevisionId, setCertificateRevisionId] = useState<string | null>(null);
   const [previewTargetFile, setPreviewTargetFile] = useState<RevisionFileItem | null>(null);
+  const [createLookupsError, setCreateLookupsError] = useState<string | null>(null);
+  const [versionsTabError, setVersionsTabError] = useState<{ message: string; isForbidden: boolean } | null>(null);
+  const [filesTabError, setFilesTabError] = useState<{ message: string; isForbidden: boolean } | null>(null);
+  const [workflowTabError, setWorkflowTabError] = useState<{ message: string; isForbidden: boolean } | null>(null);
+  const [changesTabError, setChangesTabError] = useState<{ message: string; isForbidden: boolean } | null>(null);
+  const [publishingTabError, setPublishingTabError] = useState<{ message: string; isForbidden: boolean } | null>(null);
 
   const handleApiError = useCallback(
     (err: unknown, fallbackTitle: string) => {
@@ -974,14 +1001,27 @@ export function IntegrationsPage({
 
   const loadCreateLookups = useCallback(async () => {
     if (!canCreateGlobal) return;
+    setCreateLookupsError(null);
     try {
       const docs = await listEligibleIntegrationDocuments(lang);
       setEligibleDocs(docs);
       setSelectedDocId((prev) => prev || docs[0]?.documentId || '');
-    } catch {
-      // Secondary load failures surface on save attempt
+    } catch (err) {
+      if (err instanceof ApiProblemError && err.status === 401) {
+        onSessionExpired();
+        return;
+      }
+      if (err instanceof ApiProblemError && err.status === 403) {
+        setCreateLookupsError(
+          lang === 'ar'
+            ? 'ليس لديك صلاحية استعراض وثائق API المتاحة لإنشاء تكامل.'
+            : 'You do not have permission to view eligible API documents.'
+        );
+        return;
+      }
+      setCreateLookupsError(err instanceof Error ? err.message : null);
     }
-  }, [canCreateGlobal, lang]);
+  }, [canCreateGlobal, lang, onSessionExpired]);
 
   useEffect(() => {
     void loadIntegrations();
@@ -997,29 +1037,64 @@ export function IntegrationsPage({
     setMode('create');
   };
 
+  const toTabErrorState = useCallback(
+    (err: unknown, forbiddenAr: string, forbiddenEn: string): { message: string; isForbidden: boolean } | null => {
+      if (err instanceof ApiProblemError && err.status === 401) {
+        onSessionExpired();
+        return null;
+      }
+      if (err instanceof ApiProblemError && err.status === 403) {
+        return {
+          message: err.message || (lang === 'ar' ? forbiddenAr : forbiddenEn),
+          isForbidden: true,
+        };
+      }
+      return {
+        message: err instanceof Error ? err.message : lang === 'ar' ? 'تعذر تحميل البيانات.' : 'Failed to load data.',
+        isForbidden: false,
+      };
+    },
+    [lang, onSessionExpired]
+  );
+
   const loadVersionsTab = useCallback(
     async (integrationId: string) => {
       if (!canViewVersionsGlobal) {
         setVersionsData(null);
+        setVersionsTabError(null);
         return;
       }
       setVersionsLoading(true);
+      setVersionsTabError(null);
       try {
-        const [res, publications] = await Promise.all([
+        const [res, publications, usage] = await Promise.all([
           listIntegrationVersions(integrationId, lang),
           canViewPublicationsGlobal
             ? getIntegrationPublications(integrationId, lang).catch(() => null)
             : Promise.resolve(null),
+          canViewConsumerUsageGlobal
+            ? getIntegrationConsumerVersion(integrationId, lang).catch(() => null)
+            : Promise.resolve(null),
         ]);
         setVersionsData(res);
         setPublicationsData(publications);
-      } catch {
+        if (usage) {
+          setConsumerVersionData(usage);
+        }
+      } catch (err) {
         setVersionsData(null);
+        setVersionsTabError(
+          toTabErrorState(
+            err,
+            'حسابك لا يملك صلاحية استعراض إصدارات هذا التكامل.',
+            'Your account does not have permission to view versions for this integration.'
+          )
+        );
       } finally {
         setVersionsLoading(false);
       }
     },
-    [canViewVersionsGlobal, canViewPublicationsGlobal, lang]
+    [canViewConsumerUsageGlobal, canViewVersionsGlobal, canViewPublicationsGlobal, lang, toTabErrorState]
   );
 
   const loadWorkflowForRun = useCallback(
@@ -1027,9 +1102,11 @@ export function IntegrationsPage({
       if (!canViewWorkflowsGlobal || !runId) {
         setSelectedWorkflowRun(null);
         setWorkflowHistory([]);
+        setWorkflowTabError(null);
         return;
       }
       setWorkflowLoading(true);
+      setWorkflowTabError(null);
       try {
         const [runDetails, historyRes] = await Promise.all([
           getWorkflowRunDetails(runId, lang),
@@ -1037,14 +1114,21 @@ export function IntegrationsPage({
         ]);
         setSelectedWorkflowRun(runDetails);
         setWorkflowHistory(historyRes.entries);
-      } catch {
+      } catch (err) {
         setSelectedWorkflowRun(null);
         setWorkflowHistory([]);
+        setWorkflowTabError(
+          toTabErrorState(
+            err,
+            'حسابك لا يملك صلاحية استعراض مسار المراجعة والاعتماد لهذه النسخة.',
+            'Your account does not have permission to view the workflow stages for this revision.'
+          )
+        );
       } finally {
         setWorkflowLoading(false);
       }
     },
-    [canViewWorkflowsGlobal, lang]
+    [canViewWorkflowsGlobal, lang, toTabErrorState]
   );
 
   const loadFilesWorkspaceTab = useCallback(
@@ -1053,9 +1137,11 @@ export function IntegrationsPage({
         setFilesWorkspace(null);
         setSelectedWorkflowRun(null);
         setWorkflowHistory([]);
+        setFilesTabError(null);
         return;
       }
       setFilesLoading(true);
+      setFilesTabError(null);
       try {
         const res = await getIntegrationFilesWorkspace(
           integrationId,
@@ -1066,34 +1152,50 @@ export function IntegrationsPage({
         setSelectedWorkspaceVersionId(res.selectedVersionId ?? '');
         setSelectedWorkspaceRevisionId(res.selectedRevision?.id ?? '');
         await loadWorkflowForRun(res.selectedRevision?.latestWorkflowRunId);
-      } catch {
+      } catch (err) {
         setFilesWorkspace(null);
         setSelectedWorkflowRun(null);
         setWorkflowHistory([]);
+        setFilesTabError(
+          toTabErrorState(
+            err,
+            'حسابك لا يملك صلاحية استعراض ملفات ونسخ التوثيق لهذا التكامل.',
+            'Your account does not have permission to view files and revisions for this integration.'
+          )
+        );
       } finally {
         setFilesLoading(false);
       }
     },
-    [canViewFilesGlobal, lang, loadWorkflowForRun]
+    [canViewFilesGlobal, lang, loadWorkflowForRun, toTabErrorState]
   );
 
   const loadChangesTab = useCallback(
     async (integrationId: string) => {
       if (!canViewChangesGlobal) {
         setChangesWorkspace(null);
+        setChangesTabError(null);
         return;
       }
       setChangesLoading(true);
+      setChangesTabError(null);
       try {
         const res = await getIntegrationChangeRequests(integrationId, lang);
         setChangesWorkspace(res);
-      } catch {
+      } catch (err) {
         setChangesWorkspace(null);
+        setChangesTabError(
+          toTabErrorState(
+            err,
+            'حسابك لا يملك صلاحية استعراض طلبات التغيير لهذا التكامل.',
+            'Your account does not have permission to view change requests for this integration.'
+          )
+        );
       } finally {
         setChangesLoading(false);
       }
     },
-    [canViewChangesGlobal, lang]
+    [canViewChangesGlobal, lang, toTabErrorState]
   );
 
   const loadPublishingTab = useCallback(
@@ -1101,9 +1203,11 @@ export function IntegrationsPage({
       if (!canViewPublicationsGlobal && !canViewConsumerUsageGlobal) {
         setPublicationsData(null);
         setConsumerVersionData(null);
+        setPublishingTabError(null);
         return;
       }
       setPublishingLoading(true);
+      setPublishingTabError(null);
       try {
         const [pubsRes, usageRes, versRes] = await Promise.all([
           canViewPublicationsGlobal
@@ -1113,7 +1217,7 @@ export function IntegrationsPage({
             ? getIntegrationConsumerVersion(integrationId, lang)
             : Promise.resolve(null),
           canViewVersionsGlobal
-            ? listIntegrationVersions(integrationId, lang)
+            ? listIntegrationVersions(integrationId, lang).catch(() => null)
             : Promise.resolve(null),
         ]);
         setPublicationsData(pubsRes);
@@ -1129,14 +1233,21 @@ export function IntegrationsPage({
         } else {
           setSelectedConsumerVerId('');
         }
-      } catch {
+      } catch (err) {
         setPublicationsData(null);
         setConsumerVersionData(null);
+        setPublishingTabError(
+          toTabErrorState(
+            err,
+            'حسابك لا يملك صلاحية استعراض حزم النشر أو إصدار الاستخدام الحالي لهذا التكامل.',
+            'Your account does not have permission to view publications or consumer version usage for this integration.'
+          )
+        );
       } finally {
         setPublishingLoading(false);
       }
     },
-    [canViewConsumerUsageGlobal, canViewPublicationsGlobal, canViewVersionsGlobal, lang]
+    [canViewConsumerUsageGlobal, canViewPublicationsGlobal, canViewVersionsGlobal, lang, toTabErrorState]
   );
 
   useEffect(() => {
@@ -1166,14 +1277,60 @@ export function IntegrationsPage({
     selectedWorkspaceVersionId,
   ]);
 
-  const openDetails = async (integrationId: string, initialTab: DetailsTab = 'files') => {
+  useEffect(() => {
+    if (!notificationTarget || !canViewGlobal) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const kind = notificationTarget.resourceKind.toUpperCase();
+        if (kind === 'DOCUMENT_REVISION') {
+          const revDetails = await getRevisionDetails(notificationTarget.resourceId, lang);
+          if (cancelled) return;
+          await openDetails(
+            revDetails.integrationId,
+            'revisions',
+            revDetails.revision.apiVersionId,
+            revDetails.revision.id
+          );
+        } else if (kind === 'CHANGE_REQUEST') {
+          const cr = await getChangeRequestDetails(notificationTarget.resourceId, lang);
+          if (cancelled) return;
+          await openDetails(cr.integrationId, 'changes');
+        } else if (kind === 'INTEGRATION') {
+          await openDetails(notificationTarget.resourceId, 'files');
+        }
+      } catch (err) {
+        if (!cancelled) {
+          handleApiError(err, c.notificationsTitle);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notificationTarget?.nonce]);
+
+  const openDetails = async (
+    integrationId: string,
+    initialTab: DetailsTab = 'files',
+    targetVersionId = '',
+    targetRevisionId = ''
+  ) => {
     setMode('details');
     setActiveTab(initialTab);
     setVersionsData(null);
     setPublicationsData(null);
+    setConsumerVersionData(null);
     setFilesWorkspace(null);
-    setSelectedWorkspaceVersionId('');
-    setSelectedWorkspaceRevisionId('');
+    setChangesWorkspace(null);
+    setVersionsTabError(null);
+    setFilesTabError(null);
+    setWorkflowTabError(null);
+    setChangesTabError(null);
+    setPublishingTabError(null);
+    setSelectedWorkspaceVersionId(targetVersionId);
+    setSelectedWorkspaceRevisionId(targetRevisionId);
     setVerifiedDownloadNotice(null);
     setDetailsLoading(true);
     try {
@@ -1633,6 +1790,8 @@ export function IntegrationsPage({
     setCrChangeTypeId(changesWorkspace.allowedChangeTypes[0]?.changeTypeId ?? '');
     setCrReason('');
     setCrConsumerImpact('');
+    setCrRequiresNewApiVersion(false);
+    setCrTargetVersionLabel('');
     setCrSelectedFileIds(new Set());
     setMode('create-change-request');
   };
@@ -1644,6 +1803,8 @@ export function IntegrationsPage({
     setCrChangeTypeId(cr.changeTypeId);
     setCrReason(cr.reason);
     setCrConsumerImpact(cr.consumerImpact ?? '');
+    setCrRequiresNewApiVersion(Boolean(cr.requiresNewApiVersion));
+    setCrTargetVersionLabel(cr.targetVersionLabel ?? '');
     setCrSelectedFileIds(new Set(cr.affectedFiles.map((f) => f.revisionFileId)));
     setMode('edit-change-request');
   };
@@ -1656,6 +1817,14 @@ export function IntegrationsPage({
       setFormError(c.crValidationMissing);
       return;
     }
+    if (crRequiresNewApiVersion && !crTargetVersionLabel.trim()) {
+      setFormError(
+        lang === 'ar'
+          ? 'يرجى تحديد رقم/تسمية الإصدار الجديد المقترح عند اختيار فتح إصدار API جديد.'
+          : 'Please specify the proposed new API version label when requesting a new API version.'
+      );
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -1666,6 +1835,8 @@ export function IntegrationsPage({
             changeTypeId: crChangeTypeId,
             reason: crReason.trim(),
             consumerImpact: crConsumerImpact.trim() || null,
+            requiresNewApiVersion: crRequiresNewApiVersion,
+            targetVersionLabel: crRequiresNewApiVersion ? crTargetVersionLabel.trim() : null,
             affectedSourceFileIds: affectedIds,
           },
           lang
@@ -1679,6 +1850,8 @@ export function IntegrationsPage({
             changeTypeId: crChangeTypeId,
             reason: crReason.trim(),
             consumerImpact: crConsumerImpact.trim() || null,
+            requiresNewApiVersion: crRequiresNewApiVersion,
+            targetVersionLabel: crRequiresNewApiVersion ? crTargetVersionLabel.trim() : null,
             affectedSourceFileIds: affectedIds,
           },
           lang
@@ -1693,6 +1866,47 @@ export function IntegrationsPage({
       await loadChangesTab(details.summary.id);
     } catch (err) {
       handleApiError(err, mode === 'edit-change-request' ? c.crEditTitle : c.crCreateTitle);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreateNewVersionFromChangeRequest = async (cr: ChangeRequestItem) => {
+    if (!details) return;
+    setSubmitting(true);
+    try {
+      const createdVersion = await createIntegrationVersion(
+        details.summary.id,
+        cr.targetVersionLabel ?? '',
+        lang,
+        cr.id
+      );
+      setSelectedWorkspaceVersionId(createdVersion.id);
+      setSelectedWorkspaceRevisionId(createdVersion.createdRevisionId ?? '');
+      setModal({
+        variant: 'success',
+        title: lang === 'ar' ? 'تم إنشاء الإصدار الجديد وفتح مسودة التنفيذ' : 'New API Version & Working Copy Created',
+        message:
+          lang === 'ar'
+            ? `تم إنشاء الإصدار (${createdVersion.versionLabel}) بناءً على طلب التغيير المعتمد وفتح مسودة التوثيق (#1) مع ترحيل الملفات المعتمدة غير المتأثرة.`
+            : `Created API version (${createdVersion.versionLabel}) from the approved change request and initialized working copy (#1) with carried-forward unaffected files.`,
+      });
+      const refreshed = await getIntegrationDetails(details.summary.id, lang);
+      setDetails(refreshed);
+      setMode('details');
+      setActiveTab('files');
+      await Promise.all([
+        loadVersionsTab(details.summary.id),
+        loadChangesTab(details.summary.id),
+        loadFilesWorkspaceTab(
+          details.summary.id,
+          createdVersion.id,
+          createdVersion.createdRevisionId ?? undefined
+        ),
+        loadIntegrations(),
+      ]);
+    } catch (err) {
+      handleApiError(err, c.versionsCreateTitle);
     } finally {
       setSubmitting(false);
     }
@@ -1756,15 +1970,17 @@ export function IntegrationsPage({
         files: RevisionFileItem[];
       }> = [];
 
-      const existingPubRevIds = new Set(
-        (publicationsData?.publications ?? []).map((p) => p.revisionId)
+      const activePubRevIds = new Set(
+        (publicationsData?.publications ?? [])
+          .filter((p) => p.state === 'PUBLISHED')
+          .map((p) => p.revisionId)
       );
 
       for (const ver of vers.versions) {
         if (ver.isArchived) continue;
         const ws = await getIntegrationFilesWorkspace(details.summary.id, { versionId: ver.id }, lang);
         for (const rev of ws.revisions) {
-          if (rev.status === 'APPROVED' && !existingPubRevIds.has(rev.id)) {
+          if (rev.status === 'APPROVED' && !activePubRevIds.has(rev.id)) {
             const revWs =
               ws.selectedRevision?.id === rev.id
                 ? ws
@@ -1792,8 +2008,8 @@ export function IntegrationsPage({
           title: c.publishTitle,
           message:
             lang === 'ar'
-              ? 'جميع النسخ المعتمدة الحالية إما منشورة بالفعل أو سبق إيقاف نشرها أو تابعة لإصدارات مؤرشفة. أنشئ نسخة عمل جديدة أو إصدارًا جديدًا لنشر حزمة جديدة.'
-              : 'All currently approved revisions are already published, previously withdrawn, or belong to archived versions. Create a new working copy or API version to publish a new package.',
+              ? 'جميع النسخ المعتمدة الحالية إما منشورة بالفعل حاليًا أو تابعة لإصدارات مؤرشفة (الإصدار المؤرشف لا يمكن إعادة نشره).'
+              : 'All currently approved revisions are either already published or belong to archived versions (archived versions cannot be republished).',
         });
         return;
       }
@@ -1849,13 +2065,19 @@ export function IntegrationsPage({
   ) => {
     if (!details) return;
     const integrationId = details.summary.id;
+    const publishedList = (publicationsData?.publications ?? []).filter((p) => p.state === 'PUBLISHED');
+    const isSolePublished = publishedList.length <= 1;
     const isActiveConsumerVer =
       Boolean(apiVersionId) && consumerVersionData?.activeUsage?.apiVersionId === apiVersionId;
-    const activeWarning = isActiveConsumerVer
+    const activeWarning = isSolePublished
       ? lang === 'ar'
-        ? '\n\nتنبيه: هذا الإصدار هو الإصدار النشط حاليًا لدى المستهلك؛ يُنصح بتعيين إصدار بديل أو التأكد قبل المتابعة.'
-        : '\n\nWarning: This version is currently set as the active consumer version.'
-      : '';
+        ? '\n\nتنبيه هام: هذا هو الإصدار الوحيد المنشور حاليًا لهذا التكامل. إيقاف نشره سيحجب الملفات عن الجهة المستهلكة ويُنهي حالة الإصدار النشط تلقائيًا (ويمكنك إعادة نشره لاحقًا ما لم تقم بأرشفته).'
+        : '\n\nWarning: This is the only published package for this integration. Withdrawing it will revoke consumer access and automatically clear the active consumer version (you can republish it later unless archived).'
+      : isActiveConsumerVer
+        ? lang === 'ar'
+          ? '\n\nتنبيه: هذا الإصدار هو الإصدار النشط حاليًا لدى المستهلك؛ إيقاف نشره سيُلغي حالة الإصدار النشط تلقائيًا.'
+          : '\n\nWarning: This version is currently set as the active consumer version; withdrawing it will automatically clear the active consumer version.'
+        : '';
     setModal({
       variant: 'confirm',
       title: c.withdrawConfirmTitle,
@@ -1870,6 +2092,8 @@ export function IntegrationsPage({
               title: c.withdrawSuccessTitle,
               message: c.withdrawSuccessMsg,
             });
+            const refreshed = await getIntegrationDetails(integrationId, lang);
+            setDetails(refreshed);
             await loadPublishingTab(integrationId);
           } catch (err) {
             handleApiError(err, c.withdrawBtn);
@@ -1879,6 +2103,25 @@ export function IntegrationsPage({
         })();
       },
     });
+  };
+
+  const handleToggleVersionRevisions = async (versionId: string) => {
+    if (!details) return;
+    if (expandedVersionId === versionId) {
+      setExpandedVersionId(null);
+      return;
+    }
+    setExpandedVersionId(versionId);
+    setExpandedRevisionsLoading(true);
+    try {
+      const ws = await getIntegrationFilesWorkspace(details.summary.id, { versionId }, lang);
+      setExpandedVersionRevisions(ws.revisions);
+    } catch (err) {
+      handleApiError(err, c.revisionsHistoryTitle);
+      setExpandedVersionId(null);
+    } finally {
+      setExpandedRevisionsLoading(false);
+    }
   };
 
   const handleRequestArchiveVersion = (versionId: string, versionLabel: string) => {
@@ -1943,25 +2186,6 @@ export function IntegrationsPage({
     selectedWorkflowRun.stages.some((stage) =>
       stage.status === 'ACTIVE' && stage.id === selectedWorkflowRun.activeStageId)
   );
-
-  const renderVersionPublicationBadge = (versionId: string) => {
-    if (!canViewPublicationsGlobal) return null;
-    if (!publicationsData) {
-      return <StatusBadge variant="neutral">{lang === 'ar' ? 'حالة النشر غير متاحة' : 'Publication status unavailable'}</StatusBadge>;
-    }
-    const publications = publicationsData.publications.filter((pub) => pub.apiVersionId === versionId);
-    const published = publications.some((pub) => pub.state === 'PUBLISHED');
-    const withdrawn = publications.some((pub) => pub.state === 'WITHDRAWN');
-    return (
-      <StatusBadge variant={published ? 'success' : withdrawn ? 'warning' : 'neutral'}>
-        {published
-          ? (lang === 'ar' ? 'منشور' : 'Published')
-          : withdrawn
-            ? (lang === 'ar' ? 'متوقف النشر' : 'Publication withdrawn')
-            : (lang === 'ar' ? 'غير منشور' : 'Not published')}
-      </StatusBadge>
-    );
-  };
 
   const renderScanStatusBadge = (status: string) => {
     switch (status) {
@@ -2392,7 +2616,16 @@ export function IntegrationsPage({
             <BackIconButton label={c.backBtn} onClick={() => setMode('list')} />
           </div>
 
-          {inboxLoading ? (
+          {!canViewWorkflowsGlobal ? (
+            <ErrorState
+              title={lang === 'ar' ? 'ليس لديك صلاحية عرض صندوق المراجعات' : 'No Permission to View Workflow Inbox'}
+              message={
+                lang === 'ar'
+                  ? 'حسابك لا يملك صلاحية استعراض صندوق المراجعات وسير العمل.'
+                  : 'Your account does not have permission to view the workflow inbox.'
+              }
+            />
+          ) : inboxLoading ? (
             <LoadingState title={commonStrings.tableLoadingTitle} />
           ) : workflowInbox.length === 0 ? (
             <p className="card-subtitle">{c.workflowInboxEmpty}</p>
@@ -2526,6 +2759,97 @@ export function IntegrationsPage({
                     }))}
                   />
                 </FormField>
+
+                <FormField
+                  id="cr-version-scope"
+                  label={lang === 'ar' ? 'نطاق التنفيذ على الإصدارات بعد الاعتماد' : 'Version Execution Scope After Approval'}
+                  required
+                >
+                  <div style={{ display: 'grid', gap: 8 }}>
+                    <label
+                      className="slot-stat-box"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: 10,
+                        cursor: 'pointer',
+                        margin: 0,
+                        borderColor: !crRequiresNewApiVersion ? 'var(--brand-primary, #6366f1)' : undefined,
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name="cr-version-scope"
+                        checked={!crRequiresNewApiVersion}
+                        onChange={() => {
+                          setCrRequiresNewApiVersion(false);
+                          setCrTargetVersionLabel('');
+                        }}
+                        style={{ marginTop: 4 }}
+                      />
+                      <div>
+                        <div style={{ fontWeight: 600 }}>
+                          {lang === 'ar'
+                            ? 'تحديث التوثيق على نفس الإصدار الحالي (دون فتح إصدار API جديد)'
+                            : 'Update documentation on the same API version (no new API version)'}
+                        </div>
+                        <div className="card-subtitle" style={{ marginTop: 2, marginBottom: 0 }}>
+                          {lang === 'ar'
+                            ? 'يُستخدم لتحديثات التوثيق أو التعديلات المتوافقة التي لا تستدعي تغيير رقم إصدار الـ API.'
+                            : 'Use for documentation refinements or compatible updates that keep the current API version label.'}
+                        </div>
+                      </div>
+                    </label>
+
+                    <label
+                      className="slot-stat-box"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: 10,
+                        cursor: 'pointer',
+                        margin: 0,
+                        borderColor: crRequiresNewApiVersion ? 'var(--brand-primary, #6366f1)' : undefined,
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name="cr-version-scope"
+                        checked={crRequiresNewApiVersion}
+                        onChange={() => setCrRequiresNewApiVersion(true)}
+                        style={{ marginTop: 4 }}
+                      />
+                      <div>
+                        <div style={{ fontWeight: 600 }}>
+                          {lang === 'ar'
+                            ? 'فتح إصدار API جديد بعد اعتماد هذا الطلب'
+                            : 'Open a new API version upon approval of this request'}
+                        </div>
+                        <div className="card-subtitle" style={{ marginTop: 2, marginBottom: 0 }}>
+                          {lang === 'ar'
+                            ? 'يُستخدم عند وجود تغيير يتطلب تأسيس رقم إصدار API جديد ومستقل مع ترحيل الملفات غير المتأثرة.'
+                            : 'Use when changes require establishing a new API version number carrying forward unaffected files.'}
+                        </div>
+                      </div>
+                    </label>
+                  </div>
+                </FormField>
+
+                {crRequiresNewApiVersion && (
+                  <FormField
+                    id="cr-target-version-label"
+                    label={lang === 'ar' ? 'رقم / تسمية الإصدار الجديد المقترح' : 'Proposed New API Version Label'}
+                    required
+                  >
+                    <TextInput
+                      id="cr-target-version-label"
+                      ltrCode
+                      value={crTargetVersionLabel}
+                      placeholder={lang === 'ar' ? 'مثال: 1.2.0 أو 2.0.0' : 'e.g. 1.2.0 or v2.0'}
+                      onChange={(e) => setCrTargetVersionLabel(e.target.value)}
+                    />
+                  </FormField>
+                )}
 
                 <FormField id="cr-reason" label={c.crReasonLabel} required>
                   <TextInput
@@ -3268,34 +3592,99 @@ export function IntegrationsPage({
                             )}
                         </>
                       )
+                    ) : filesTabError ? (
+                      <ErrorState
+                        title={
+                          filesTabError.isForbidden
+                            ? lang === 'ar'
+                              ? 'ليس لديك صلاحية عرض الملفات'
+                              : 'No Permission to View Files'
+                            : commonStrings.tableErrorTitle
+                        }
+                        message={filesTabError.message}
+                        retryLabel={filesTabError.isForbidden ? undefined : commonStrings.tableRetryBtn}
+                        onRetry={
+                          filesTabError.isForbidden
+                            ? undefined
+                            : () => void loadFilesWorkspaceTab(details.summary.id, selectedWorkspaceVersionId || undefined)
+                        }
+                      />
                     ) : null
-                  ) : details.requirementRules.length === 0 ? (
-                    <p className="card-subtitle">{c.emptyRules}</p>
                   ) : (
-                    <div className="badge-wrap-list">
-                      {details.requirementRules.map((r) => (
-                        <StatusBadge
-                          key={r.fileTypeId}
-                          variant={
-                            r.requirementMode.toUpperCase() === 'REQUIRED'
-                              ? 'info'
-                              : r.requirementMode.toUpperCase() === 'OPTIONAL'
-                                ? 'neutral'
-                                : 'warning'
+                    <>
+                      <div style={{ marginBottom: 14 }}>
+                        <ErrorState
+                          title={lang === 'ar' ? 'ليس لديك صلاحية عرض الملفات' : 'No Permission to View Files'}
+                          message={
+                            lang === 'ar'
+                              ? 'حسابك لا يملك صلاحية استعراض ملفات التوثيق المرفوعة في هذا التكامل.'
+                              : 'Your account does not have permission to view uploaded documentation files for this integration.'
                           }
-                        >
-                          <strong>{r.fileTypeName}</strong>
-                          {` (${formatModeLabel(r.requirementMode)} · ${r.minCount}–${r.maxCount}) · ${r.extensions.join(', ')}`}
-                        </StatusBadge>
-                      ))}
-                    </div>
+                        />
+                      </div>
+                      {details.requirementRules.length === 0 ? (
+                        <p className="card-subtitle">{c.emptyRules}</p>
+                      ) : (
+                        <div className="badge-wrap-list">
+                          {details.requirementRules.map((r) => (
+                            <StatusBadge
+                              key={r.fileTypeId}
+                              variant={
+                                r.requirementMode.toUpperCase() === 'REQUIRED'
+                                  ? 'info'
+                                  : r.requirementMode.toUpperCase() === 'OPTIONAL'
+                                    ? 'neutral'
+                                    : 'warning'
+                              }
+                            >
+                              <strong>{r.fileTypeName}</strong>
+                              {` (${formatModeLabel(r.requirementMode)} · ${r.minCount}–${r.maxCount}) · ${r.extensions.join(', ')}`}
+                            </StatusBadge>
+                          ))}
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               )}
 
               {activeTab === 'revisions' && (
                 <div>
-                  {canViewFilesGlobal && filesWorkspace && filesWorkspace.versions.length > 0 && (
+                  {!canViewRevisionsGlobal || !canViewFilesGlobal ? (
+                    <div style={{ marginBottom: 14 }}>
+                      <ErrorState
+                        title={lang === 'ar' ? 'ليس لديك صلاحية عرض نسخ التوثيق' : 'No Permission to View Revisions'}
+                        message={
+                          lang === 'ar'
+                            ? 'حسابك لا يملك صلاحية استعراض نسخ ومراجعات التوثيق لهذا التكامل.'
+                            : 'Your account does not have permission to view documentation revisions for this integration.'
+                        }
+                      />
+                    </div>
+                  ) : filesLoading ? (
+                    <LoadingState title={commonStrings.tableLoadingTitle} />
+                  ) : filesTabError ? (
+                    <div style={{ marginBottom: 14 }}>
+                      <ErrorState
+                        title={
+                          filesTabError.isForbidden
+                            ? lang === 'ar'
+                              ? 'ليس لديك صلاحية عرض نسخ التوثيق'
+                              : 'No Permission to View Revisions'
+                            : commonStrings.tableErrorTitle
+                        }
+                        message={filesTabError.message}
+                        retryLabel={filesTabError.isForbidden ? undefined : commonStrings.tableRetryBtn}
+                        onRetry={
+                          filesTabError.isForbidden
+                            ? undefined
+                            : () => void loadFilesWorkspaceTab(details.summary.id, selectedWorkspaceVersionId || undefined)
+                        }
+                      />
+                    </div>
+                  ) : filesWorkspace && filesWorkspace.versions.length === 0 ? (
+                    <p className="card-subtitle" style={{ marginBottom: 14 }}>{c.emptyVersions}</p>
+                  ) : filesWorkspace && filesWorkspace.versions.length > 0 && (
                     <div className="revision-workspace">
                       <section className="revision-section revision-list-section" aria-labelledby="revision-list-title">
                       <div className="card-header-row integration-revisions-toolbar">
@@ -3508,6 +3897,40 @@ export function IntegrationsPage({
 
                       </section>
 
+                      {filesWorkspace.selectedRevision?.latestWorkflowRunId && !canViewWorkflowsGlobal && (
+                        <section className="revision-section">
+                          <ErrorState
+                            title={lang === 'ar' ? 'ليس لديك صلاحية عرض مسار المراجعة والاعتماد' : 'No Permission to View Approval Workflow'}
+                            message={
+                              lang === 'ar'
+                                ? 'حسابك لا يملك صلاحية استعراض مراحل وقرارات سير العمل لهذه النسخة.'
+                                : 'Your account does not have permission to view workflow stages and decisions for this revision.'
+                            }
+                          />
+                        </section>
+                      )}
+
+                      {canViewWorkflowsGlobal && workflowTabError && (
+                        <section className="revision-section">
+                          <ErrorState
+                            title={
+                              workflowTabError.isForbidden
+                                ? lang === 'ar'
+                                  ? 'ليس لديك صلاحية عرض مسار المراجعة والاعتماد'
+                                  : 'No Permission to View Approval Workflow'
+                                : commonStrings.tableErrorTitle
+                            }
+                            message={workflowTabError.message}
+                            retryLabel={workflowTabError.isForbidden ? undefined : commonStrings.tableRetryBtn}
+                            onRetry={
+                              workflowTabError.isForbidden
+                                ? undefined
+                                : () => void loadWorkflowForRun(filesWorkspace.selectedRevision?.latestWorkflowRunId)
+                            }
+                          />
+                        </section>
+                      )}
+
                       {canViewWorkflowsGlobal && selectedWorkflowRun && (
                         <section className="revision-section revision-approval-section" aria-labelledby="revision-approval-title" data-status={selectedWorkflowRun.status} key={selectedWorkflowRun.id}>
                           <div className="card-header-row" style={{ marginBottom: 8 }}>
@@ -3540,6 +3963,39 @@ export function IntegrationsPage({
                             <LoadingState title={commonStrings.tableLoadingTitle} />
                           ) : (
                             <>
+                              {(selectedWorkflowRun.status === 'REJECTED' || selectedWorkflowRun.status === 'RETURNED') && (() => {
+                                const isRejected = selectedWorkflowRun.status === 'REJECTED';
+                                const targetStage = selectedWorkflowRun.stages.find((s) =>
+                                  isRejected
+                                    ? s.status === 'REJECTED' || s.decision?.decision === 'REJECT'
+                                    : s.status === 'RETURNED' || s.decision?.decision === 'RETURN'
+                                );
+                                const targetHistory = !targetStage
+                                  ? workflowHistory.find((h) =>
+                                      isRejected ? h.decision === 'REJECT' : h.decision === 'RETURN'
+                                    )
+                                  : null;
+                                const actorName = targetStage?.decision?.actorUserName ?? targetHistory?.actorUserName;
+                                const stageName = targetStage?.stageNameSnapshot ?? targetHistory?.stageNameSnapshot;
+                                const notes = targetStage?.decision?.notes ?? targetHistory?.notes;
+                                return (
+                                  <div
+                                    className={`cr-feedback-banner ${isRejected ? 'cr-feedback-banner--danger' : 'cr-feedback-banner--warn'}`}
+                                    style={{ marginBottom: 12 }}
+                                  >
+                                    <div className="cr-feedback-banner-title">
+                                      {isRejected
+                                        ? lang === 'ar'
+                                          ? `تم رفض المراجعة${actorName ? ` بواسطة: ${actorName}` : ''}${stageName ? ` (${stageName})` : ''}`
+                                          : `Rejected${actorName ? ` by: ${actorName}` : ''}${stageName ? ` (${stageName})` : ''}`
+                                        : lang === 'ar'
+                                          ? `تم إرجاع المراجعة للتعديل${actorName ? ` بواسطة: ${actorName}` : ''}${stageName ? ` (${stageName})` : ''}`
+                                          : `Returned for rework${actorName ? ` by: ${actorName}` : ''}${stageName ? ` (${stageName})` : ''}`}
+                                    </div>
+                                    {notes && <div>{notes}</div>}
+                                  </div>
+                                );
+                              })()}
                               <div className="table-scroll-container" style={{ marginBottom: 8 }}>
                                 <table className="data-table" aria-labelledby="revision-approval-title">
                                   <thead>
@@ -3713,96 +4169,288 @@ export function IntegrationsPage({
 
                       {versionsLoading ? (
                         <LoadingState title={commonStrings.tableLoadingTitle} />
+                      ) : versionsTabError ? (
+                        <ErrorState
+                          title={
+                            versionsTabError.isForbidden
+                              ? lang === 'ar'
+                                ? 'ليس لديك صلاحية عرض الإصدارات'
+                                : 'No Permission to View Versions'
+                              : commonStrings.tableErrorTitle
+                          }
+                          message={versionsTabError.message}
+                          retryLabel={versionsTabError.isForbidden ? undefined : commonStrings.tableRetryBtn}
+                          onRetry={
+                            versionsTabError.isForbidden
+                              ? undefined
+                              : () => void loadVersionsTab(details.summary.id)
+                          }
+                        />
                       ) : !versionsData || versionsData.versions.length === 0 ? (
                         <p className="card-subtitle">{c.emptyVersions}</p>
                       ) : (
-                        <div className="integration-version-list">
-                          {versionsData.versions.map((ver) => (
-                            <div key={ver.id} className="version-card">
-                              <div className="version-head">
-                                <div>
-                                  <div className="version-num">
-                                    <code className="ltr-code">{ver.versionLabel}</code>
-                                  </div>
-                                  <div className="panel-desc">
-                                    {`${c.colVerRevCount}: `}
-                                    <code className="ltr-code">{ver.revisionsCount}</code>
-                                    {' · '}
-                                    <code className="ltr-code">{new Date(ver.createdAt).toISOString().slice(0, 10)}</code>
-                                  </div>
-                                </div>
-                                <div className="badge-wrap-list">
-                                  {ver.isArchived && (
-                                    <StatusBadge variant="danger">
-                                      {lang === 'ar' ? 'مؤرشف' : 'Archived'}
-                                    </StatusBadge>
+                        <div className="table-scroll-container">
+                          <table className="data-table">
+                            <thead>
+                              <tr>
+                                <th>{c.filesSelectVersionLabel}</th>
+                                <th>{lang === 'ar' ? 'تاريخ الإنشاء' : 'Created Date'}</th>
+                                <th>{lang === 'ar' ? 'نسخ التوثيق' : 'Revisions'}</th>
+                                <th>{lang === 'ar' ? 'الحالة' : 'Status'}</th>
+                                <th>{c.colActions}</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {versionsData.versions.map((ver) => {
+                                const isActiveConsumerVer =
+                                  consumerVersionData?.activeUsage?.apiVersionId === ver.id;
+                                const verPubs =
+                                  publicationsData?.publications.filter((p) => p.apiVersionId === ver.id) ?? [];
+                                const isPublished = verPubs.some((p) => p.state === 'PUBLISHED');
+                                const isWithdrawn =
+                                  !isPublished && verPubs.some((p) => p.state === 'WITHDRAWN');
+                                const hasApproved =
+                                  Boolean(ver.hasApprovedRevision) ||
+                                  ver.latestRevisionStatus === 'APPROVED' ||
+                                  isPublished ||
+                                  isWithdrawn;
+                                const isInitialInReview =
+                                  !hasApproved &&
+                                  (ver.latestRevisionStatus === 'SUBMITTED' ||
+                                    ver.latestRevisionStatus === 'IN_REVIEW');
+                                const canArchivePerm = Boolean(
+                                  versionsData.canArchiveVersion ?? versionsData.canCreateVersion
+                                );
+                                const canShowArchiveBtn =
+                                  canArchivePerm &&
+                                  !ver.isArchived &&
+                                  !isActiveConsumerVer &&
+                                  !isPublished &&
+                                  !isInitialInReview;
+
+                                return (
+                                  <>
+                                    <tr key={ver.id}>
+                                      <td>
+                                        <code className="ltr-code" style={{ fontWeight: 700, fontSize: '0.98rem' }}>
+                                          {ver.versionLabel}
+                                        </code>
+                                      </td>
+                                      <td>
+                                        <code className="ltr-code" dir="ltr">
+                                          {new Date(ver.createdAt).toISOString().slice(0, 10)}
+                                        </code>
+                                      </td>
+                                      <td>
+                                        <Button
+                                          variant={expandedVersionId === ver.id ? 'primary' : 'outline'}
+                                          size="sm"
+                                          onClick={() => void handleToggleVersionRevisions(ver.id)}
+                                        >
+                                          <code className="ltr-code">{ver.revisionsCount}</code>
+                                          {' · '}
+                                          {expandedVersionId === ver.id
+                                            ? (lang === 'ar' ? 'إخفاء' : 'Hide')
+                                            : (lang === 'ar' ? 'عرض النسخ' : 'View')}
+                                        </Button>
+                                      </td>
+                                    <td>
+                                      <div className="badge-wrap-list">
+                                        {ver.isArchived ? (
+                                          <StatusBadge variant="danger">
+                                            {lang === 'ar' ? 'مؤرشف' : 'Archived'}
+                                          </StatusBadge>
+                                        ) : isPublished ? (
+                                          <>
+                                            <StatusBadge variant="success">
+                                              {lang === 'ar' ? 'منشور' : 'Published'}
+                                            </StatusBadge>
+                                            {isActiveConsumerVer && (
+                                              <StatusBadge variant="info">
+                                                {lang === 'ar'
+                                                  ? 'الإصدار النشط للمستهلك'
+                                                  : 'Active Consumer Version'}
+                                              </StatusBadge>
+                                            )}
+                                          </>
+                                        ) : isWithdrawn ? (
+                                          <StatusBadge variant="warning">
+                                            {lang === 'ar' ? 'متوقف النشر' : 'Publication Withdrawn'}
+                                          </StatusBadge>
+                                        ) : hasApproved ? (
+                                          <StatusBadge variant="success">
+                                            {canViewPublicationsGlobal && publicationsData
+                                              ? lang === 'ar'
+                                                ? 'معتمد (غير منشور)'
+                                                : 'Approved (Not Published)'
+                                              : lang === 'ar'
+                                                ? 'معتمد'
+                                                : 'Approved'}
+                                          </StatusBadge>
+                                        ) : ver.revisionsCount === 0 ? (
+                                          <StatusBadge variant="neutral">
+                                            {lang === 'ar'
+                                              ? 'بانتظار إنشاء مسودة التوثيق'
+                                              : 'Awaiting Initial Draft'}
+                                          </StatusBadge>
+                                        ) : (
+                                          <StatusBadge
+                                            variant={
+                                              ver.latestRevisionStatus === 'REJECTED'
+                                                ? 'danger'
+                                                : ver.latestRevisionStatus === 'RETURNED' ||
+                                                    ver.latestRevisionStatus === 'IN_REVIEW' ||
+                                                    ver.latestRevisionStatus === 'SUBMITTED'
+                                                  ? 'warning'
+                                                  : 'info'
+                                            }
+                                          >
+                                            {fileStatusLabel(ver.latestRevisionStatus ?? 'DRAFT')}
+                                          </StatusBadge>
+                                        )}
+                                      </div>
+                                    </td>
+                                    <td>
+                                      <div className="button-row">
+                                        <Button
+                                          variant="outline"
+                                          size="sm"
+                                          onClick={() => {
+                                            setSelectedWorkspaceVersionId(ver.id);
+                                            setSelectedWorkspaceRevisionId('');
+                                            setActiveTab('files');
+                                            void loadFilesWorkspaceTab(details.summary.id, ver.id);
+                                          }}
+                                        >
+                                          {c.openFilesForVersionBtn}
+                                        </Button>
+                                        {canShowArchiveBtn && (
+                                          <Button
+                                            variant="outline"
+                                            size="sm"
+                                            disabled={submitting}
+                                            onClick={() => handleRequestArchiveVersion(ver.id, ver.versionLabel)}
+                                          >
+                                            {lang === 'ar' ? 'أرشفة الإصدار' : 'Archive Version'}
+                                          </Button>
+                                        )}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                  {expandedVersionId === ver.id && (
+                                    <tr key={`${ver.id}-revs`}>
+                                      <td colSpan={5} style={{ padding: '12px 16px', background: 'rgba(15, 23, 42, 0.35)' }}>
+                                        {expandedRevisionsLoading ? (
+                                          <LoadingState title={commonStrings.tableLoadingTitle} />
+                                        ) : expandedVersionRevisions.length === 0 ? (
+                                          <p className="card-subtitle" style={{ margin: 0 }}>{c.emptyRevisions}</p>
+                                        ) : (
+                                          <table className="data-table" style={{ margin: 0 }}>
+                                            <thead>
+                                              <tr>
+                                                <th>{c.colRevNumber}</th>
+                                                <th>{lang === 'ar' ? 'الحالة' : 'Status'}</th>
+                                                <th>{lang === 'ar' ? 'تاريخ الإنشاء' : 'Created'}</th>
+                                                <th>{c.colActions}</th>
+                                              </tr>
+                                            </thead>
+                                            <tbody>
+                                              {expandedVersionRevisions.map((rev) => (
+                                                <tr key={rev.id}>
+                                                  <td>
+                                                    <code className="ltr-code">#{rev.revisionNumber}</code>
+                                                  </td>
+                                                  <td>
+                                                    <StatusBadge
+                                                      variant={
+                                                        rev.status === 'APPROVED'
+                                                          ? 'success'
+                                                          : rev.status === 'REJECTED'
+                                                            ? 'danger'
+                                                            : rev.status === 'RETURNED' || rev.status === 'IN_REVIEW' || rev.status === 'SUBMITTED'
+                                                              ? 'warning'
+                                                              : 'info'
+                                                      }
+                                                    >
+                                                      {fileStatusLabel(rev.status)}
+                                                    </StatusBadge>
+                                                  </td>
+                                                  <td>
+                                                    <code className="ltr-code" dir="ltr">
+                                                      {new Date(rev.createdAt).toISOString().slice(0, 10)}
+                                                    </code>
+                                                  </td>
+                                                  <td>
+                                                    <div className="button-row">
+                                                      <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={() => {
+                                                          setSelectedWorkspaceVersionId(ver.id);
+                                                          setSelectedWorkspaceRevisionId(rev.id);
+                                                          setActiveTab('files');
+                                                          void loadFilesWorkspaceTab(details.summary.id, ver.id, rev.id);
+                                                        }}
+                                                      >
+                                                        {lang === 'ar' ? 'الملفات' : 'Files'}
+                                                      </Button>
+                                                      <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={() => {
+                                                          setSelectedWorkspaceVersionId(ver.id);
+                                                          setSelectedWorkspaceRevisionId(rev.id);
+                                                          setActiveTab('revisions');
+                                                          void loadFilesWorkspaceTab(details.summary.id, ver.id, rev.id);
+                                                        }}
+                                                      >
+                                                        {lang === 'ar' ? 'سير الاعتماد' : 'Workflow'}
+                                                      </Button>
+                                                    </div>
+                                                  </td>
+                                                </tr>
+                                              ))}
+                                            </tbody>
+                                          </table>
+                                        )}
+                                      </td>
+                                    </tr>
                                   )}
-                                  {renderVersionPublicationBadge(ver.id)}
-                                  <StatusBadge
-                                    variant={
-                                      ver.latestRevisionStatus === 'APPROVED'
-                                        ? 'success'
-                                        : ver.latestRevisionStatus === 'DRAFT'
-                                          ? 'info'
-                                          : 'neutral'
-                                    }
-                                  >
-                                    {lang === 'ar' ? 'التوثيق: ' : 'Documentation: '}{fileStatusLabel(ver.latestRevisionStatus ?? '—')}
-                                  </StatusBadge>
-                                </div>
-                              </div>
-                              <div className="row between wrap" style={{ gap: 8 }}>
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => {
-                                    setSelectedWorkspaceVersionId(ver.id);
-                                    setActiveTab('files');
-                                  }}
-                                >
-                                  {c.openFilesForVersionBtn}
-                                </Button>
-                                {versionsData.canCreateVersion && !ver.isArchived && (() => {
-                                  const isActiveConsumerVer = consumerVersionData?.activeUsage?.apiVersionId === ver.id;
-                                  const hasPublishedPkg = Boolean(
-                                    publicationsData?.publications.some(
-                                      (p) => p.apiVersionId === ver.id && p.state === 'PUBLISHED'
-                                    )
-                                  );
-                                  const archiveBlocked = isActiveConsumerVer || hasPublishedPkg;
-                                  return (
-                                    <Button
-                                      variant="outline"
-                                      size="sm"
-                                      disabled={submitting || archiveBlocked}
-                                      title={
-                                        isActiveConsumerVer
-                                          ? (lang === 'ar' ? 'لا يمكن أرشفة الإصدار النشط حاليًا لدى المستهلك' : 'Cannot archive active consumer version')
-                                          : hasPublishedPkg
-                                            ? (lang === 'ar' ? 'أوقف نشر هذا الإصدار أولًا قبل أرشفته' : 'Withdraw active publication before archiving')
-                                            : undefined
-                                      }
-                                      onClick={() => handleRequestArchiveVersion(ver.id, ver.versionLabel)}
-                                    >
-                                      {lang === 'ar' ? 'أرشفة الإصدار' : 'Archive Version'}
-                                    </Button>
-                                  );
-                                })()}
-                              </div>
-                            </div>
-                          ))}
+                                  </>
+                                );
+                              })}
+                            </tbody>
+                          </table>
                         </div>
                       )}
                     </>
                   ) : (
-                    <p className="card-subtitle">{c.versionsNoPermNote}</p>
+                    <ErrorState
+                      title={lang === 'ar' ? 'ليس لديك صلاحية عرض الإصدارات' : 'No Permission to View Versions'}
+                      message={
+                        lang === 'ar'
+                          ? 'حسابك لا يملك صلاحية استعراض إصدارات الـ API لهذا التكامل.'
+                          : 'Your account does not have permission to view API versions for this integration.'
+                      }
+                    />
                   )}
                 </div>
               )}
 
               {activeTab === 'changes' && (
                 <div className="cr-tab-container">
-                  {canViewChangesGlobal && (
+                  {!canViewChangesGlobal ? (
+                    <div style={{ marginBottom: 14 }}>
+                      <ErrorState
+                        title={lang === 'ar' ? 'ليس لديك صلاحية عرض طلبات التغيير' : 'No Permission to View Change Requests'}
+                        message={
+                          lang === 'ar'
+                            ? 'حسابك لا يملك صلاحية استعراض طلبات التغيير المسجلة لهذا التكامل.'
+                            : 'Your account does not have permission to view change requests for this integration.'
+                        }
+                      />
+                    </div>
+                  ) : (
                     <div className="cr-workspace-section">
                       <div className="card-header-row cr-workspace-header">
                         <div>
@@ -3822,6 +4470,23 @@ export function IntegrationsPage({
 
                       {changesLoading ? (
                         <LoadingState title={commonStrings.tableLoadingTitle} />
+                      ) : changesTabError ? (
+                        <ErrorState
+                          title={
+                            changesTabError.isForbidden
+                              ? lang === 'ar'
+                                ? 'ليس لديك صلاحية عرض طلبات التغيير'
+                                : 'No Permission to View Change Requests'
+                              : commonStrings.tableErrorTitle
+                          }
+                          message={changesTabError.message}
+                          retryLabel={changesTabError.isForbidden ? undefined : commonStrings.tableRetryBtn}
+                          onRetry={
+                            changesTabError.isForbidden
+                              ? undefined
+                              : () => void loadChangesTab(details.summary.id)
+                          }
+                        />
                       ) : !changesWorkspace ? null : (
                         <>
                           {changesWorkspace.eligibleRevisions.length === 0 && changesWorkspace.items.length === 0 && (
@@ -3832,406 +4497,456 @@ export function IntegrationsPage({
                           {changesWorkspace.items.length === 0 ? (
                             <p className="card-subtitle">{c.crEmptyList}</p>
                           ) : (
-                            <div className="cr-cards-stack">
-                              {changesWorkspace.items.map((cr) => {
-                                const stages = cr.approvalStages ?? [];
-                                const approvedStagesCount = stages.filter(
-                                  (s) => s.status === 'APPROVED' || s.decision === 'APPROVE'
-                                ).length;
-                                const activeStages = stages.filter((s) => s.status === 'ACTIVE');
-                                const hasDecidableStage = stages.some((s) => s.canCurrentUserDecide);
-                                const returnedStage = stages.find(
-                                  (s) => s.status === 'RETURNED' || s.decision === 'RETURN'
-                                );
-                                const rejectedStage = stages.find(
-                                  (s) => s.status === 'REJECTED' || s.decision === 'REJECT'
-                                );
+                            <div className="table-scroll-container">
+                              <table className="data-table cr-requests-table">
+                                <thead>
+                                  <tr>
+                                    <th>{lang === 'ar' ? 'الحالة' : 'Status'}</th>
+                                    <th>{lang === 'ar' ? 'الإصدار' : 'Version'}</th>
+                                    <th>{lang === 'ar' ? 'نسخة التوثيق' : 'Revision'}</th>
+                                    <th>{lang === 'ar' ? 'نطاق التحديث' : 'Scope'}</th>
+                                    <th>{c.colChangeType}</th>
+                                    <th>{lang === 'ar' ? 'سبب التغيير' : 'Reason'}</th>
+                                    <th>{lang === 'ar' ? 'الأثر على المستهلك' : 'Consumer Impact'}</th>
+                                    <th>{lang === 'ar' ? 'الملفات المسموح تعديلها' : 'Allowed Files'}</th>
+                                    <th>{lang === 'ar' ? 'مقدّم الطلب' : 'Requester'}</th>
+                                    <th>{lang === 'ar' ? 'التاريخ' : 'Date'}</th>
+                                    <th>{c.colActions}</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {changesWorkspace.items.map((cr) => {
+                                    const stages = cr.approvalStages ?? [];
+                                    const approvedStagesCount = stages.filter(
+                                      (s) => s.status === 'APPROVED' || s.decision === 'APPROVE'
+                                    ).length;
+                                    const activeStages = stages.filter((s) => s.status === 'ACTIVE');
+                                    const hasDecidableStage = stages.some((s) => s.canCurrentUserDecide);
+                                    const returnedStage = stages.find(
+                                      (s) => s.status === 'RETURNED' || s.decision === 'RETURN'
+                                    );
+                                    const rejectedStage = stages.find(
+                                      (s) => s.status === 'REJECTED' || s.decision === 'REJECT'
+                                    );
+                                    const isStagesExpanded =
+                                      expandedCrIds[cr.id] ??
+                                      (cr.status === 'IN_REVIEW' ||
+                                        cr.status === 'SUBMITTED' ||
+                                        cr.status === 'RETURNED');
 
-                                const statusBadgeMeta = (() => {
-                                  switch (cr.status) {
-                                    case 'APPROVED':
-                                      return {
-                                        variant: 'success' as const,
-                                        label: lang === 'ar' ? '✓ معتمد وجاهز للتنفيذ' : '✓ Approved',
-                                        cardClass: 'cr-structured-card--approved',
-                                      };
-                                    case 'RETURNED':
-                                      return {
-                                        variant: 'warning' as const,
-                                        label: lang === 'ar' ? '↩ مُعاد للمطوّر للتعديل' : '↩ Returned for Rework',
-                                        cardClass: 'cr-structured-card--returned',
-                                      };
-                                    case 'REJECTED':
-                                      return {
-                                        variant: 'danger' as const,
-                                        label: lang === 'ar' ? '✕ مرفوض نهائيًا' : '✕ Rejected',
-                                        cardClass: 'cr-structured-card--rejected',
-                                      };
-                                    case 'DRAFT':
-                                      return {
-                                        variant: 'neutral' as const,
-                                        label: lang === 'ar' ? 'مسودة طلب تغيير' : 'Draft',
-                                        cardClass: '',
-                                      };
-                                    default:
-                                      return {
-                                        variant: 'warning' as const,
-                                        label: lang === 'ar' ? '● قيد المراجعة والاعتماد' : '● In Review',
-                                        cardClass: 'cr-structured-card--in-review',
-                                      };
-                                  }
-                                })();
+                                    const statusBadgeMeta = (() => {
+                                      switch (cr.status) {
+                                        case 'APPROVED':
+                                          return {
+                                            variant: 'success' as const,
+                                            label: lang === 'ar' ? '✓ معتمد' : '✓ Approved',
+                                          };
+                                        case 'RETURNED':
+                                          return {
+                                            variant: 'warning' as const,
+                                            label: lang === 'ar' ? '↩ مُعاد للتعديل' : '↩ Returned',
+                                          };
+                                        case 'REJECTED':
+                                          return {
+                                            variant: 'danger' as const,
+                                            label: lang === 'ar' ? '✕ مرفوض' : '✕ Rejected',
+                                          };
+                                        case 'DRAFT':
+                                          return {
+                                            variant: 'neutral' as const,
+                                            label: lang === 'ar' ? 'مسودة' : 'Draft',
+                                          };
+                                        default:
+                                          return {
+                                            variant: 'warning' as const,
+                                            label: lang === 'ar' ? '● قيد المراجعة' : '● In Review',
+                                          };
+                                      }
+                                    })();
 
-                                return (
-                                  <article
-                                    key={cr.id}
-                                    className={`cr-structured-card ${statusBadgeMeta.cardClass}`}
-                                    data-status={cr.status}
-                                  >
-                                    {/* Top Identity & Content Header */}
-                                    <div className="cr-structured-top">
-                                      <div className="cr-structured-meta-row">
-                                        <div className="cr-structured-badges">
-                                          <StatusBadge variant={statusBadgeMeta.variant}>
-                                            {statusBadgeMeta.label}
-                                          </StatusBadge>
-                                          <span className="cr-type-pill">{cr.changeTypeName}</span>
-                                          {(cr.versionLabel || cr.sourceRevisionNumber > 0) && (
-                                            <code className="ltr-code cr-version-pill">
-                                              {`${cr.versionLabel || 'v1'} · Rev #${cr.sourceRevisionNumber}`}
-                                            </code>
-                                          )}
-                                        </div>
-
-                                        <div className="cr-structured-top-right">
-                                          <span className="cr-requester-meta">
-                                            {lang === 'ar' ? 'بواسطة: ' : 'By: '}
-                                            <strong>{cr.requestedByName || '—'}</strong>
-                                            {cr.createdAt && (
-                                              <>
-                                                {' · '}
-                                                <code className="ltr-code">
-                                                  {new Date(cr.createdAt).toISOString().replace('T', ' ').slice(0, 16)}
-                                                </code>
-                                              </>
-                                            )}
-                                          </span>
-
-                                          <div className="button-row">
-                                            {cr.isEditable && changesWorkspace.canEdit && (
-                                              <Button
-                                                variant="outline"
-                                                size="sm"
-                                                disabled={submitting}
-                                                onClick={() => openEditChangeRequest(cr)}
-                                              >
-                                                {c.crEditBtn}
-                                              </Button>
-                                            )}
-                                            {cr.isEditable && changesWorkspace.canSubmit && (
-                                              <Button
-                                                variant="primary"
-                                                size="sm"
-                                                disabled={submitting}
-                                                onClick={() => void handleSubmitChangeRequest(cr.id)}
-                                              >
-                                                {cr.status === 'RETURNED'
-                                                  ? lang === 'ar'
-                                                    ? 'إعادة إرسال للاعتماد'
-                                                    : 'Resubmit for Approval'
-                                                  : c.crSubmitBtn}
-                                              </Button>
-                                            )}
-                                            {cr.status === 'APPROVED' && cr.canOpenWorkingCopy && (
-                                              <Button
-                                                variant="primary"
-                                                size="sm"
-                                                disabled={submitting}
-                                                onClick={() => void openWorkingCopyFromChangeRequest(cr)}
-                                              >
+                                    return (
+                                      <Fragment key={cr.id}>
+                                        <tr>
+                                          <td>
+                                            <StatusBadge variant={statusBadgeMeta.variant}>
+                                              {statusBadgeMeta.label}
+                                            </StatusBadge>
+                                          </td>
+                                          <td>
+                                            <code className="ltr-code">{cr.versionLabel || 'v1'}</code>
+                                          </td>
+                                          <td>
+                                            <code className="ltr-code">{`#${cr.sourceRevisionNumber}`}</code>
+                                          </td>
+                                          <td style={{ whiteSpace: 'nowrap' }}>
+                                            {cr.requiresNewApiVersion ? (
+                                              <span style={{ color: 'var(--primary-btn)', fontWeight: 700 }}>
                                                 {lang === 'ar'
-                                                  ? 'فتح مسودة توثيق لتنفيذ هذا التغيير ←'
-                                                  : 'Open Working Copy for This Change →'}
-                                              </Button>
+                                                  ? `إصدار جديد: ${cr.targetVersionLabel ?? '—'}`
+                                                  : `New Version: ${cr.targetVersionLabel ?? '—'}`}
+                                              </span>
+                                            ) : (
+                                              <span>
+                                                {lang === 'ar' ? 'تحديث نفس الإصدار' : 'Same-Version'}
+                                              </span>
                                             )}
-                                            {cr.linkedRevisionId && cr.linkedRevisionNumber != null && (
-                                              <Button
-                                                variant="secondary"
-                                                size="sm"
-                                                onClick={() => {
-                                                  setSelectedWorkspaceRevisionId(cr.linkedRevisionId!);
-                                                  setActiveTab('files');
-                                                  if (details) {
-                                                    void loadFilesWorkspaceTab(
-                                                      details.summary.id,
-                                                      cr.sourceApiVersionId || undefined,
-                                                      cr.linkedRevisionId!
-                                                    );
-                                                  }
-                                                }}
-                                              >
-                                                {lang === 'ar'
-                                                  ? `فتح مسودة التنفيذ (#${cr.linkedRevisionNumber} · ${fileStatusLabel(cr.linkedRevisionStatus ?? '')})`
-                                                  : `Open Linked Revision (#${cr.linkedRevisionNumber})`}
-                                              </Button>
-                                            )}
-                                          </div>
-                                        </div>
-                                      </div>
-
-                                      {/* Reason & Consumer Impact */}
-                                      <div className="cr-reason-block">
-                                        <div className="cr-reason-text">{cr.reason}</div>
-                                        {cr.consumerImpact && (
-                                          <div className="cr-impact-text">
-                                            <strong>
-                                              {lang === 'ar' ? 'الأثر على الجهة المستهلكة: ' : 'Consumer Impact: '}
-                                            </strong>
-                                            <span>{cr.consumerImpact}</span>
-                                          </div>
-                                        )}
-                                      </div>
-
-                                      {/* Return / Rejection Prominent Alert */}
-                                      {(cr.status === 'RETURNED' || cr.status === 'REJECTED') &&
-                                        (returnedStage?.notes || rejectedStage?.notes || cr.latestDecisionNotes) && (
-                                          <div
-                                            className={`cr-feedback-banner ${
-                                              cr.status === 'REJECTED' ? 'cr-feedback-banner--danger' : 'cr-feedback-banner--warn'
-                                            }`}
-                                          >
-                                            <div className="cr-feedback-banner-title">
-                                              {cr.status === 'RETURNED'
-                                                ? lang === 'ar'
-                                                  ? `سبب الإرجاع للتعديل${
-                                                      returnedStage?.actorUserName
-                                                        ? ` من (${returnedStage.responsibleRoleName} — ${returnedStage.actorUserName})`
-                                                        : ''
-                                                    }:`
-                                                  : `Returned for rework${
-                                                      returnedStage?.actorUserName
-                                                        ? ` by (${returnedStage.responsibleRoleName} — ${returnedStage.actorUserName})`
-                                                        : ''
-                                                    }:`
-                                                : lang === 'ar'
-                                                  ? `سبب الرفض${
-                                                      rejectedStage?.actorUserName
-                                                        ? ` من (${rejectedStage.responsibleRoleName} — ${rejectedStage.actorUserName})`
-                                                        : ''
-                                                    }:`
-                                                  : `Rejection reason:`}
-                                            </div>
-                                            <div>
-                                              {returnedStage?.notes ?? rejectedStage?.notes ?? cr.latestDecisionNotes}
-                                            </div>
-                                          </div>
-                                        )}
-
-                                      {/* Affected Source Files */}
-                                      <div className="cr-files-row">
-                                        <span className="cr-files-label">
-                                          {lang === 'ar' ? 'الملفات المسموح تعديلها:' : 'Allowed Affected Files:'}
-                                        </span>
-                                        <div className="badge-wrap-list">
-                                          {cr.affectedFiles.map((af) => (
-                                            <span key={af.revisionFileId} className="cr-file-chip ltr-code">
-                                              {af.originalName}
-                                            </span>
-                                          ))}
-                                        </div>
-                                      </div>
-                                    </div>
-
-                                    {/* Direct Approval Stages Table (Who Approved & Who Has Not) */}
-                                    {stages.length > 0 && (
-                                      <div className="cr-stages-section">
-                                        <div className="cr-stages-header">
-                                          <div className="cr-stages-title">
-                                            {lang === 'ar' ? 'مسار اعتماد طلب التغيير: ' : 'Approval Route: '}
-                                            <span className="cr-stages-route-name">
-                                              {cr.approvalRouteName}
-                                              {cr.status === 'APPROVED'
-                                                ? lang === 'ar'
-                                                  ? ' (اكتملت جميع المراحل بنجاح)'
-                                                  : ' (All stages approved)'
-                                                : cr.status !== 'DRAFT'
-                                                  ? lang === 'ar'
-                                                    ? ` (اكتمل ${approvedStagesCount} من ${stages.length})`
-                                                    : ` (${approvedStagesCount} of ${stages.length} completed)`
-                                                  : lang === 'ar'
-                                                    ? ' (لم يُرسل للاعتماد بعد)'
-                                                    : ' (Not submitted yet)'}
-                                            </span>
-                                          </div>
-
-                                          {activeStages.length > 0 && (
-                                            <span className="cr-waiting-pill">
-                                              {lang === 'ar'
-                                                ? `بانتظار مراجعة: ${activeStages.map((s) => s.responsibleRoleName).join(' ، ')}`
-                                                : `Awaiting: ${activeStages.map((s) => s.responsibleRoleName).join(', ')}`}
-                                            </span>
-                                          )}
-                                        </div>
-
-                                        <div className="table-scroll-container cr-stages-table-wrap">
-                                          <table className="data-table cr-stages-table">
-                                            <thead>
-                                              <tr>
-                                                <th style={{ width: 46 }}>#</th>
-                                                <th>{c.colStageName}</th>
-                                                <th>{c.colStageRole}</th>
-                                                <th>{lang === 'ar' ? 'من اعتمد / المراجع' : 'Approver / Reviewer'}</th>
-                                                <th>{lang === 'ar' ? 'الحالة / القرار' : 'Status / Decision'}</th>
-                                                <th>{lang === 'ar' ? 'الملاحظة والتوقيت' : 'Notes & Timestamp'}</th>
-                                                {(hasDecidableStage || canDecideWorkflowsGlobal) && cr.status !== 'APPROVED' && cr.status !== 'DRAFT' && (
-                                                  <th>{c.colActions}</th>
-                                                )}
-                                              </tr>
-                                            </thead>
-                                            <tbody>
-                                              {stages.map((st, idx) => {
-                                                const isApproved = st.status === 'APPROVED' || st.decision === 'APPROVE';
-                                                const isReturned = st.status === 'RETURNED' || st.decision === 'RETURN';
-                                                const isRejected = st.status === 'REJECTED' || st.decision === 'REJECT';
-                                                const isActive = st.status === 'ACTIVE';
-                                                const isNotSubmitted = st.status === 'NOT_SUBMITTED';
-
-                                                const reviewerCell = st.actorUserName ? (
-                                                  <span
-                                                    className={
-                                                      isApproved
-                                                        ? 'cr-actor-approved'
-                                                        : isReturned
-                                                          ? 'cr-actor-returned'
-                                                          : isRejected
-                                                            ? 'cr-actor-rejected'
-                                                            : undefined
-                                                    }
-                                                  >
-                                                    {st.actorUserName}
-                                                  </span>
-                                                ) : isActive ? (
-                                                  <span className="cr-actor-waiting">
-                                                    {lang === 'ar' ? 'لم يعتمد بعد (بانتظار الدور)' : 'Pending role review'}
-                                                  </span>
-                                                ) : isNotSubmitted ? (
-                                                  <span className="cr-actor-muted">
-                                                    {lang === 'ar' ? 'بانتظار إرسال الطلب' : 'Awaiting submission'}
-                                                  </span>
-                                                ) : (
-                                                  <span className="cr-actor-muted">
-                                                    {lang === 'ar' ? 'لم يصلها الدور بعد' : 'Waiting prior stages'}
-                                                  </span>
-                                                );
-
-                                                const decisionBadge = isApproved ? (
-                                                  <StatusBadge variant="success">
-                                                    {idx === stages.length - 1 && stages.length > 1
+                                          </td>
+                                          <td style={{ whiteSpace: 'nowrap' }}>
+                                            <strong>{cr.changeTypeName}</strong>
+                                          </td>
+                                          <td style={{ maxWidth: 260 }}>
+                                            <div style={{ fontWeight: 600 }}>{cr.reason}</div>
+                                            {(cr.status === 'RETURNED' || cr.status === 'REJECTED') &&
+                                              (returnedStage?.notes || rejectedStage?.notes || cr.latestDecisionNotes) && (
+                                                <div
+                                                  className={`cr-feedback-banner ${
+                                                    cr.status === 'REJECTED'
+                                                      ? 'cr-feedback-banner--danger'
+                                                      : 'cr-feedback-banner--warn'
+                                                  }`}
+                                                  style={{ marginTop: 6 }}
+                                                >
+                                                  <div className="cr-feedback-banner-title">
+                                                    {cr.status === 'RETURNED'
                                                       ? lang === 'ar'
-                                                        ? '✓ اعتمد نهائيًا'
-                                                        : '✓ Final Approved'
+                                                        ? 'سبب الإرجاع:'
+                                                        : 'Return Reason:'
                                                       : lang === 'ar'
-                                                        ? '✓ اعتمد'
-                                                        : '✓ Approved'}
-                                                  </StatusBadge>
-                                                ) : isReturned ? (
-                                                  <StatusBadge variant="warning">
-                                                    {lang === 'ar' ? '↩ أعاد للتعديل' : '↩ Returned'}
-                                                  </StatusBadge>
-                                                ) : isRejected ? (
-                                                  <StatusBadge variant="danger">
-                                                    {lang === 'ar' ? '✕ رفض' : '✕ Rejected'}
-                                                  </StatusBadge>
-                                                ) : isActive ? (
-                                                  <StatusBadge variant="warning">
-                                                    {lang === 'ar' ? '● نشطة الآن' : '● Active Now'}
-                                                  </StatusBadge>
-                                                ) : (
-                                                  <StatusBadge variant="neutral">
-                                                    {lang === 'ar' ? 'بالانتظار' : 'Waiting'}
-                                                  </StatusBadge>
-                                                );
+                                                        ? 'سبب الرفض:'
+                                                        : 'Rejection Reason:'}
+                                                  </div>
+                                                  <div>
+                                                    {returnedStage?.notes ?? rejectedStage?.notes ?? cr.latestDecisionNotes}
+                                                  </div>
+                                                </div>
+                                              )}
+                                          </td>
+                                          <td style={{ maxWidth: 200 }}>
+                                            {cr.consumerImpact ? (
+                                              <span>{cr.consumerImpact}</span>
+                                            ) : (
+                                              <span className="cr-actor-muted">—</span>
+                                            )}
+                                          </td>
+                                          <td>
+                                            <div className="cr-files-plain-list">
+                                              {cr.affectedFiles.map((af) => (
+                                                <code key={af.revisionFileId} className="ltr-code cr-file-plain-name">
+                                                  {af.originalName}
+                                                </code>
+                                              ))}
+                                            </div>
+                                          </td>
+                                          <td style={{ whiteSpace: 'nowrap' }}>
+                                            <strong>{cr.requestedByName || '—'}</strong>
+                                          </td>
+                                          <td style={{ whiteSpace: 'nowrap' }}>
+                                            {cr.createdAt ? (
+                                              <code className="ltr-code" style={{ fontSize: 12 }}>
+                                                {new Date(cr.createdAt).toISOString().replace('T', ' ').slice(0, 16)}
+                                              </code>
+                                            ) : (
+                                              <span className="cr-actor-muted">—</span>
+                                            )}
+                                          </td>
+                                          <td style={{ whiteSpace: 'nowrap' }}>
+                                            <div className="button-row" style={{ flexWrap: 'nowrap' }}>
+                                              {stages.length > 0 && (
+                                                <Button
+                                                  variant="outline"
+                                                  size="sm"
+                                                  onClick={() =>
+                                                    setExpandedCrIds((prev) => ({
+                                                      ...prev,
+                                                      [cr.id]: !isStagesExpanded,
+                                                    }))
+                                                  }
+                                                >
+                                                  {lang === 'ar'
+                                                    ? `المراحل (${approvedStagesCount}/${stages.length}) ${isStagesExpanded ? '▴' : '▾'}`
+                                                    : `Stages (${approvedStagesCount}/${stages.length}) ${isStagesExpanded ? '▴' : '▾'}`}
+                                                </Button>
+                                              )}
+                                              {cr.isEditable && changesWorkspace.canEdit && (
+                                                <Button
+                                                  variant="outline"
+                                                  size="sm"
+                                                  disabled={submitting}
+                                                  onClick={() => openEditChangeRequest(cr)}
+                                                >
+                                                  {c.crEditBtn}
+                                                </Button>
+                                              )}
+                                              {cr.isEditable && changesWorkspace.canSubmit && (
+                                                <Button
+                                                  variant="primary"
+                                                  size="sm"
+                                                  disabled={submitting}
+                                                  onClick={() => void handleSubmitChangeRequest(cr.id)}
+                                                >
+                                                  {cr.status === 'RETURNED'
+                                                    ? lang === 'ar'
+                                                      ? 'إعادة إرسال للاعتماد'
+                                                      : 'Resubmit for Approval'
+                                                    : c.crSubmitBtn}
+                                                </Button>
+                                              )}
+                                              {cr.status === 'APPROVED' && cr.requiresNewApiVersion && cr.canCreateNewVersion && (
+                                                <Button
+                                                  variant="primary"
+                                                  size="sm"
+                                                  disabled={submitting}
+                                                  onClick={() => void handleCreateNewVersionFromChangeRequest(cr)}
+                                                >
+                                                  {lang === 'ar'
+                                                    ? `إنشاء الإصدار (${cr.targetVersionLabel}) وفتح مسودة ←`
+                                                    : `Create Version (${cr.targetVersionLabel}) & Open Draft →`}
+                                                </Button>
+                                              )}
+                                              {cr.status === 'APPROVED' && !cr.requiresNewApiVersion && cr.canOpenWorkingCopy && (
+                                                <Button
+                                                  variant="primary"
+                                                  size="sm"
+                                                  disabled={submitting}
+                                                  onClick={() => void openWorkingCopyFromChangeRequest(cr)}
+                                                >
+                                                  {lang === 'ar'
+                                                    ? 'فتح مسودة توثيق للتنفيذ ←'
+                                                    : 'Open Working Copy →'}
+                                                </Button>
+                                              )}
+                                              {cr.linkedRevisionId && cr.linkedRevisionNumber != null && (
+                                                <Button
+                                                  variant="secondary"
+                                                  size="sm"
+                                                  onClick={() => {
+                                                    const targetVerId = cr.linkedApiVersionId || cr.sourceApiVersionId || '';
+                                                    setSelectedWorkspaceVersionId(targetVerId);
+                                                    setSelectedWorkspaceRevisionId(cr.linkedRevisionId!);
+                                                    setActiveTab('files');
+                                                    if (details) {
+                                                      void loadFilesWorkspaceTab(
+                                                        details.summary.id,
+                                                        targetVerId || undefined,
+                                                        cr.linkedRevisionId!
+                                                      );
+                                                    }
+                                                  }}
+                                                >
+                                                  {cr.requiresNewApiVersion && cr.linkedVersionLabel
+                                                    ? lang === 'ar'
+                                                      ? `فتح مسودة (${cr.linkedVersionLabel} · #${cr.linkedRevisionNumber})`
+                                                      : `Open Draft (${cr.linkedVersionLabel} · #${cr.linkedRevisionNumber})`
+                                                    : lang === 'ar'
+                                                      ? `فتح المسودة (#${cr.linkedRevisionNumber} · ${fileStatusLabel(cr.linkedRevisionStatus ?? '')})`
+                                                      : `Open Draft (#${cr.linkedRevisionNumber})`}
+                                                </Button>
+                                              )}
+                                            </div>
+                                          </td>
+                                        </tr>
 
-                                                const showActionCol =
-                                                  (hasDecidableStage || canDecideWorkflowsGlobal) &&
-                                                  cr.status !== 'APPROVED' &&
-                                                  cr.status !== 'DRAFT';
+                                        {isStagesExpanded && stages.length > 0 && (
+                                          <tr>
+                                            <td colSpan={11} style={{ padding: 0, backgroundColor: 'var(--bg-subtle)' }}>
+                                              <div className="cr-stages-section">
+                                                <div className="cr-stages-header">
+                                                  <div className="cr-stages-title">
+                                                    {lang === 'ar' ? 'مسار اعتماد طلب التغيير: ' : 'Approval Route: '}
+                                                    <span className="cr-stages-route-name">
+                                                      {cr.approvalRouteName}
+                                                      {cr.status === 'APPROVED'
+                                                        ? lang === 'ar'
+                                                          ? ' (اكتملت جميع المراحل بنجاح)'
+                                                          : ' (All stages approved)'
+                                                        : cr.status !== 'DRAFT'
+                                                          ? lang === 'ar'
+                                                            ? ` (اكتمل ${approvedStagesCount} من ${stages.length})`
+                                                            : ` (${approvedStagesCount} of ${stages.length} completed)`
+                                                          : lang === 'ar'
+                                                            ? ' (لم يُرسل للاعتماد بعد)'
+                                                            : ' (Not submitted yet)'}
+                                                    </span>
+                                                  </div>
 
-                                                return (
-                                                  <tr
-                                                    key={st.stageId ?? `${cr.id}-st-${st.position}`}
-                                                    className={isActive ? 'cr-stage-row--active' : undefined}
-                                                  >
-                                                    <td>
-                                                      <code className="ltr-code">{st.position}</code>
-                                                    </td>
-                                                    <td>
-                                                      <strong>{st.stageName}</strong>
-                                                    </td>
-                                                    <td>{st.responsibleRoleName}</td>
-                                                    <td>{reviewerCell}</td>
-                                                    <td>{decisionBadge}</td>
-                                                    <td className="cr-stage-notes-cell">
-                                                      {st.notes || st.decidedAt ? (
-                                                        <div className="cr-stage-notes-wrap">
-                                                          {st.notes && <span>{st.notes}</span>}
-                                                          {st.decidedAt && (
-                                                            <code className="ltr-code cr-stage-time">
-                                                              {new Date(st.decidedAt)
-                                                                .toISOString()
-                                                                .replace('T', ' ')
-                                                                .slice(0, 16)}
-                                                            </code>
-                                                          )}
-                                                        </div>
-                                                      ) : (
-                                                        <span className="cr-actor-muted">—</span>
-                                                      )}
-                                                    </td>
-                                                    {showActionCol && (
-                                                      <td>
-                                                        {st.canCurrentUserDecide && st.runId && st.stageId ? (
-                                                          <Button
-                                                            variant="primary"
-                                                            size="sm"
-                                                            disabled={submitting}
-                                                            onClick={() =>
-                                                              void openDecideStage(
-                                                                st.runId!,
-                                                                {
-                                                                  id: st.stageId!,
-                                                                  runId: st.runId!,
-                                                                  position: st.position,
-                                                                  stageNameSnapshot: st.stageName,
-                                                                  responsibleRoleIdSnapshot: st.responsibleRoleId,
-                                                                  responsibleRoleName: st.responsibleRoleName,
-                                                                  status: st.status,
-                                                                },
-                                                                `${cr.changeTypeName} (${cr.versionLabel || ''})`,
-                                                                'details-changes'
-                                                              )
+                                                  {activeStages.length > 0 && (
+                                                    <span className="cr-waiting-pill">
+                                                      {lang === 'ar'
+                                                        ? `بانتظار مراجعة: ${activeStages.map((s) => s.responsibleRoleName).join(' ، ')}`
+                                                        : `Awaiting: ${activeStages.map((s) => s.responsibleRoleName).join(', ')}`}
+                                                    </span>
+                                                  )}
+                                                </div>
+
+                                                <div className="table-scroll-container cr-stages-table-wrap">
+                                                  <table className="data-table cr-stages-table">
+                                                    <thead>
+                                                      <tr>
+                                                        <th style={{ width: 46 }}>#</th>
+                                                        <th>{c.colStageName}</th>
+                                                        <th>{c.colStageRole}</th>
+                                                        <th>{lang === 'ar' ? 'من اعتمد / المراجع' : 'Approver / Reviewer'}</th>
+                                                        <th>{lang === 'ar' ? 'الحالة / القرار' : 'Status / Decision'}</th>
+                                                        <th>{lang === 'ar' ? 'الملاحظة والتوقيت' : 'Notes & Timestamp'}</th>
+                                                        {(hasDecidableStage || canDecideWorkflowsGlobal) &&
+                                                          cr.status !== 'APPROVED' &&
+                                                          cr.status !== 'DRAFT' && <th>{c.colActions}</th>}
+                                                      </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                      {stages.map((st, idx) => {
+                                                        const isApproved = st.status === 'APPROVED' || st.decision === 'APPROVE';
+                                                        const isReturned = st.status === 'RETURNED' || st.decision === 'RETURN';
+                                                        const isRejected = st.status === 'REJECTED' || st.decision === 'REJECT';
+                                                        const isActive = st.status === 'ACTIVE';
+                                                        const isNotSubmitted = st.status === 'NOT_SUBMITTED';
+
+                                                        const reviewerCell = st.actorUserName ? (
+                                                          <span
+                                                            className={
+                                                              isApproved
+                                                                ? 'cr-actor-approved'
+                                                                : isReturned
+                                                                  ? 'cr-actor-returned'
+                                                                  : isRejected
+                                                                    ? 'cr-actor-rejected'
+                                                                    : undefined
                                                             }
                                                           >
-                                                            {lang === 'ar' ? 'اتخاذ قرار' : 'Decide'}
-                                                          </Button>
+                                                            {st.actorUserName}
+                                                          </span>
+                                                        ) : isActive ? (
+                                                          <span className="cr-actor-waiting">
+                                                            {lang === 'ar' ? 'لم يعتمد بعد (بانتظار الدور)' : 'Pending role review'}
+                                                          </span>
+                                                        ) : isNotSubmitted ? (
+                                                          <span className="cr-actor-muted">
+                                                            {lang === 'ar' ? 'بانتظار إرسال الطلب' : 'Awaiting submission'}
+                                                          </span>
                                                         ) : (
-                                                          <span className="cr-actor-muted">—</span>
-                                                        )}
-                                                      </td>
-                                                    )}
-                                                  </tr>
-                                                );
-                                              })}
-                                            </tbody>
-                                          </table>
-                                        </div>
-                                      </div>
-                                    )}
-                                    {cr.latestWorkflowRunId && canViewWorkflowsGlobal && <DecisionAttachmentHistory
-                                      runId={cr.latestWorkflowRunId} lang={lang} onError={error => handleApiError(error, c.workflowDecisionTitle)} />}
-                                  </article>
-                                );
-                              })}
+                                                          <span className="cr-actor-muted">
+                                                            {lang === 'ar' ? 'لم يصلها الدور بعد' : 'Waiting prior stages'}
+                                                          </span>
+                                                        );
+
+                                                        const decisionBadge = isApproved ? (
+                                                          <StatusBadge variant="success">
+                                                            {idx === stages.length - 1 && stages.length > 1
+                                                              ? lang === 'ar'
+                                                                ? '✓ اعتمد نهائيًا'
+                                                                : '✓ Final Approved'
+                                                              : lang === 'ar'
+                                                                ? '✓ اعتمد'
+                                                                : '✓ Approved'}
+                                                          </StatusBadge>
+                                                        ) : isReturned ? (
+                                                          <StatusBadge variant="warning">
+                                                            {lang === 'ar' ? '↩ أعاد للتعديل' : '↩ Returned'}
+                                                          </StatusBadge>
+                                                        ) : isRejected ? (
+                                                          <StatusBadge variant="danger">
+                                                            {lang === 'ar' ? '✕ رفض' : '✕ Rejected'}
+                                                          </StatusBadge>
+                                                        ) : isActive ? (
+                                                          <StatusBadge variant="warning">
+                                                            {lang === 'ar' ? '● نشطة الآن' : '● Active Now'}
+                                                          </StatusBadge>
+                                                        ) : (
+                                                          <StatusBadge variant="neutral">
+                                                            {lang === 'ar' ? 'بالانتظار' : 'Waiting'}
+                                                          </StatusBadge>
+                                                        );
+
+                                                        const showActionCol =
+                                                          (hasDecidableStage || canDecideWorkflowsGlobal) &&
+                                                          cr.status !== 'APPROVED' &&
+                                                          cr.status !== 'DRAFT';
+
+                                                        return (
+                                                          <tr
+                                                            key={st.stageId ?? `${cr.id}-st-${st.position}`}
+                                                            className={isActive ? 'cr-stage-row--active' : undefined}
+                                                          >
+                                                            <td>
+                                                              <code className="ltr-code">{st.position}</code>
+                                                            </td>
+                                                            <td>
+                                                              <strong>{st.stageName}</strong>
+                                                            </td>
+                                                            <td>{st.responsibleRoleName}</td>
+                                                            <td>{reviewerCell}</td>
+                                                            <td>{decisionBadge}</td>
+                                                            <td className="cr-stage-notes-cell">
+                                                              {st.notes || st.decidedAt ? (
+                                                                <div className="cr-stage-notes-wrap">
+                                                                  {st.notes && <span>{st.notes}</span>}
+                                                                  {st.decidedAt && (
+                                                                    <code className="ltr-code cr-stage-time">
+                                                                      {new Date(st.decidedAt)
+                                                                        .toISOString()
+                                                                        .replace('T', ' ')
+                                                                        .slice(0, 16)}
+                                                                    </code>
+                                                                  )}
+                                                                </div>
+                                                              ) : (
+                                                                <span className="cr-actor-muted">—</span>
+                                                              )}
+                                                            </td>
+                                                            {showActionCol && (
+                                                              <td>
+                                                                {st.canCurrentUserDecide && st.runId && st.stageId ? (
+                                                                  <Button
+                                                                    variant="primary"
+                                                                    size="sm"
+                                                                    disabled={submitting}
+                                                                    onClick={() =>
+                                                                      void openDecideStage(
+                                                                        st.runId!,
+                                                                        {
+                                                                          id: st.stageId!,
+                                                                          runId: st.runId!,
+                                                                          position: st.position,
+                                                                          stageNameSnapshot: st.stageName,
+                                                                          responsibleRoleIdSnapshot: st.responsibleRoleId,
+                                                                          responsibleRoleName: st.responsibleRoleName,
+                                                                          status: st.status,
+                                                                        },
+                                                                        `${cr.changeTypeName} (${cr.versionLabel || ''})`,
+                                                                        'details-changes'
+                                                                      )
+                                                                    }
+                                                                  >
+                                                                    {lang === 'ar' ? 'اتخاذ قرار' : 'Decide'}
+                                                                  </Button>
+                                                                ) : (
+                                                                  <span className="cr-actor-muted">—</span>
+                                                                )}
+                                                              </td>
+                                                            )}
+                                                          </tr>
+                                                        );
+                                                      })}
+                                                    </tbody>
+                                                  </table>
+                                                </div>
+
+                                                {cr.latestWorkflowRunId && canViewWorkflowsGlobal && (
+                                                  <DecisionAttachmentHistory
+                                                    runId={cr.latestWorkflowRunId}
+                                                    lang={lang}
+                                                    onError={(error) => handleApiError(error, c.workflowDecisionTitle)}
+                                                  />
+                                                )}
+                                              </div>
+                                            </td>
+                                          </tr>
+                                        )}
+                                      </Fragment>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
                             </div>
                           )}
                         </>
@@ -4274,12 +4989,57 @@ export function IntegrationsPage({
 
               {activeTab === 'publishing' && (
                 <div>
-                  {publishingLoading ? (
+                  {!canViewPublicationsGlobal && !canViewConsumerUsageGlobal ? (
+                    <ErrorState
+                      title={
+                        lang === 'ar'
+                          ? 'ليس لديك صلاحية عرض النشر وإصدار المستهلك'
+                          : 'No Permission to View Publishing & Consumer Version'
+                      }
+                      message={
+                        lang === 'ar'
+                          ? 'حسابك لا يملك صلاحية استعراض حزم النشر أو إصدار الاستخدام الحالي لهذا التكامل.'
+                          : 'Your account does not have permission to view publications or active consumer version usage for this integration.'
+                      }
+                    />
+                  ) : publishingLoading ? (
                     <LoadingState title={commonStrings.tableLoadingTitle} />
+                  ) : publishingTabError ? (
+                    <ErrorState
+                      title={
+                        publishingTabError.isForbidden
+                          ? lang === 'ar'
+                            ? 'ليس لديك صلاحية عرض النشر وإصدار المستهلك'
+                            : 'No Permission to View Publishing & Consumer Version'
+                          : commonStrings.tableErrorTitle
+                      }
+                      message={publishingTabError.message}
+                      retryLabel={publishingTabError.isForbidden ? undefined : commonStrings.tableRetryBtn}
+                      onRetry={
+                        publishingTabError.isForbidden
+                          ? undefined
+                          : () => void loadPublishingTab(details.summary.id)
+                      }
+                    />
                   ) : (
                     <>
                       {/* P03: Single Active Consumer Version Usage */}
-                      {consumerVersionData && (
+                      {!canViewConsumerUsageGlobal ? (
+                        <div style={{ marginBottom: 16 }}>
+                          <ErrorState
+                            title={
+                              lang === 'ar'
+                                ? 'ليس لديك صلاحية عرض إصدار المستهلك النشط'
+                                : 'No Permission to View Active Consumer Version'
+                            }
+                            message={
+                              lang === 'ar'
+                                ? 'حسابك لا يملك صلاحية استعراض إصدار الاستخدام الحالي لدى الجهة المستهلكة.'
+                                : 'Your account does not have permission to view the active consumer version usage.'
+                            }
+                          />
+                        </div>
+                      ) : consumerVersionData && (
                         <div className="surface-card integration-consumer-version">
                           <div className="card-header-row">
                             <div>
@@ -4344,8 +5104,8 @@ export function IntegrationsPage({
                                     <tr>
                                       <th>{c.filesSelectVersionLabel}</th>
                                       <th>{lang === 'ar' ? 'اعتمده' : 'Assigned by'}</th>
-                                      <th>{lang === 'ar' ? 'من (التوقيت المحلي)' : 'From (local time)'}</th>
-                                      <th>{lang === 'ar' ? 'إلى' : 'Until'}</th>
+                                      <th>{lang === 'ar' ? 'بداية الاستخدام (التوقيت المحلي)' : 'Active From (local time)'}</th>
+                                      <th>{lang === 'ar' ? 'نهاية الاستخدام / الحالة' : 'Active Until / Status'}</th>
                                     </tr>
                                   </thead>
                                   <tbody>
@@ -4353,9 +5113,9 @@ export function IntegrationsPage({
                                       <tr key={h.id}>
                                         <td><bdi dir="ltr">{h.versionLabel}</bdi></td>
                                         <td>{h.assignedByName}</td>
-                                        <td><time dateTime={h.validFrom}><bdi dir="ltr">{formatUsageDate(h.validFrom, lang)}</bdi></time></td>
+                                        <td><time dateTime={h.validFrom}><code className="ltr-code" dir="ltr">{formatUsageDate(h.validFrom)}</code></time></td>
                                         <td>{h.validTo
-                                          ? <time dateTime={h.validTo}><bdi dir="ltr">{formatUsageDate(h.validTo, lang)}</bdi></time>
+                                          ? <time dateTime={h.validTo}><code className="ltr-code" dir="ltr">{formatUsageDate(h.validTo)}</code></time>
                                           : <StatusBadge variant="success">{lang === 'ar' ? 'المستخدم حاليًا' : 'Currently in use'}</StatusBadge>}
                                         </td>
                                       </tr>
@@ -4369,23 +5129,38 @@ export function IntegrationsPage({
                       )}
 
                       {/* P01-P02: Selective Publications & Withdrawal */}
-                      <div className="card-header-row" style={{ marginBottom: 10 }}>
-                        <h3 className="card-title heading-font">{c.publishingWorkspaceTitle}</h3>
-                        {publicationsData?.canCreatePublication && (
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            disabled={submitting}
-                            onClick={() => void openPublishRevisionForm()}
-                          >
-                            {c.publishRevisionBtn}
-                          </Button>
-                        )}
-                      </div>
-
-                      {!publicationsData || publicationsData.publications.length === 0 ? (
-                        <p className="card-subtitle">{c.emptyPublications}</p>
+                      {!canViewPublicationsGlobal ? (
+                        <ErrorState
+                          title={
+                            lang === 'ar'
+                              ? 'ليس لديك صلاحية عرض حزم النشر'
+                              : 'No Permission to View Publications'
+                          }
+                          message={
+                            lang === 'ar'
+                              ? 'حسابك لا يملك صلاحية استعراض حزم النشر المسجلة للجهة المستهلكة.'
+                              : 'Your account does not have permission to view published packages for the consumer.'
+                          }
+                        />
                       ) : (
+                        <>
+                          <div className="card-header-row" style={{ marginBottom: 10 }}>
+                            <h3 className="card-title heading-font">{c.publishingWorkspaceTitle}</h3>
+                            {publicationsData?.canCreatePublication && (
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                disabled={submitting}
+                                onClick={() => void openPublishRevisionForm()}
+                              >
+                                {c.publishRevisionBtn}
+                              </Button>
+                            )}
+                          </div>
+
+                          {!publicationsData || publicationsData.publications.length === 0 ? (
+                            <p className="card-subtitle">{c.emptyPublications}</p>
+                          ) : (
                         <div className="table-scroll-container">
                           <table className="data-table">
                             <thead>
@@ -4454,44 +5229,47 @@ export function IntegrationsPage({
                                       <td>
                                         <div><strong>{pub.publishedByName}</strong></div>
                                         <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                                          <code className="ltr-code">
-                                            {new Date(pub.publishedAt).toLocaleString(
-                                              lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US'
-                                            )}
+                                          <code className="ltr-code" dir="ltr">
+                                            {formatUsageDate(pub.publishedAt)}
                                           </code>
                                         </div>
                                         {pub.withdrawnAt && (
                                           <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
                                             {lang === 'ar' ? 'أُوقف: ' : 'Withdrawn: '}
-                                            <code className="ltr-code">
-                                              {new Date(pub.withdrawnAt).toLocaleString(
-                                                lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US'
-                                              )}
+                                            <code className="ltr-code" dir="ltr">
+                                              {formatUsageDate(pub.withdrawnAt)}
                                             </code>
                                           </div>
                                         )}
                                       </td>
                                       <td>
-                                        {publicationsData.canWithdrawPublication &&
-                                        pub.state === 'PUBLISHED' ? (
-                                          <Button
-                                            variant="danger"
-                                            size="sm"
-                                            disabled={submitting}
-                                            onClick={() =>
-                                              handleRequestWithdrawPublication(
-                                                pub.id,
-                                                pub.versionLabel,
-                                                pub.revisionNumber,
-                                                pub.apiVersionId
-                                              )
-                                            }
-                                          >
-                                            {c.withdrawBtn}
-                                          </Button>
-                                        ) : (
-                                          <span style={{ color: 'var(--text-muted)' }}>—</span>
-                                        )}
+                                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                          {pub.state === 'PUBLISHED' &&
+                                            consumerVersionData?.activeUsage?.apiVersionId === pub.apiVersionId && (
+                                              <StatusBadge variant="info">
+                                                {lang === 'ar' ? 'الإصدار النشط للمستهلك' : 'Active Consumer Version'}
+                                              </StatusBadge>
+                                            )}
+                                          {publicationsData.canWithdrawPublication && pub.state === 'PUBLISHED' ? (
+                                            <Button
+                                              variant="danger"
+                                              size="sm"
+                                              disabled={submitting}
+                                              onClick={() =>
+                                                handleRequestWithdrawPublication(
+                                                  pub.id,
+                                                  pub.versionLabel,
+                                                  pub.revisionNumber,
+                                                  pub.apiVersionId
+                                                )
+                                              }
+                                            >
+                                              {c.withdrawBtn}
+                                            </Button>
+                                          ) : pub.state !== 'PUBLISHED' ? (
+                                            <span style={{ color: 'var(--text-muted)' }}>—</span>
+                                          ) : null}
+                                        </div>
                                       </td>
                                     </tr>
                                   );
@@ -4499,6 +5277,8 @@ export function IntegrationsPage({
                             </tbody>
                           </table>
                         </div>
+                          )}
+                        </>
                       )}
                     </>
                   )}
@@ -4507,7 +5287,16 @@ export function IntegrationsPage({
 
               {activeTab === 'audit' && (
                 <div>
-                  {details.recentAuditEvents.length === 0 ? (
+                  {!canViewAuditGlobal ? (
+                    <ErrorState
+                      title={lang === 'ar' ? 'ليس لديك صلاحية عرض السجل' : 'No Permission to View Audit History'}
+                      message={
+                        lang === 'ar'
+                          ? 'حسابك لا يملك صلاحية استعراض سجل التدقيق والأحداث.'
+                          : 'Your account does not have permission to view audit log events.'
+                      }
+                    />
+                  ) : details.recentAuditEvents.length === 0 ? (
                     <p className="card-subtitle">{c.emptyAudit}</p>
                   ) : (
                     <div className="table-scroll-container">
@@ -4517,23 +5306,23 @@ export function IntegrationsPage({
                             <th>{c.colAuditOp}</th>
                             <th>{c.colAuditActor}</th>
                             <th>{c.colAuditRes}</th>
-                            <th>{c.colAuditTime}</th>
+                            <th>{lang === 'ar' ? 'التوقيت (المحلي)' : 'Time (Local)'}</th>
                           </tr>
                         </thead>
                         <tbody>
                           {details.recentAuditEvents.map((ev) => (
                             <tr key={ev.id}>
                               <td>
-                                <code className="ltr-code">{ev.operation}</code>
+                                <strong>{getAuditOperationLabel(ev.operation, lang)}</strong>
                               </td>
                               <td>{ev.actorName}</td>
                               <td>
                                 <StatusBadge variant={ev.result === 'SUCCESS' ? 'success' : 'danger'}>
-                                  {ev.result}
+                                  {getAuditResultLabel(ev.result, lang)}
                                 </StatusBadge>
                               </td>
                               <td>
-                                <code className="ltr-code">{new Date(ev.recordedAt).toISOString()}</code>
+                                <code className="ltr-code" dir="ltr">{formatLocalDateTime(ev.recordedAt)}</code>
                               </td>
                             </tr>
                           ))}
@@ -4560,7 +5349,11 @@ export function IntegrationsPage({
           onCancel={() => setMode('list')}
           onSubmit={() => void handleCreateSubmit()}
         >
-          {eligibleDocs.length === 0 && <p className="form-error-text">{c.noEligibleDocsNotice}</p>}
+          {createLookupsError ? (
+            <p className="form-error-text" role="alert">{createLookupsError}</p>
+          ) : (
+            eligibleDocs.length === 0 && <p className="form-error-text">{c.noEligibleDocsNotice}</p>
+          )}
           {formError && (
             <p className="form-error-text" role="alert">
               {formError}

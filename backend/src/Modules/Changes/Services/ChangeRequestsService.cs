@@ -255,6 +255,17 @@ public sealed class ChangeRequestsService(
             distinctFileIds,
             cancellationToken);
 
+        var normalizedTargetVersionLabel = request.RequiresNewApiVersion && !string.IsNullOrWhiteSpace(request.TargetVersionLabel)
+            ? request.TargetVersionLabel.Trim()
+            : null;
+
+        await ValidateTargetVersionScopeAsync(
+            integration.Id,
+            request.RequiresNewApiVersion,
+            normalizedTargetVersionLabel,
+            excludeChangeRequestId: null,
+            cancellationToken);
+
         var entity = new ChangeRequestEntity
         {
             Id = Guid.NewGuid(),
@@ -263,6 +274,8 @@ public sealed class ChangeRequestsService(
             ChangeTypeId = request.ChangeTypeId,
             Reason = request.Reason.Trim(),
             ConsumerImpact = string.IsNullOrWhiteSpace(request.ConsumerImpact) ? null : request.ConsumerImpact.Trim(),
+            RequiresNewApiVersion = request.RequiresNewApiVersion,
+            TargetVersionLabel = normalizedTargetVersionLabel,
             Status = ChangeRequestStatusValues.Draft,
             RequestedBy = access.Actor.Id,
             CreatedAt = DateTimeOffset.UtcNow
@@ -368,11 +381,24 @@ public sealed class ChangeRequestsService(
             distinctFileIds,
             cancellationToken);
 
+        var normalizedTargetVersionLabel = request.RequiresNewApiVersion && !string.IsNullOrWhiteSpace(request.TargetVersionLabel)
+            ? request.TargetVersionLabel.Trim()
+            : null;
+
+        await ValidateTargetVersionScopeAsync(
+            integration.Id,
+            request.RequiresNewApiVersion,
+            normalizedTargetVersionLabel,
+            excludeChangeRequestId: cr.Id,
+            cancellationToken);
+
         await using (var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken))
         {
             cr.ChangeTypeId = request.ChangeTypeId;
             cr.Reason = request.Reason.Trim();
             cr.ConsumerImpact = string.IsNullOrWhiteSpace(request.ConsumerImpact) ? null : request.ConsumerImpact.Trim();
+            cr.RequiresNewApiVersion = request.RequiresNewApiVersion;
+            cr.TargetVersionLabel = normalizedTargetVersionLabel;
 
             var existingLinks = await dbContext.ChangeRequestFiles
                 .Where(f => f.ChangeRequestId == cr.Id)
@@ -451,6 +477,13 @@ public sealed class ChangeRequestsService(
                 messageAr: "نوع التغيير المرتبط بالطلب غير فعال.",
                 messageEn: "Assigned change type is inactive or missing.");
         }
+
+        await ValidateTargetVersionScopeAsync(
+            integration.Id,
+            cr.RequiresNewApiVersion,
+            cr.TargetVersionLabel,
+            excludeChangeRequestId: cr.Id,
+            cancellationToken);
 
         Guid workflowRunId;
         await using (var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken))
@@ -531,6 +564,52 @@ public sealed class ChangeRequestsService(
             throw ApiContractException.UnprocessableEntity(
                 messageAr: "أحد الملفات المتأثرة المحددة لا ينتمي إلى المراجعة المعتمدة المستهدفة (W05).",
                 messageEn: "One or more AffectedSourceFileIds do not belong to the target APPROVED source revision (W05).");
+        }
+    }
+
+    private async Task ValidateTargetVersionScopeAsync(
+        Guid integrationId,
+        bool requiresNewApiVersion,
+        string? targetVersionLabel,
+        Guid? excludeChangeRequestId,
+        CancellationToken cancellationToken)
+    {
+        if (!requiresNewApiVersion)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(targetVersionLabel))
+        {
+            throw ApiContractException.UnprocessableEntity(
+                messageAr: "يجب تحديد رقم/تسمية الإصدار الجديد المقترح عند اختيار فتح إصدار API جديد.",
+                messageEn: "TargetVersionLabel is required when RequiresNewApiVersion is true.");
+        }
+
+        var normalizedLower = targetVersionLabel.Trim().ToLowerInvariant();
+        var versionExists = await dbContext.ApiVersions.AsNoTracking()
+            .AnyAsync(v => v.IntegrationId == integrationId && v.VersionLabel.ToLower() == normalizedLower, cancellationToken);
+        if (versionExists)
+        {
+            throw ApiContractException.Conflict(
+                messageAr: $"يوجد إصدار مسجل مسبقًا بنفس التسمية ({targetVersionLabel.Trim()}) لهذا التكامل؛ اختر رقم إصدار جديدًا مختلفًا.",
+                messageEn: $"An API version with label '{targetVersionLabel.Trim()}' already exists for this integration.");
+        }
+
+        var reservedByOtherCr = await dbContext.ChangeRequests.AsNoTracking()
+            .AnyAsync(c =>
+                c.IntegrationId == integrationId &&
+                (!excludeChangeRequestId.HasValue || c.Id != excludeChangeRequestId.Value) &&
+                c.Status != ChangeRequestStatusValues.Rejected &&
+                c.RequiresNewApiVersion &&
+                c.TargetVersionLabel != null &&
+                c.TargetVersionLabel.ToLower() == normalizedLower,
+                cancellationToken);
+        if (reservedByOtherCr)
+        {
+            throw ApiContractException.Conflict(
+                messageAr: $"تسمية الإصدار المقترح ({targetVersionLabel.Trim()}) محجوزة بالفعل في طلب تغيير آخر لهذا التكامل.",
+                messageEn: $"Proposed version label '{targetVersionLabel.Trim()}' is already reserved by another active or approved change request.");
         }
     }
 
@@ -655,16 +734,27 @@ public sealed class ChangeRequestsService(
                            DocAllows(DocumentPermissionCatalog.ReviewReject);
 
         var hasRevisionsCreate = await serverAuthorization.HasGeneralPermissionAsync(actorPrincipal, "revisions.create", cancellationToken);
+        var hasVersionsCreate = await serverAuthorization.HasGeneralPermissionAsync(actorPrincipal, "versions.create", cancellationToken);
         var notArchived = !string.Equals(access.Document.State, "ARCHIVED", StringComparison.OrdinalIgnoreCase);
         var canUserCreateWorkingCopy = notArchived && hasRevisionsCreate && DocAllows(DocumentPermissionCatalog.RevisionCreate);
+        var canUserCreateNewVersionFromCr = canUserCreateWorkingCopy && hasVersionsCreate && DocAllows(DocumentPermissionCatalog.VersionCreate);
 
-        var linkedRevisionsByCr = (await dbContext.DocumentRevisions.AsNoTracking()
-            .Where(r => r.ChangeRequestId.HasValue && crIds.Contains(r.ChangeRequestId.Value))
-            .OrderByDescending(r => r.RevisionNumber)
-            .Select(r => new { CrId = r.ChangeRequestId!.Value, r.Id, r.RevisionNumber, r.Status })
+        var linkedRevisionsByCr = (await (
+            from r in dbContext.DocumentRevisions.AsNoTracking()
+            join v in dbContext.ApiVersions.AsNoTracking() on r.ApiVersionId equals v.Id
+            where r.ChangeRequestId.HasValue && crIds.Contains(r.ChangeRequestId.Value)
+            orderby r.CreatedAt descending, r.RevisionNumber descending
+            select new { CrId = r.ChangeRequestId!.Value, r.Id, r.ApiVersionId, v.VersionLabel, r.RevisionNumber, r.Status })
             .ToListAsync(cancellationToken))
             .GroupBy(x => x.CrId)
             .ToDictionary(g => g.Key, g => g.First());
+
+        var existingVersionLabelsLower = (await dbContext.ApiVersions.AsNoTracking()
+            .Where(v => v.IntegrationId == integration.Id)
+            .Select(v => v.VersionLabel)
+            .ToListAsync(cancellationToken))
+            .Select(lbl => lbl.ToLowerInvariant())
+            .ToHashSet();
 
         var versionsIds = revisions.Values.Select(v => v.ApiVersionId).Distinct().ToList();
         var versionsWithActiveDraft = versionsIds.Count == 0
@@ -746,12 +836,22 @@ public sealed class ChangeRequestsService(
             }
 
             var isCrApproved = string.Equals(cr.Status, ChangeRequestStatusValues.Approved, StringComparison.OrdinalIgnoreCase);
-            var canOpenWorkingCopy = isCrApproved &&
+            var canOpenWorkingCopy = !cr.RequiresNewApiVersion &&
+                                     isCrApproved &&
                                      canUserCreateWorkingCopy &&
                                      linkedRev is null &&
                                      revInfo is not null &&
                                      !versionsWithActiveDraft.Contains(revInfo.ApiVersionId) &&
                                      !sourceRevisionsWithSuccessor.Contains(cr.SourceRevisionId);
+
+            var canCreateNewVersion = cr.RequiresNewApiVersion &&
+                                      isCrApproved &&
+                                      canUserCreateNewVersionFromCr &&
+                                      linkedRev is null &&
+                                      revInfo is not null &&
+                                      !sourceRevisionsWithSuccessor.Contains(cr.SourceRevisionId) &&
+                                      !string.IsNullOrWhiteSpace(cr.TargetVersionLabel) &&
+                                      !existingVersionLabelsLower.Contains(cr.TargetVersionLabel.Trim().ToLowerInvariant());
 
             return new ChangeRequestDto(
                 cr.Id,
@@ -768,6 +868,8 @@ public sealed class ChangeRequestsService(
                 typeInfo?.RouteName ?? string.Empty,
                 cr.Reason,
                 cr.ConsumerImpact,
+                cr.RequiresNewApiVersion,
+                cr.TargetVersionLabel,
                 cr.Status,
                 IsEditableStatus(cr.Status),
                 cr.RequestedBy,
@@ -776,10 +878,13 @@ public sealed class ChangeRequestsService(
                 run?.Id,
                 run?.Status,
                 run is not null && latestNotes.TryGetValue(run.Id, out var note) ? note : null,
+                linkedRev?.ApiVersionId,
+                linkedRev?.VersionLabel,
                 linkedRev?.Id,
                 linkedRev?.RevisionNumber,
                 linkedRev?.Status,
                 canOpenWorkingCopy,
+                canCreateNewVersion,
                 stageDtos,
                 filesByCr.GetValueOrDefault(cr.Id, []),
                 traceId);

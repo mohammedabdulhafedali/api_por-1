@@ -201,7 +201,13 @@ public sealed class VersionsFilesService(
 
         var hasGeneralVersionCreate = await serverAuthorization.HasGeneralPermissionAsync(
             actorPrincipal, "versions.create", cancellationToken);
-        var hasDocVersionManage = access.EffectivePermissions.TryGetValue(DocumentPermissionCatalog.VersionCreate, out var vm) && vm.Allowed;
+        var hasDocVersionCreate = access.EffectivePermissions.TryGetValue(DocumentPermissionCatalog.VersionCreate, out var vc) && vc.Allowed;
+        var hasDocVersionManage = access.EffectivePermissions.TryGetValue(DocumentPermissionCatalog.VersionManage, out var vm) && vm.Allowed;
+        var notArchived = !string.Equals(access.Document.State, "ARCHIVED", StringComparison.OrdinalIgnoreCase);
+
+        var canCreateInitialVersionDirectly =
+            !versions.Any(v => !v.IsArchived) &&
+            !versions.Any(v => v.HasApprovedRevision);
 
         return new IntegrationVersionsResponse(
             integration.Id,
@@ -211,10 +217,11 @@ public sealed class VersionsFilesService(
             providerName,
             consumerName,
             apiGroupName,
-            CanCreateVersion: hasGeneralVersionCreate && hasDocVersionManage && access.Document.State != "ARCHIVED",
+            CanCreateVersion: hasGeneralVersionCreate && hasDocVersionCreate && notArchived && canCreateInitialVersionDirectly,
             IsCurrentUserAssignedDeveloper: isAssignedDev,
             Versions: versions,
-            TraceId: traceId);
+            TraceId: traceId,
+            CanArchiveVersion: hasGeneralVersionCreate && hasDocVersionManage && notArchived);
     }
 
     public async Task<ApiVersionDto> CreateApiVersionAsync(
@@ -238,6 +245,224 @@ public sealed class VersionsFilesService(
                 messageEn: "Cannot create an API version for an archived API document.");
         }
 
+        if (request.ChangeRequestId.HasValue)
+        {
+            var hasGeneralRevCreate = await serverAuthorization.HasGeneralPermissionAsync(
+                actorPrincipal, "revisions.create", cancellationToken);
+            var hasDocRevCreate = access.EffectivePermissions.TryGetValue(DocumentPermissionCatalog.RevisionCreate, out var rc) && rc.Allowed;
+            if (!hasGeneralRevCreate || !hasDocRevCreate)
+            {
+                throw ApiContractException.Forbidden(
+                    messageAr: "لا تملك صلاحية إنشاء مسودة التوثيق المرتبطة بالإصدار الجديد.",
+                    messageEn: "You do not have permission to create the initial documentation working copy for the new API version.");
+            }
+
+            var changeRequestId = request.ChangeRequestId.Value;
+            var changeRequest = await dbContext.ChangeRequests.AsNoTracking()
+                .FirstOrDefaultAsync(cr => cr.Id == changeRequestId && cr.IntegrationId == integration.Id, cancellationToken)
+                ?? throw ApiContractException.NotFound(
+                    messageAr: "طلب التغيير المحدد غير موجود لهذا التكامل.",
+                    messageEn: "Specified change request was not found for this integration.");
+
+            if (!string.Equals(changeRequest.Status, "APPROVED", StringComparison.OrdinalIgnoreCase))
+            {
+                throw ApiContractException.UnprocessableEntity(
+                    messageAr: $"لا يمكن فتح إصدار API جديد قبل اعتماد طلب التغيير؛ الحالة الحالية للطلب: {changeRequest.Status}.",
+                    messageEn: $"Change request must be APPROVED before creating the new API version (current status: {changeRequest.Status}).");
+            }
+
+            if (!changeRequest.RequiresNewApiVersion)
+            {
+                throw ApiContractException.UnprocessableEntity(
+                    messageAr: "طلب التغيير المعتمد مخصص لتحديث التوثيق على نفس الإصدار الحالي ولا يخول فتح إصدار API جديد.",
+                    messageEn: "This approved change request is scoped to updating documentation on the same API version and does not authorize creating a new API version.");
+            }
+
+            var targetLabel = !string.IsNullOrWhiteSpace(changeRequest.TargetVersionLabel)
+                ? changeRequest.TargetVersionLabel.Trim()
+                : request.VersionLabel.Trim();
+
+            if (string.IsNullOrWhiteSpace(targetLabel))
+            {
+                throw ApiContractException.BadRequest(
+                    messageAr: "رقم/تسمية الإصدار الجديد مطلوبة.",
+                    messageEn: "New API version label is required.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.VersionLabel) &&
+                !string.Equals(request.VersionLabel.Trim(), targetLabel, StringComparison.OrdinalIgnoreCase))
+            {
+                throw ApiContractException.UnprocessableEntity(
+                    messageAr: $"رقم الإصدار المرسل ({request.VersionLabel.Trim()}) لا يطابق رقم الإصدار المعتمد في طلب التغيير ({targetLabel}).",
+                    messageEn: $"Requested version label '{request.VersionLabel.Trim()}' does not match the approved target version label '{targetLabel}'.");
+            }
+
+            var targetExists = await dbContext.ApiVersions.AsNoTracking()
+                .AnyAsync(v => v.IntegrationId == integration.Id && v.VersionLabel.ToLower() == targetLabel.ToLower(), cancellationToken);
+            if (targetExists)
+            {
+                throw ApiContractException.Conflict(
+                    messageAr: $"يوجد إصدار مسجل مسبقًا بنفس التسمية ({targetLabel}) لهذا التكامل.",
+                    messageEn: $"An API version with label '{targetLabel}' already exists for this integration.");
+            }
+
+            var existingRevisionForChangeRequest = await dbContext.DocumentRevisions.AsNoTracking()
+                .Where(r => r.ChangeRequestId == changeRequest.Id)
+                .OrderByDescending(r => r.RevisionNumber)
+                .Select(r => new { r.RevisionNumber, r.Status })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (existingRevisionForChangeRequest is not null)
+            {
+                throw ApiContractException.Conflict(
+                    messageAr: "تم استخدام طلب التغيير هذا مسبقًا لإنشاء الإصدار ومسودة التنفيذ المرتبطة به.",
+                    messageEn: "This change request has already been executed to create an API version and working copy.");
+            }
+
+            var baseRevision = await (
+                from rev in dbContext.DocumentRevisions.AsNoTracking()
+                join ver in dbContext.ApiVersions.AsNoTracking() on rev.ApiVersionId equals ver.Id
+                where rev.Id == changeRequest.SourceRevisionId && ver.IntegrationId == integration.Id
+                select rev)
+                .FirstOrDefaultAsync(cancellationToken)
+                ?? throw ApiContractException.NotFound(
+                    messageAr: "المراجعة المرجعية المرتبطة بطلب التغيير غير موجودة.",
+                    messageEn: "Source revision referenced by the change request was not found.");
+
+            if (!string.Equals(baseRevision.Status, RevisionStatusValues.Approved, StringComparison.OrdinalIgnoreCase))
+            {
+                throw ApiContractException.UnprocessableEntity(
+                    messageAr: $"لا يمكن اشتقاق إصدار جديد إلا انطلاقًا من مراجعة معتمدة (APPROVED)، الحالة الحالية: {baseRevision.Status}.",
+                    messageEn: $"New API version can only branch from an APPROVED revision (current status: {baseRevision.Status}).");
+            }
+
+            var existingSuccessorFromBase = await dbContext.DocumentRevisions.AsNoTracking()
+                .AnyAsync(r => r.BaseRevisionId == baseRevision.Id && r.Status != RevisionStatusValues.Rejected, cancellationToken);
+            if (existingSuccessorFromBase)
+            {
+                throw ApiContractException.Conflict(
+                    messageAr: $"تم فتح مسودة توثيق مسبقًا انطلاقًا من نسخة التوثيق #{baseRevision.RevisionNumber}؛ لا يُسمح باشتقاق أكثر من مسودة واحدة من نفس النسخة.",
+                    messageEn: $"A successor revision has already been opened from base revision #{baseRevision.RevisionNumber}.");
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            var newVersion = new ApiVersionEntity
+            {
+                Id = Guid.NewGuid(),
+                IntegrationId = integration.Id,
+                VersionLabel = targetLabel,
+                IsArchived = false,
+                CreatedAt = now
+            };
+
+            var initialWorkingCopy = new DocumentRevisionEntity
+            {
+                Id = Guid.NewGuid(),
+                ApiVersionId = newVersion.Id,
+                RevisionNumber = 1,
+                BaseRevisionId = baseRevision.Id,
+                ChangeRequestId = changeRequest.Id,
+                Status = RevisionStatusValues.Draft,
+                CreatedBy = access.Actor.Id,
+                CreatedAt = now,
+                ApprovedAt = null
+            };
+
+            var baseReqs = await dbContext.RevisionFileRequirements.AsNoTracking()
+                .Where(rr => rr.RevisionId == baseRevision.Id)
+                .ToListAsync(cancellationToken);
+
+            var targetRequirements = baseReqs.Count > 0
+                ? baseReqs.Select(rr => new RevisionFileRequirementEntity
+                {
+                    Id = Guid.NewGuid(),
+                    RevisionId = initialWorkingCopy.Id,
+                    FileTypeId = rr.FileTypeId,
+                    RequirementMode = rr.RequirementMode,
+                    MinCount = rr.MinCount,
+                    MaxCount = rr.MaxCount
+                }).ToList()
+                : await BuildRequirementSnapshotFromTemplateAsync(
+                    initialWorkingCopy.Id, access.Document.RequirementTemplateId, cancellationToken);
+
+            var baseFiles = await dbContext.RevisionFiles.AsNoTracking()
+                .Where(rf => rf.RevisionId == baseRevision.Id)
+                .ToListAsync(cancellationToken);
+
+            var carriedFiles = baseFiles.Select(bf => new RevisionFileEntity
+            {
+                Id = Guid.NewGuid(),
+                RevisionId = initialWorkingCopy.Id,
+                FileTypeId = bf.FileTypeId,
+                ObjectId = bf.ObjectId,
+                OriginalName = bf.OriginalName,
+                SourceRevisionFileId = bf.Id,
+                UploadedBy = access.Actor.Id,
+                UploadedAt = now
+            }).ToList();
+
+            try
+            {
+                await using var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+                dbContext.ApiVersions.Add(newVersion);
+                dbContext.DocumentRevisions.Add(initialWorkingCopy);
+                dbContext.RevisionFileRequirements.AddRange(targetRequirements);
+                if (carriedFiles.Count > 0)
+                {
+                    dbContext.RevisionFiles.AddRange(carriedFiles);
+                }
+
+                await dbContext.SaveChangesAsync(cancellationToken);
+                await tx.CommitAsync(cancellationToken);
+            }
+            catch (DbUpdateException dbEx) when (dbEx.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+            {
+                dbContext.ChangeTracker.Clear();
+                throw ApiContractException.Conflict(
+                    messageAr: "تم رصد تعارض تزامن أثناء إنشاء الإصدار الجديد أو مسودة التنفيذ المرتبطة بطلب التغيير.",
+                    messageEn: "Concurrency conflict while creating the new API version and working copy from the change request.");
+            }
+
+            await serverAuthorization.WriteAuditEventAsync(
+                access.Actor.Id,
+                "API_VERSION_CREATED",
+                "API_VERSION",
+                newVersion.Id,
+                "SUCCESS",
+                new { integrationId = integration.Id, integration.DocumentId, newVersion.VersionLabel, changeRequestId = changeRequest.Id },
+                cancellationToken);
+
+            await serverAuthorization.WriteAuditEventAsync(
+                access.Actor.Id,
+                "DOCUMENT_WORKING_COPY_CREATED",
+                "DOCUMENT_REVISION",
+                initialWorkingCopy.Id,
+                "SUCCESS",
+                new
+                {
+                    integrationId = integration.Id,
+                    apiVersionId = newVersion.Id,
+                    newVersion.VersionLabel,
+                    initialWorkingCopy.RevisionNumber,
+                    initialWorkingCopy.BaseRevisionId,
+                    initialWorkingCopy.ChangeRequestId,
+                    carriedForwardFilesCount = carriedFiles.Count
+                },
+                cancellationToken);
+
+            return new ApiVersionDto(
+                newVersion.Id,
+                newVersion.IntegrationId,
+                newVersion.VersionLabel,
+                newVersion.IsArchived,
+                newVersion.CreatedAt,
+                RevisionsCount: 1,
+                LatestRevisionStatus: RevisionStatusValues.Draft,
+                TraceId: traceId,
+                HasApprovedRevision: false,
+                CreatedRevisionId: initialWorkingCopy.Id);
+        }
+
         // Free-text version label (zero SemVer enforcement per PRD-04 & V04)
         var label = request.VersionLabel.Trim();
         var exists = await dbContext.ApiVersions.AsNoTracking()
@@ -248,6 +473,32 @@ public sealed class VersionsFilesService(
             throw ApiContractException.Conflict(
                 messageAr: $"يوجد إصدار مسجل مسبقًا بنفس التسمية ({label}) لهذا التكامل.",
                 messageEn: $"An API version with label '{label}' already exists for this integration.");
+        }
+
+        var hasNonArchivedVersion = await dbContext.ApiVersions.AsNoTracking()
+            .AnyAsync(v => v.IntegrationId == integration.Id && !v.IsArchived, cancellationToken);
+
+        var hasAnyApprovedRevision = await (
+            from r in dbContext.DocumentRevisions.AsNoTracking()
+            join v in dbContext.ApiVersions.AsNoTracking() on r.ApiVersionId equals v.Id
+            where v.IntegrationId == integration.Id && r.Status == RevisionStatusValues.Approved
+            select r.Id)
+            .AnyAsync(cancellationToken);
+
+        if (hasNonArchivedVersion || hasAnyApprovedRevision)
+        {
+            await serverAuthorization.WriteAuditEventAsync(
+                access.Actor.Id,
+                "API_VERSION_CREATE_BLOCKED_NEEDS_CHANGE_REQUEST",
+                "INTEGRATION",
+                integration.Id,
+                "DENIED",
+                new { integrationId = integration.Id, integration.DocumentId, requestedVersionLabel = label },
+                cancellationToken);
+
+            throw ApiContractException.UnprocessableEntity(
+                messageAr: "لا يمكن إنشاء إصدار API جديد بشكل مباشر بعد تأسيس الإصدار الأول؛ يجب تقديم واعتماد طلب تغيير يتيح فتح إصدار جديد أولًا.",
+                messageEn: "Direct API version creation is only allowed for the initial version; subsequent versions require an approved change request that authorizes a new API version.");
         }
 
         var entity = new ApiVersionEntity
@@ -279,7 +530,8 @@ public sealed class VersionsFilesService(
             entity.CreatedAt,
             RevisionsCount: 0,
             LatestRevisionStatus: null,
-            TraceId: traceId);
+            TraceId: traceId,
+            HasApprovedRevision: false);
     }
 
     public async Task<ApiVersionDto> ArchiveApiVersionAsync(
@@ -365,6 +617,9 @@ public sealed class VersionsFilesService(
             .Select(r => r.Status)
             .FirstOrDefaultAsync(cancellationToken);
 
+        var hasApproved = await dbContext.DocumentRevisions.AsNoTracking()
+            .AnyAsync(r => r.ApiVersionId == version.Id && r.Status == RevisionStatusValues.Approved, cancellationToken);
+
         return new ApiVersionDto(
             version.Id,
             version.IntegrationId,
@@ -373,7 +628,8 @@ public sealed class VersionsFilesService(
             version.CreatedAt,
             RevisionsCount: revisionIds.Count,
             LatestRevisionStatus: latestStatus,
-            TraceId: traceId);
+            TraceId: traceId,
+            HasApprovedRevision: hasApproved);
     }
 
     public async Task<IntegrationFilesWorkspaceResponse> GetFilesWorkspaceAsync(
@@ -420,7 +676,8 @@ public sealed class VersionsFilesService(
             revisions = await LoadRevisionDtosAsync(effectiveVersionId.Value, traceId, cancellationToken);
             selectedRevision = revisionId.HasValue
                 ? revisions.FirstOrDefault(r => r.Id == revisionId.Value) ?? revisions.FirstOrDefault()
-                : revisions.FirstOrDefault();
+                : revisions.FirstOrDefault(r => !string.Equals(r.Status, RevisionStatusValues.Rejected, StringComparison.OrdinalIgnoreCase))
+                  ?? revisions.FirstOrDefault();
 
             if (selectedRevision is not null)
             {
@@ -664,6 +921,13 @@ public sealed class VersionsFilesService(
                 throw ApiContractException.UnprocessableEntity(
                     messageAr: $"لا يمكن فتح نسخة عمل قبل اعتماد طلب التغيير؛ الحالة الحالية للطلب: {changeRequest.Status}.",
                     messageEn: $"Change request must be APPROVED before creating a working copy (current status: {changeRequest.Status}).");
+            }
+
+            if (changeRequest.RequiresNewApiVersion)
+            {
+                throw ApiContractException.UnprocessableEntity(
+                    messageAr: $"طلب التغيير المعتمد مخصص لفتح إصدار API جديد ({changeRequest.TargetVersionLabel}) وليس لفتح مسودة على نفس الإصدار الحالي.",
+                    messageEn: $"Approved change request authorizes creating a new API version ('{changeRequest.TargetVersionLabel}') rather than opening a working copy on the existing version.");
             }
 
             var existingRevisionForChangeRequest = await dbContext.DocumentRevisions.AsNoTracking()
@@ -2653,6 +2917,7 @@ public sealed class VersionsFilesService(
         return rows.Select(v =>
         {
             revByVer.TryGetValue(v.Id, out var list);
+            var hasApproved = list?.Any(r => string.Equals(r.Status, RevisionStatusValues.Approved, StringComparison.OrdinalIgnoreCase)) ?? false;
             return new ApiVersionDto(
                 v.Id,
                 v.IntegrationId,
@@ -2661,7 +2926,8 @@ public sealed class VersionsFilesService(
                 v.CreatedAt,
                 RevisionsCount: list?.Count ?? 0,
                 LatestRevisionStatus: list?.FirstOrDefault()?.Status,
-                TraceId: traceId);
+                TraceId: traceId,
+                HasApprovedRevision: hasApproved);
         }).ToList();
     }
 
@@ -2896,7 +3162,7 @@ public sealed class VersionsFilesService(
         var crs = await (
             from cr in dbContext.ChangeRequests.AsNoTracking()
             join ct in dbContext.ChangeTypes.AsNoTracking() on cr.ChangeTypeId equals ct.Id
-            where cr.IntegrationId == integrationId && cr.Status == "APPROVED"
+            where cr.IntegrationId == integrationId && cr.Status == "APPROVED" && !cr.RequiresNewApiVersion
             orderby cr.CreatedAt descending
             select new { cr, ct.Name })
             .ToListAsync(cancellationToken);

@@ -395,8 +395,16 @@ export const RevisionFilePreviewModal: React.FC<RevisionFilePreviewPanelProps> =
         file.originalName,
         lang
       );
-    } catch {
-      // Ignore download failure
+    } catch (err: unknown) {
+      const status = (err as { status?: number })?.status;
+      const msg =
+        status === 403
+          ? isAr
+            ? 'ليس لديك صلاحية تنزيل هذا الملف.'
+            : 'You do not have permission to download this file.'
+          : (err as { message?: string })?.message ||
+            (isAr ? 'تعذر تنزيل الملف.' : 'Failed to download file.');
+      setError(msg);
     }
   };
 

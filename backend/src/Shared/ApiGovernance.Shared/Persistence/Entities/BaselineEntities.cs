@@ -327,6 +327,8 @@ public sealed class ChangeRequestEntity
     public Guid ChangeTypeId { get; set; }
     public string Reason { get; set; } = string.Empty;
     public string? ConsumerImpact { get; set; }
+    public bool RequiresNewApiVersion { get; set; }
+    public string? TargetVersionLabel { get; set; }
     public string Status { get; set; } = string.Empty;
     public Guid RequestedBy { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
