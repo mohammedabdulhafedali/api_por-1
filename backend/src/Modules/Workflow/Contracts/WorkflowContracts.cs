@@ -11,6 +11,9 @@ public sealed record SubmitStageDecisionRequest : IValidatableObject
     [MaxLength(4000, ErrorMessage = "يجب ألا تتجاوز الملاحظات 4000 حرف / Notes must not exceed 4000 characters.")]
     public string? Notes { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<DecisionAttachmentUpload> Uploads { get; init; } = [];
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (!WorkflowDecisionValues.IsValid(Decision))
@@ -39,7 +42,12 @@ public sealed record WorkflowDecisionDto(
     string ActorUserName,
     string Decision,
     string? Notes,
-    DateTimeOffset DecidedAt);
+    DateTimeOffset DecidedAt,
+    IReadOnlyList<DecisionAttachmentDto>? Attachments = null);
+
+public sealed record DecisionAttachmentDto(Guid Id, Guid FileTypeId, string FileTypeName, string OriginalName,
+    long SizeBytes, string Sha256, string ScanStatus, bool CanDownload, bool CanRescan);
+public sealed record DecisionAttachmentTypeDto(Guid Id, string Name, long MaxSizeBytes, IReadOnlyList<string> Extensions);
 
 public sealed record WorkflowRunStageDto(
     Guid Id,

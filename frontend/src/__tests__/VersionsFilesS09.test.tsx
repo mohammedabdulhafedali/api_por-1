@@ -225,6 +225,13 @@ describe('Sprint S09 Revisions (UI-11 / V05-V06), Verified Download (V07) & Word
           }],
         }), { status: 200 });
       }
+      if (url === '/api/v1/integrations/int-s09-1/consumer-version') {
+        const activeUsage = { id: 'usage-active', apiVersionId: 'ver-s09-1', versionLabel: 'V2026.9',
+          assignedByName: 'مستخدم تجريبي', validFrom: '2026-12-01T06:00:00Z', validTo: null };
+        return new Response(JSON.stringify({ activeUsage, canManage: true,
+          history: [activeUsage, { ...activeUsage, id: 'usage-old', validFrom: '2026-11-29T06:00:00Z', validTo: '2026-12-01T06:00:00Z' }],
+        }), { status: 200 });
+      }
       if (url === '/api/v1/integrations/int-s09-1/publications') {
         return new Response(JSON.stringify({
           canCreatePublication: publishing,
@@ -360,7 +367,7 @@ describe('Sprint S09 Revisions (UI-11 / V05-V06), Verified Download (V07) & Word
     render(
       <IntegrationsPage
         lang="ar"
-        permissions={[...S09_DEV_USER.permissions, ...(publishing ? ['publications.view'] : []), ...(withWorkflow ? ['workflows.view'] : []), ...(actionableWorkflow ? ['workflows.decide'] : [])]}
+        permissions={[...S09_DEV_USER.permissions, ...(publishing ? ['publications.view', 'versions.usage.view', 'versions.usage.manage'] : []), ...(withWorkflow ? ['workflows.view'] : []), ...(actionableWorkflow ? ['workflows.decide'] : [])]}
         onSessionExpired={vi.fn()}
       />
     );
@@ -424,6 +431,22 @@ describe('Sprint S09 Revisions (UI-11 / V05-V06), Verified Download (V07) & Word
     fireEvent.click(await screen.findByRole('button', { name: 'الإصدارات' }));
     expect(await screen.findByText(label)).toBeVisible();
     expect(screen.getByText('التوثيق: معتمدة')).toBeVisible();
+  });
+
+  it('keeps usage history collapsed and bounds its table with separate date columns', async () => {
+    renderWorkspace('APPROVED', true);
+    fireEvent.click(await screen.findByRole('button', { name: 'التفاصيل' }));
+    fireEvent.click(await screen.findByRole('button', { name: /النشر وإصدار المستهلك/ }));
+    const historySummary = await screen.findByText('سجل اعتماد الإصدار النشط (2)');
+    const history = historySummary.closest('details')!;
+    expect(history).not.toHaveAttribute('open');
+    expect(screen.getByRole('button', { name: 'اعتماد الإصدار النشط' })).toBeDisabled();
+    fireEvent.click(historySummary);
+    expect(history).toHaveAttribute('open');
+    const table = within(history).getByRole('table', { name: 'سجل تغييرات الإصدار المستخدم' });
+    expect(within(table).getAllByRole('row')).toHaveLength(3);
+    expect(within(table).getByRole('columnheader', { name: 'من (التوقيت المحلي)' })).toBeVisible();
+    expect(within(table).getByText('المستخدم حاليًا')).toBeVisible();
   });
 
   it('selects publication files independently using labelled table rows', async () => {

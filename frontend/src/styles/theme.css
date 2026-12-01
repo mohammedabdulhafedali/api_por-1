@@ -931,6 +931,10 @@ textarea:focus-visible {
 .integration-consumer-version .card-header-row { margin: 0; }
 .integration-consumer-version .card-header-row > div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .integration-consumer-version .card-subtitle { margin: 0; }
+.consumer-version-history-scroll { max-height: 220px; overflow: auto; margin-top: 6px; }
+.consumer-version-history-table { font-size: 12px; }
+.consumer-version-history-table th { position: sticky; top: 0; z-index: 1; }
+.consumer-version-history-table time { white-space: nowrap; }
 .files-workspace-toolbar { justify-content: space-between; margin-bottom: 6px; }
 .files-workspace-selectors .form-field { flex-direction: row; align-items: center; gap: 6px; margin: 0; }
 .files-workspace-selectors .form-label { margin: 0; white-space: nowrap; }
@@ -4127,6 +4131,14 @@ html[dir='ltr'] .nav-item-btn.active {
 .permissions-tabs button:focus-visible { outline: 2px solid var(--primary-btn); outline-offset: 3px; }
 .permissions-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
 .permissions-groups { display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.permissions-controls .permissions-screen-groups { flex-basis: 100%; }
+.permissions-screen-groups { flex-direction: row; }
+.permissions-document-nav { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--border-color); }
+.permissions-document-section { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; }
+.permissions-document-section > h3 { flex: 0 0 90px; margin: 0; font-size: 13px; color: var(--text-secondary); }
+.permissions-document-section .permissions-groups { flex: 1 1 300px; flex-direction: row; }
+.permissions-document-section + .permissions-document-section { border-top: 1px solid var(--border-color); padding-top: 8px; }
+.permissions-document-toolbar > h3 { margin: 0; font-size: 14px; }
 .permissions-groups button { min-height: 36px; padding: 6px 10px; border: 1px solid var(--border-color); border-radius: 7px; background: var(--bg-card); color: var(--text-secondary); font: inherit; font-size: 13px; cursor: pointer; }
 .permissions-groups button[aria-pressed="true"] { color: var(--text-primary); border-color: var(--focus-ring); background: var(--bg-accent-soft); }
 .permissions-toolbar { display: flex; align-items: center; flex: 0 1 300px; gap: 8px; min-width: 0; margin-inline-start: auto; }
@@ -4436,3 +4448,14 @@ html[dir='ltr'] .nav-item-btn.active {
 .cr-policy-disclosure {
   margin-top: 4px;
 }
+/* Optional decision attachments share the existing document form palette. */
+.decision-attachments { display: grid; gap: 12px; min-width: 0; }
+.decision-attachments > button { justify-self: start; }
+.decision-attachments-editor { display: grid; gap: 12px; }
+.decision-attachment-fields { display: flex; flex-wrap: wrap; gap: 16px; }
+.decision-attachment-fields label { display: grid; gap: 6px; flex: 1 1 220px; min-width: 0; }
+.decision-attachment-fields input, .decision-attachment-fields select { width: 100%; max-width: 100%; }
+.decision-attachment-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.decision-attachment-list li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border-color); }
+.decision-attachment-list li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.decision-attachment-list small { display: block; color: var(--text-muted); font-size: 12px; }

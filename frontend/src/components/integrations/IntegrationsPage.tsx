@@ -31,6 +31,7 @@ import {
 } from '../../api/versionsFilesApi';
 import { GovernanceCertificateModal } from './GovernanceCertificateModal';
 import { RevisionFilePreviewModal } from './RevisionFilePreviewModal';
+import { DecisionAttachmentPicker, DecisionAttachmentList, DecisionAttachmentHistory } from './DecisionAttachments';
 import {
   getWorkflowHistory,
   getWorkflowInbox,
@@ -41,6 +42,7 @@ import {
   WorkflowInboxItem,
   WorkflowRunDetails,
   WorkflowRunStageItem,
+  DecisionUpload,
 } from '../../api/workflowsApi';
 import {
   ChangeRequestItem,
@@ -136,6 +138,13 @@ const revisionLabels: Record<string, [string, string]> = {
   REJECT: ['رفض', 'Reject'],
   SUPERSEDED: ['مستبدلة', 'Superseded'],
 };
+
+function formatUsageDate(value: string, lang: AppLanguage) {
+  return new Date(value).toLocaleString(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', {
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+  });
+}
 
 const COPY = {
   ar: {
@@ -891,6 +900,7 @@ export function IntegrationsPage({
   const [decisionKind, setDecisionKind] = useState<WorkflowDecisionKind>('APPROVE');
   const [allowedDecisions, setAllowedDecisions] = useState<WorkflowDecisionKind[]>(['APPROVE', 'RETURN', 'REJECT']);
   const [decisionNotes, setDecisionNotes] = useState('');
+  const [decisionUploads, setDecisionUploads] = useState<DecisionUpload[]>([]);
   const [decisionReturnTarget, setDecisionReturnTarget] = useState<'details' | 'details-changes' | 'workflow-inbox'>('details');
   // S11 W05-W07 Change Requests & Notifications state
   const [changesWorkspace, setChangesWorkspace] = useState<IntegrationChangeRequestsWorkspaceResponse | null>(null);
@@ -1557,6 +1567,7 @@ export function IntegrationsPage({
       return;
     } finally { setSubmitting(false); }
     setDecisionNotes('');
+    setDecisionUploads([]);
     setDecisionReturnTarget(returnTarget);
     setMode('decide-stage');
   };
@@ -1575,7 +1586,7 @@ export function IntegrationsPage({
       const res = await submitWorkflowStageDecision(
         decisionRunId,
         decisionStage.id,
-        { decision: decisionKind, notes: trimmed || null },
+        { decision: decisionKind, notes: trimmed || null, attachments: decisionUploads },
         lang
       );
       setModal({
@@ -1908,7 +1919,7 @@ export function IntegrationsPage({
   };
 
   const handleSaveConsumerVersion = async () => {
-    if (!details || !selectedConsumerVerId) return;
+    if (!details || !selectedConsumerVerId || submitting || selectedConsumerVerId === consumerVersionData?.activeUsage?.apiVersionId) return;
     setSubmitting(true);
     try {
       const updated = await setIntegrationConsumerVersion(details.summary.id, selectedConsumerVerId, lang);
@@ -2364,6 +2375,10 @@ export function IntegrationsPage({
                 onChange={(e) => setDecisionNotes(e.target.value)}
               />
             </FormField>
+            <DecisionAttachmentPicker key={`${decisionRunId}:${decisionStage.id}`} runId={decisionRunId} lang={lang}
+              value={decisionUploads} onChange={setDecisionUploads} disabled={submitting} onError={setFormError} />
+            {canViewWorkflowsGlobal && <DecisionAttachmentHistory runId={decisionRunId} lang={lang}
+              onError={error => handleApiError(error, c.workflowDecisionTitle)} />}
           </div>
         </StandaloneFormPage>
       ) : mode === 'workflow-inbox' ? (
@@ -3564,7 +3579,12 @@ export function IntegrationsPage({
                                             {st.decision ? fileStatusLabel(st.decision.decision) : fileStatusLabel(st.status)}
                                           </StatusBadge>
                                         </td>
-                                        <td className="revision-decision-note">{st.decision?.notes ?? '—'}</td>
+                                        <td className="revision-decision-note">{st.decision?.notes ?? '—'}
+                                          {st.decision && <DecisionAttachmentList runId={selectedWorkflowRun.id} decisionId={st.decision.id}
+                                            attachments={st.decision.attachments} lang={lang}
+                                            onError={error => handleApiError(error, c.workflowDecisionTitle)}
+                                            onRescanned={() => void loadWorkflowForRun(selectedWorkflowRun.id)} />}
+                                        </td>
                                         {hasSelectedWorkflowAction && (
                                         <td>
                                           {st.status === 'ACTIVE' &&
@@ -3621,7 +3641,10 @@ export function IntegrationsPage({
                                             <td>
                                               <strong>{fileStatusLabel(h.decision.decision)}</strong>
                                             </td>
-                                            <td>{h.decision.notes ?? '—'}</td>
+                                            <td>{h.decision.notes ?? '—'}<DecisionAttachmentList runId={h.runId} decisionId={h.decision.id}
+                                              attachments={h.decision.attachments} lang={lang}
+                                              onError={error => handleApiError(error, c.workflowDecisionTitle)}
+                                              onRescanned={() => void loadWorkflowForRun(selectedWorkflowRun?.id)} /></td>
                                             <td>
                                               <code className="ltr-code">
                                                 {new Date(h.decision.decidedAt).toISOString().replace('T', ' ').slice(0, 19)}
@@ -4204,6 +4227,8 @@ export function IntegrationsPage({
                                         </div>
                                       </div>
                                     )}
+                                    {cr.latestWorkflowRunId && canViewWorkflowsGlobal && <DecisionAttachmentHistory
+                                      runId={cr.latestWorkflowRunId} lang={lang} onError={error => handleApiError(error, c.workflowDecisionTitle)} />}
                                   </article>
                                 );
                               })}
@@ -4313,18 +4338,30 @@ export function IntegrationsPage({
                                   ? `سجل اعتماد الإصدار النشط (${consumerVersionData.history.length})`
                                   : `Active Version History (${consumerVersionData.history.length})`}
                               </summary>
-                              <div style={{ display: 'grid', gap: 4, fontSize: 12.5, paddingTop: 4 }}>
-                                {consumerVersionData.history.map((h) => (
-                                  <div key={h.id} style={{ color: 'var(--text-muted)' }}>
-                                    <code className="ltr-code">{h.versionLabel}</code>
-                                    {' — '}
-                                    {h.assignedByName}
-                                    {' · '}
-                                    <code className="ltr-code">
-                                      {new Date(h.validFrom).toLocaleString(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US')}
-                                    </code>
-                                  </div>
-                                ))}
+                              <div className="consumer-version-history-scroll">
+                                <table className="data-table consumer-version-history-table" aria-label={lang === 'ar' ? 'سجل تغييرات الإصدار المستخدم' : 'Consumer version change history'}>
+                                  <thead>
+                                    <tr>
+                                      <th>{c.filesSelectVersionLabel}</th>
+                                      <th>{lang === 'ar' ? 'اعتمده' : 'Assigned by'}</th>
+                                      <th>{lang === 'ar' ? 'من (التوقيت المحلي)' : 'From (local time)'}</th>
+                                      <th>{lang === 'ar' ? 'إلى' : 'Until'}</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {consumerVersionData.history.map((h) => (
+                                      <tr key={h.id}>
+                                        <td><bdi dir="ltr">{h.versionLabel}</bdi></td>
+                                        <td>{h.assignedByName}</td>
+                                        <td><time dateTime={h.validFrom}><bdi dir="ltr">{formatUsageDate(h.validFrom, lang)}</bdi></time></td>
+                                        <td>{h.validTo
+                                          ? <time dateTime={h.validTo}><bdi dir="ltr">{formatUsageDate(h.validTo, lang)}</bdi></time>
+                                          : <StatusBadge variant="success">{lang === 'ar' ? 'المستخدم حاليًا' : 'Currently in use'}</StatusBadge>}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
                               </div>
                             </details>
                           )}

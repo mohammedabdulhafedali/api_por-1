@@ -9,7 +9,7 @@ using Npgsql;
 
 namespace ApiGovernance.Modules.Workflow.Services;
 
-public interface IWorkflowEngineService
+public interface IWorkflowEngineService : IWorkflowDecisionAttachments
 {
     Task<WorkflowInboxResponse> GetInboxAsync(
         ClaimsPrincipal actorPrincipal,
@@ -37,11 +37,13 @@ public interface IWorkflowEngineService
         CancellationToken cancellationToken = default);
 }
 
-public sealed class WorkflowEngineService(
+public sealed partial class WorkflowEngineService(
     ApiGovernanceDbContext dbContext,
     IServerAuthorizationService serverAuthorization,
     IDocumentAuthorizationService documentAuthorization,
-    IInternalNotificationService internalNotificationService)
+    IInternalNotificationService internalNotificationService,
+    IDecisionAttachmentStorage attachmentStorage,
+    IPublishedObjectReadAccessor objectReadAccessor)
     : IWorkflowEngineService, IWorkflowRunStarter
 {
     public Task<Guid> StartRevisionWorkflowRunAsync(
@@ -395,6 +397,8 @@ public sealed class WorkflowEngineService(
             .ToListAsync(cancellationToken);
 
         var runMap = relatedRuns.ToDictionary(r => r.Id);
+        var attachmentMap = await LoadAttachmentDtosAsync(actorPrincipal, context.Document.Id,
+            stageRows.Select(x => x.dec.Id).ToList(), cancellationToken);
         var entries = stageRows.Select(item =>
         {
             var r = runMap[item.st.RunId];
@@ -416,7 +420,8 @@ public sealed class WorkflowEngineService(
                     item.ActorName,
                     item.dec.Decision,
                     item.dec.Notes,
-                    item.dec.DecidedAt));
+                    item.dec.DecidedAt,
+                    attachmentMap.GetValueOrDefault(item.dec.Id, [])));
         }).ToList();
 
         return new WorkflowHistoryResponse(
@@ -548,9 +553,11 @@ public sealed class WorkflowEngineService(
         };
 
         string outcomeStatus;
+        var preparedAttachments = new List<PreparedDecisionAttachment>();
 
         try
         {
+            await PrepareDecisionAttachmentsAsync(context, request, preparedAttachments, cancellationToken);
             await using var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
             // Atomic conditional claim of the ACTIVE stage ensures single-member decision concurrency (W02).
@@ -567,6 +574,12 @@ public sealed class WorkflowEngineService(
             }
 
             dbContext.WorkflowDecisions.Add(decisionEntity);
+            foreach (var prepared in preparedAttachments)
+            {
+                dbContext.FileObjects.Add(prepared.Object);
+                dbContext.DecisionAttachments.Add(new DecisionAttachmentEntity { Id = Guid.NewGuid(), DecisionId = decisionEntity.Id,
+                    ObjectId = prepared.Object.Id, FileTypeId = prepared.FileTypeId, OriginalName = prepared.OriginalName });
+            }
             await dbContext.SaveChangesAsync(cancellationToken);
 
             WorkflowRunStageEntity? activatedNextStage = null;
@@ -893,6 +906,11 @@ public sealed class WorkflowEngineService(
                 messageAr: "لا يُسمح بأكثر من قرار واحد على نفس المرحلة (تعارض تزامن).",
                 messageEn: "Concurrent decision rejected: only one decision per stage is allowed.");
         }
+        finally
+        {
+            foreach (var prepared in preparedAttachments)
+                await attachmentStorage.DeleteUnreferencedAsync(prepared.Object, CancellationToken.None);
+        }
 
         await serverAuthorization.WriteAuditEventAsync(
             context.Actor.Id,
@@ -910,7 +928,8 @@ public sealed class WorkflowEngineService(
                 outcomeStatus,
                 revisionId = context.Revision?.Id,
                 integrationId = context.Integration.Id,
-                hasNotes = trimmedNotes is not null
+                hasNotes = trimmedNotes is not null,
+                attachmentCount = preparedAttachments.Count
             },
             cancellationToken);
 
@@ -938,7 +957,8 @@ public sealed class WorkflowEngineService(
             context.Actor.FullName,
             decisionEntity.Decision,
             decisionEntity.Notes,
-            decisionEntity.DecidedAt);
+            decisionEntity.DecidedAt,
+            (await LoadAttachmentDtosAsync(actorPrincipal, context.Document.Id, [decisionEntity.Id], cancellationToken)).GetValueOrDefault(decisionEntity.Id, []));
 
         return new SubmitStageDecisionResponse(runDetails, decisionDto, outcomeStatus, traceId);
     }
@@ -1083,6 +1103,8 @@ public sealed class WorkflowEngineService(
             select new { dec, usr.FullName })
             .ToDictionaryAsync(x => x.dec.RunStageId, cancellationToken);
 
+        var attachmentMap = await LoadAttachmentDtosAsync(actorPrincipal, document.Id,
+            decisionsMap.Values.Select(x => x.dec.Id).ToList(), cancellationToken);
         var stageDtos = rawStages.Select(x =>
         {
             WorkflowDecisionDto? decDto = decisionsMap.TryGetValue(x.st.Id, out var found)
@@ -1093,7 +1115,8 @@ public sealed class WorkflowEngineService(
                     found.FullName,
                     found.dec.Decision,
                     found.dec.Notes,
-                    found.dec.DecidedAt)
+                    found.dec.DecidedAt,
+                    attachmentMap.GetValueOrDefault(found.dec.Id, []))
                 : null;
 
             return new WorkflowRunStageDto(

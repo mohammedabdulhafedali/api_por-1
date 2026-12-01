@@ -47,6 +47,7 @@ public sealed class VersionsFilesModule : IBackendModule
         services.AddSingleton<IWordGovernanceDerivativeService, OpenXmlWordGovernanceDerivativeService>();
         services.AddSingleton<IGovernanceCertificateDocxGenerator, OpenXmlGovernanceCertificateDocxGenerator>();
         services.AddScoped<IVersionsFilesService, VersionsFilesService>();
+        services.AddScoped<IDecisionAttachmentStorage, DecisionAttachmentStorage>();
         services.AddScoped<IGovernanceCertificateService, GovernanceCertificateService>();
     }
 
