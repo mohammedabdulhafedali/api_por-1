@@ -11,6 +11,35 @@ export interface WorkflowDecisionItem {
   decision: WorkflowDecisionKind | string;
   notes?: string | null;
   decidedAt: string;
+  attachments?: DecisionAttachmentItem[];
+}
+
+export interface DecisionAttachmentItem {
+  id: string; fileTypeId: string; fileTypeName: string; originalName: string;
+  sizeBytes: number; sha256: string; scanStatus: string; canDownload: boolean; canRescan: boolean;
+}
+export interface DecisionAttachmentType {
+  id: string; name: string; maxSizeBytes: number; extensions: string[];
+}
+export interface DecisionUpload { fileTypeId: string; file: File; }
+
+export async function getDecisionAttachmentTypes(runId: string, lang: AppLanguage): Promise<DecisionAttachmentType[]> {
+  const res = await fetch(`/api/v1/workflows/${runId}/attachment-types`, {
+    credentials: 'include', headers: { 'Accept-Language': lang },
+  });
+  return ensureOk<DecisionAttachmentType[]>(res, lang);
+}
+
+export async function rescanDecisionAttachment(runId: string, decisionId: string, attachmentId: string, lang: AppLanguage): Promise<DecisionAttachmentItem> {
+  const csrf = await fetchCsrfToken(lang);
+  const res = await fetch(`/api/v1/workflows/${runId}/decisions/${decisionId}/attachments/${attachmentId}/rescan`, {
+    method: 'POST', credentials: 'include', headers: { [csrf.headerName]: csrf.token, 'Accept-Language': lang },
+  });
+  return ensureOk<DecisionAttachmentItem>(res, lang);
+}
+
+export function decisionAttachmentDownloadUrl(runId: string, decisionId: string, attachmentId: string): string {
+  return `/api/v1/workflows/${runId}/decisions/${decisionId}/attachments/${attachmentId}/download`;
 }
 
 export interface WorkflowRunStageItem {
@@ -144,19 +173,29 @@ export async function getWorkflowHistory(runId: string, lang: AppLanguage): Prom
 export async function submitWorkflowStageDecision(
   runId: string,
   stageId: string,
-  payload: { decision: WorkflowDecisionKind; notes?: string | null },
+  payload: { decision: WorkflowDecisionKind; notes?: string | null; attachments?: DecisionUpload[] },
   lang: AppLanguage
 ): Promise<SubmitStageDecisionResponse> {
   const csrf = await fetchCsrfToken(lang);
-  const res = await fetch(`/api/v1/workflows/${runId}/stages/${stageId}/decisions`, {
+  const hasFiles = !!payload.attachments?.length;
+  const form = new FormData();
+  if (hasFiles) {
+    form.append('decision', payload.decision);
+    form.append('notes', payload.notes ?? '');
+    for (const attachment of payload.attachments ?? []) {
+      form.append('fileTypeIds', attachment.fileTypeId);
+      form.append('files', attachment.file);
+    }
+  }
+  const res = await fetch(`/api/v1/workflows/${runId}/stages/${stageId}/${hasFiles ? 'decisions-with-files' : 'decisions'}`, {
     method: 'POST',
     credentials: 'include',
     headers: {
-      'Content-Type': 'application/json',
+      ...(!hasFiles ? { 'Content-Type': 'application/json' } : {}),
       [csrf.headerName]: csrf.token,
       'Accept-Language': lang,
     },
-    body: JSON.stringify({
+    body: hasFiles ? form : JSON.stringify({
       decision: payload.decision,
       notes: payload.notes ?? null,
     }),

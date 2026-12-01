@@ -1,4 +1,4 @@
-import { DOCUMENT_GROUPS } from '../../utils/documentPermissionGroups';
+import { DOCUMENT_SCREEN_GROUPS, DOCUMENT_SCREEN_SECTIONS } from '../../utils/documentPermissionGroups';
 import {
   DOCUMENT_PERMISSION_DEPENDENCIES,
   DOCUMENT_TO_SYSTEM_PREREQUISITES,
@@ -107,7 +107,7 @@ export function PermissionsEditorPage({
   const t = (arabic: string, english: string) => (ar ? arabic : english);
   const [tab, setTab] = useState<'system' | 'documents'>('system');
   const [section, setSection] = useState('systems');
-  const [documentGroup, setDocumentGroup] = useState(DOCUMENT_GROUPS[0].id);
+  const [documentGroup, setDocumentGroup] = useState(DOCUMENT_SCREEN_GROUPS[0].id);
   const [search, setSearch] = useState('');
   const [docSearch, setDocSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -351,7 +351,7 @@ export function PermissionsEditorPage({
     }
   }
 
-  const group = DOCUMENT_GROUPS.find((g) => g.id === documentGroup) ?? DOCUMENT_GROUPS[0];
+  const group = DOCUMENT_SCREEN_GROUPS.find((g) => g.id === documentGroup) ?? DOCUMENT_SCREEN_GROUPS[0];
   const docColumns = (documents?.permissions ?? []).filter((p) => group.codes.includes(p.code));
   const documentRows: PermissionMatrixRow[] = (documents?.items ?? []).map((row) => ({
     id: row.documentId,
@@ -731,20 +731,30 @@ export function PermissionsEditorPage({
                   </div>
                 )}
 
-                <div className="permissions-controls">
-                  <div className="permissions-groups" aria-label={t('مجموعات إجراءات الوثائق', 'Document action groups')}>
-                    {DOCUMENT_GROUPS.map((g) => (
-                      <button
-                        type="button"
-                        key={g.id}
-                        aria-pressed={g.id === group.id}
-                        disabled={saving}
-                        onClick={() => setDocumentGroup(g.id)}
-                      >
-                        {ar ? g.ar : g.en}
-                      </button>
-                    ))}
-                  </div>
+                <nav className="permissions-document-nav" aria-label={t('مجموعات إجراءات الوثائق', 'Document action groups')}>
+                  {DOCUMENT_SCREEN_SECTIONS.map((section) => (
+                    <div className="permissions-document-section" role="group"
+                      aria-labelledby={`permissions-section-${section.id}`} key={section.id}>
+                      <h3 id={`permissions-section-${section.id}`}>{ar ? section.ar : section.en}</h3>
+                      <div className="permissions-groups">
+                        {DOCUMENT_SCREEN_GROUPS.filter((g) => g.section === section.id).map((g) => (
+                          <button
+                            type="button"
+                            key={g.id}
+                            aria-pressed={g.id === group.id}
+                            disabled={saving}
+                            onClick={() => setDocumentGroup(g.id)}
+                          >
+                            {ar ? g.ar : g.en}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </nav>
+
+                <div className="permissions-controls permissions-document-toolbar">
+                  <h3>{ar ? group.ar : group.en}</h3>
                   <div className="permissions-toolbar">
                     <input
                       className="form-input"

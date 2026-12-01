@@ -678,6 +678,42 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ApiGovernance.Shared.Persistence.Entities.DecisionAttachmentEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("DecisionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decision_id");
+
+                    b.Property<Guid>("FileTypeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("file_type_id");
+
+                    b.Property<Guid>("ObjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("object_id");
+
+                    b.Property<string>("OriginalName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("original_name");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FileTypeId");
+
+                    b.HasIndex("ObjectId");
+
+                    b.HasIndex("DecisionId", "ObjectId")
+                        .IsUnique();
+
+                    b.ToTable("decision_attachments", (string)null);
+                });
+
             modelBuilder.Entity("ApiGovernance.Shared.Persistence.Entities.DocumentDeveloperEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2138,6 +2174,27 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_consumer_version_usage_integrations_integration_id");
+                });
+
+            modelBuilder.Entity("ApiGovernance.Shared.Persistence.Entities.DecisionAttachmentEntity", b =>
+                {
+                    b.HasOne("ApiGovernance.Shared.Persistence.Entities.WorkflowDecisionEntity", null)
+                        .WithMany()
+                        .HasForeignKey("DecisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ApiGovernance.Shared.Persistence.Entities.FileTypeEntity", null)
+                        .WithMany()
+                        .HasForeignKey("FileTypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ApiGovernance.Shared.Persistence.Entities.FileObjectEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ObjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("ApiGovernance.Shared.Persistence.Entities.DocumentDeveloperEntity", b =>
