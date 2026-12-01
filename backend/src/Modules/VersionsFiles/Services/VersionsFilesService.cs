@@ -115,6 +115,19 @@ public interface IVersionsFilesService
         Guid revisionId,
         CancellationToken cancellationToken = default);
 
+    Task<RevisionFilePreviewDto> GetRevisionFilePreviewAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid revisionId,
+        Guid revisionFileId,
+        string traceId,
+        CancellationToken cancellationToken = default);
+
+    Task<(Stream ContentStream, string FileName, string ContentType, string Sha256)> StreamCleanRevisionFileInlineAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid revisionId,
+        Guid revisionFileId,
+        CancellationToken cancellationToken = default);
+
     Task<WordDerivativeRecordDto> GenerateWordDerivativeAsync(
         ClaimsPrincipal actorPrincipal,
         Guid revisionId,
@@ -428,12 +441,21 @@ public sealed class VersionsFilesService(
         var scannerInfo = fileScanner.GetRuntimeInfo();
         var notArchived = !string.Equals(access.Document.State, "ARCHIVED", StringComparison.OrdinalIgnoreCase);
 
+        var hasInFlightOnSelectedVersion = revisions.Any(r =>
+            string.Equals(r.Status, RevisionStatusValues.Draft, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(r.Status, RevisionStatusValues.Returned, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(r.Status, RevisionStatusValues.Submitted, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(r.Status, RevisionStatusValues.InReview, StringComparison.OrdinalIgnoreCase));
+
+        var hasNonRejectedOnSelectedVersion = revisions.Any(r =>
+            !string.Equals(r.Status, RevisionStatusValues.Rejected, StringComparison.OrdinalIgnoreCase));
+
         return new IntegrationFilesWorkspaceResponse(
             integration.Id,
             integration.DocumentId,
             integration.ReferenceCode,
             derivedTitle,
-            CanCreateDraftRevision: hasRevisionsCreate && DocAllows(DocumentPermissionCatalog.RevisionCreate) && notArchived,
+            CanCreateDraftRevision: hasRevisionsCreate && DocAllows(DocumentPermissionCatalog.RevisionCreate) && notArchived && !hasNonRejectedOnSelectedVersion,
             CanUploadFiles: hasFilesUpload && DocAllows(DocumentPermissionCatalog.FilesUpload) && notArchived,
             CanDeleteFiles: hasFilesDelete && DocAllows(DocumentPermissionCatalog.FilesDelete) && notArchived,
             CanDownloadFiles: hasFilesDownload && DocAllows(DocumentPermissionCatalog.FilesDownload),
@@ -448,7 +470,7 @@ public sealed class VersionsFilesService(
             Files: files,
             TraceId: traceId,
             CanSubmitRevision: hasRevisionsSubmit && DocAllows(DocumentPermissionCatalog.RevisionSubmit) && notArchived,
-            CanCreateWorkingCopy: hasRevisionsCreate && DocAllows(DocumentPermissionCatalog.RevisionCreate) && notArchived,
+            CanCreateWorkingCopy: hasRevisionsCreate && DocAllows(DocumentPermissionCatalog.RevisionCreate) && notArchived && !hasInFlightOnSelectedVersion,
             ApprovedChangeRequests: approvedChangeRequests,
             WordDerivatives: wordDerivatives,
             CanRescanFiles: hasFilesUpload && DocAllows(DocumentPermissionCatalog.FilesRescan) && notArchived,
@@ -554,13 +576,21 @@ public sealed class VersionsFilesService(
             }
         }
 
-        var hasActiveDraft = await dbContext.DocumentRevisions.AsNoTracking()
-            .AnyAsync(r => r.ApiVersionId == version.Id && r.Status == RevisionStatusValues.Draft, cancellationToken);
-        if (hasActiveDraft)
+        var inFlightRevision = await dbContext.DocumentRevisions.AsNoTracking()
+            .Where(r => r.ApiVersionId == version.Id &&
+                        (r.Status == RevisionStatusValues.Draft ||
+                         r.Status == RevisionStatusValues.Returned ||
+                         r.Status == RevisionStatusValues.Submitted ||
+                         r.Status == RevisionStatusValues.InReview))
+            .OrderByDescending(r => r.RevisionNumber)
+            .Select(r => new { r.RevisionNumber, r.Status })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (inFlightRevision is not null)
         {
             throw ApiContractException.Conflict(
-                messageAr: "توجد مسودة مراجعة نشطة بالفعل لهذا الإصدار؛ لا يُسمح بأكثر من نسخة عمل نشطة في وقت واحد (OP-05).",
-                messageEn: "An active DRAFT working copy already exists for this API version (OP-05 single active working copy rule).");
+                messageAr: $"توجد مسودة أو نسخة توثيق قيد المراجعة بالفعل لهذا الإصدار (#{inFlightRevision.RevisionNumber} · {inFlightRevision.Status})؛ لا يُسمح بفتح أكثر من مسودة واحدة في نفس الوقت (OP-05).",
+                messageEn: $"An open or in-review documentation revision (#{inFlightRevision.RevisionNumber} · {inFlightRevision.Status}) already exists for this API version; only one draft is allowed at a time (OP-05).");
         }
 
         DocumentRevisionEntity? baseRevision = null;
@@ -583,6 +613,32 @@ public sealed class VersionsFilesService(
                 throw ApiContractException.UnprocessableEntity(
                     messageAr: $"لا يمكن إنشاء نسخة عمل إلا انطلاقًا من مراجعة معتمدة (APPROVED)، الحالة الحالية: {baseRevision.Status}.",
                     messageEn: $"Working copies can only branch from an APPROVED revision (current status: {baseRevision.Status}).");
+            }
+
+            var existingSuccessorFromBase = await dbContext.DocumentRevisions.AsNoTracking()
+                .Where(r => r.BaseRevisionId == baseRevision.Id && r.Status != RevisionStatusValues.Rejected)
+                .OrderByDescending(r => r.RevisionNumber)
+                .Select(r => new { r.RevisionNumber, r.Status })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (existingSuccessorFromBase is not null)
+            {
+                throw ApiContractException.Conflict(
+                    messageAr: $"تم فتح مسودة توثيق مسبقًا انطلاقًا من نسخة التوثيق #{baseRevision.RevisionNumber} (النسخة #{existingSuccessorFromBase.RevisionNumber})؛ لا يُسمح بفتح أكثر من مسودة واحدة من نفس النسخة التوثيقية.",
+                    messageEn: $"A successor revision (#{existingSuccessorFromBase.RevisionNumber}) has already been opened from revision #{baseRevision.RevisionNumber}; only one draft may be opened from a documentation revision.");
+            }
+
+            var latestApprovedId = await dbContext.DocumentRevisions.AsNoTracking()
+                .Where(r => r.ApiVersionId == version.Id && r.Status == RevisionStatusValues.Approved)
+                .OrderByDescending(r => r.RevisionNumber)
+                .Select(r => (Guid?)r.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (latestApprovedId.HasValue && latestApprovedId.Value != baseRevision.Id)
+            {
+                throw ApiContractException.UnprocessableEntity(
+                    messageAr: $"نسخة التوثيق #{baseRevision.RevisionNumber} لم تعد أحدث نسخة معتمدة لهذا الإصدار؛ يجب فتح المسودة الجديدة من أحدث نسخة معتمدة فقط.",
+                    messageEn: $"Revision #{baseRevision.RevisionNumber} is superseded; a new working copy can only be opened from the latest approved revision.");
             }
 
             var changeRequestId = request!.ChangeRequestId!.Value;
@@ -608,6 +664,19 @@ public sealed class VersionsFilesService(
                 throw ApiContractException.UnprocessableEntity(
                     messageAr: $"لا يمكن فتح نسخة عمل قبل اعتماد طلب التغيير؛ الحالة الحالية للطلب: {changeRequest.Status}.",
                     messageEn: $"Change request must be APPROVED before creating a working copy (current status: {changeRequest.Status}).");
+            }
+
+            var existingRevisionForChangeRequest = await dbContext.DocumentRevisions.AsNoTracking()
+                .Where(r => r.ChangeRequestId == changeRequest.Id)
+                .OrderByDescending(r => r.RevisionNumber)
+                .Select(r => new { r.RevisionNumber, r.Status })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (existingRevisionForChangeRequest is not null)
+            {
+                throw ApiContractException.Conflict(
+                    messageAr: $"تم استخدام طلب التغيير هذا مسبقًا لفتح مسودة التوثيق #{existingRevisionForChangeRequest.RevisionNumber}؛ لا يمكن فتح أكثر من مسودة واحدة لنفس طلب التغيير.",
+                    messageEn: $"This change request was already used to open revision #{existingRevisionForChangeRequest.RevisionNumber}; only one draft can be opened per change request.");
             }
         }
 
@@ -764,6 +833,28 @@ public sealed class VersionsFilesService(
 
         bool DocAllows(string code) => access.EffectivePermissions.TryGetValue(code, out var decision) && decision.Allowed;
 
+        var hasInFlightOnVersion = dtos.Any(r =>
+            string.Equals(r.Status, RevisionStatusValues.Draft, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(r.Status, RevisionStatusValues.Returned, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(r.Status, RevisionStatusValues.Submitted, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(r.Status, RevisionStatusValues.InReview, StringComparison.OrdinalIgnoreCase));
+
+        var hasSuccessorOnRevision = dtos.Any(r =>
+            r.BaseRevisionId == revDto.Id &&
+            !string.Equals(r.Status, RevisionStatusValues.Rejected, StringComparison.OrdinalIgnoreCase));
+
+        var latestApprovedIdOnVersion = dtos
+            .Where(r => string.Equals(r.Status, RevisionStatusValues.Approved, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(r => r.RevisionNumber)
+            .Select(r => (Guid?)r.Id)
+            .FirstOrDefault();
+
+        var canOpenDraftFromThisRevision =
+            string.Equals(revDto.Status, RevisionStatusValues.Approved, StringComparison.OrdinalIgnoreCase) &&
+            !hasInFlightOnVersion &&
+            !hasSuccessorOnRevision &&
+            latestApprovedIdOnVersion == revDto.Id;
+
         return new RevisionDetailsResponse(
             Revision: revDto,
             IntegrationId: integration.Id,
@@ -771,7 +862,7 @@ public sealed class VersionsFilesService(
             ReferenceCode: integration.ReferenceCode,
             DerivedTitle: derivedTitle,
             CanSubmit: hasRevisionsSubmit && DocAllows(DocumentPermissionCatalog.RevisionSubmit) && notArchived && !revDto.IsProtected,
-            CanCreateWorkingCopy: hasRevisionsCreate && DocAllows(DocumentPermissionCatalog.RevisionCreate) && notArchived,
+            CanCreateWorkingCopy: hasRevisionsCreate && DocAllows(DocumentPermissionCatalog.RevisionCreate) && notArchived && canOpenDraftFromThisRevision,
             CanUploadFiles: hasFilesUpload && DocAllows(DocumentPermissionCatalog.FilesUpload) && notArchived && !revDto.IsProtected,
             CanDeleteFiles: hasFilesDelete && DocAllows(DocumentPermissionCatalog.FilesDelete) && notArchived && !revDto.IsProtected,
             CanDownloadFiles: hasFilesDownload && DocAllows(DocumentPermissionCatalog.FilesDownload),
@@ -1492,6 +1583,423 @@ public sealed class VersionsFilesService(
             StorageTier: tier,
             fileObject.CreatedAt,
             traceId);
+    }
+
+    public async Task<RevisionFilePreviewDto> GetRevisionFilePreviewAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid revisionId,
+        Guid revisionFileId,
+        string traceId,
+        CancellationToken cancellationToken = default)
+    {
+        var (access, integration, _, _) = await ResolveAuthorizedRevisionAsync(
+            actorPrincipal,
+            revisionId,
+            DocumentPermissionCatalog.FilesView,
+            "FILE_PREVIEW_DENIED",
+            requireAssignedDeveloper: false,
+            cancellationToken: cancellationToken);
+
+        var revFile = await dbContext.RevisionFiles.AsNoTracking()
+            .FirstOrDefaultAsync(rf => rf.Id == revisionFileId && rf.RevisionId == revisionId, cancellationToken)
+            ?? throw ApiContractException.NotFound(
+                messageAr: "الملف المطلوب غير موجود ضمن هذه المراجعة.",
+                messageEn: "Revision file was not found in the specified revision.");
+
+        var fileObject = await dbContext.FileObjects.AsNoTracking()
+            .FirstOrDefaultAsync(fo => fo.Id == revFile.ObjectId, cancellationToken)
+            ?? throw ApiContractException.NotFound(
+                messageAr: "تعذر العثور على بيانات كائن الملف.",
+                messageEn: "File object record not found.");
+
+        if (!string.Equals(fileObject.ScanStatus, FileScanStatusValues.Clean, StringComparison.OrdinalIgnoreCase))
+        {
+            throw ApiContractException.UnprocessableEntity(
+                messageAr: $"لا يمكن معاينة هذا الملف لأنه في حالة ({fileObject.ScanStatus}).",
+                messageEn: $"Cannot preview file while in '{fileObject.ScanStatus}' status.");
+        }
+
+        var fileType = await dbContext.FileTypes.AsNoTracking()
+            .FirstOrDefaultAsync(ft => ft.Id == revFile.FileTypeId, cancellationToken);
+
+        var ext = Path.GetExtension(revFile.OriginalName).ToLowerInvariant();
+        string previewKind;
+        string? textContent = null;
+        var isTruncated = false;
+        var paragraphs = new List<string>();
+        var tables = new List<FilePreviewTableDto>();
+        var zipEntries = new List<ZipEntryPreviewDto>();
+        var docxBlocks = new List<DocxPreviewBlockDto>();
+
+        var (stream, _) = await privateFileStore.OpenVerifiedImmutableObjectReadStreamAsync(
+            fileObject.StorageKey,
+            fileObject.Sha256,
+            cancellationToken);
+
+        await using (stream)
+        {
+            if (ext == ".pdf")
+            {
+                previewKind = "PDF";
+            }
+            else if (ext is ".json" or ".yaml" or ".yml" or ".md" or ".markdown")
+            {
+                previewKind = "TEXT";
+                const int maxChars = 512 * 1024;
+                using var reader = new StreamReader(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+                var buf = new char[maxChars + 1];
+                var readCount = await reader.ReadBlockAsync(buf, 0, buf.Length);
+                if (readCount > maxChars)
+                {
+                    isTruncated = true;
+                    textContent = new string(buf, 0, maxChars);
+                }
+                else
+                {
+                    textContent = new string(buf, 0, readCount);
+                    if (ext == ".json")
+                    {
+                        try
+                        {
+                            using var doc = JsonDocument.Parse(textContent);
+                            textContent = JsonSerializer.Serialize(doc.RootElement, new JsonSerializerOptions { WriteIndented = true });
+                        }
+                        catch
+                        {
+                            // Keep raw text if pretty-printing fails
+                        }
+                    }
+                }
+            }
+            else if (ext == ".docx")
+            {
+                previewKind = "DOCX";
+                using var ms = new MemoryStream();
+                await stream.CopyToAsync(ms, cancellationToken);
+                ms.Position = 0;
+                using var zip = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Read);
+
+                var relTargetById = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var relsEntry = zip.Entries.FirstOrDefault(e =>
+                    string.Equals(e.FullName.Replace('\\', '/'), "word/_rels/document.xml.rels", StringComparison.OrdinalIgnoreCase));
+                if (relsEntry is not null)
+                {
+                    await using var relStream = relsEntry.Open();
+                    var relDoc = System.Xml.Linq.XDocument.Load(relStream);
+                    foreach (var rel in relDoc.Descendants().Where(x => x.Name.LocalName == "Relationship"))
+                    {
+                        var rId = rel.Attribute("Id")?.Value;
+                        var target = rel.Attribute("Target")?.Value;
+                        if (!string.IsNullOrWhiteSpace(rId) && !string.IsNullOrWhiteSpace(target))
+                        {
+                            relTargetById[rId] = target.Replace('\\', '/').TrimStart('/');
+                        }
+                    }
+                }
+
+                var docEntry = zip.Entries.FirstOrDefault(e =>
+                    string.Equals(e.FullName.Replace('\\', '/'), "word/document.xml", StringComparison.OrdinalIgnoreCase));
+
+                if (docEntry is not null)
+                {
+                    await using var docXmlStream = docEntry.Open();
+                    var xdoc = System.Xml.Linq.XDocument.Load(docXmlStream);
+                    var bodyEl = xdoc.Descendants().FirstOrDefault(x => x.Name.LocalName == "body");
+                    if (bodyEl is not null)
+                    {
+                        var imagesCount = 0;
+                        var tblIdx = 1;
+
+                        static string ReadParagraphText(System.Xml.Linq.XElement pEl)
+                        {
+                            var sb = new System.Text.StringBuilder();
+                            foreach (var node in pEl.Descendants())
+                            {
+                                var ln = node.Name.LocalName;
+                                if (ln == "t") sb.Append(node.Value);
+                                else if (ln == "tab") sb.Append("    ");
+                                else if (ln is "br" or "cr") sb.Append('\n');
+                            }
+                            return sb.ToString().Trim();
+                        }
+
+                        void WalkContainer(System.Xml.Linq.XElement container)
+                        {
+                            foreach (var el in container.Elements())
+                            {
+                                var local = el.Name.LocalName;
+                                if (local == "p")
+                                {
+                                    var pPr = el.Elements().FirstOrDefault(x => x.Name.LocalName == "pPr");
+                                    var styleVal = pPr?.Elements().FirstOrDefault(x => x.Name.LocalName == "pStyle")
+                                        ?.Attributes().FirstOrDefault(a => a.Name.LocalName == "val")?.Value ?? string.Empty;
+                                    var isList = pPr?.Elements().Any(x => x.Name.LocalName == "numPr") == true;
+
+                                    int? headingLevel = null;
+                                    if (styleVal.StartsWith("Heading", StringComparison.OrdinalIgnoreCase) ||
+                                        styleVal.StartsWith("heading", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        var digits = new string(styleVal.Where(char.IsDigit).ToArray());
+                                        headingLevel = int.TryParse(digits, out var hl) ? Math.Clamp(hl, 1, 4) : 2;
+                                    }
+                                    else if (string.Equals(styleVal, "Title", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        headingLevel = 1;
+                                    }
+                                    else if (string.Equals(styleVal, "Subtitle", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        headingLevel = 2;
+                                    }
+                                    else
+                                    {
+                                        var firstRunSz = el.Descendants().FirstOrDefault(x => x.Name.LocalName == "sz")
+                                            ?.Attributes().FirstOrDefault(a => a.Name.LocalName == "val")?.Value;
+                                        if (int.TryParse(firstRunSz, out var halfPts) && halfPts >= 30)
+                                        {
+                                            headingLevel = halfPts >= 36 ? 1 : 2;
+                                        }
+                                    }
+
+                                    var text = ReadParagraphText(el);
+                                    if (!string.IsNullOrWhiteSpace(text))
+                                    {
+                                        paragraphs.Add(text);
+                                        docxBlocks.Add(new DocxPreviewBlockDto(
+                                            headingLevel.HasValue ? "HEADING" : "PARAGRAPH",
+                                            text,
+                                            headingLevel,
+                                            isList,
+                                            null,
+                                            null));
+                                    }
+
+                                    // Extract inline/anchored embedded images inside this paragraph (up to 30 images, <= 2MB each)
+                                    if (imagesCount < 30)
+                                    {
+                                        foreach (var blip in el.Descendants().Where(x => x.Name.LocalName == "blip"))
+                                        {
+                                            var embedId = blip.Attributes().FirstOrDefault(a => a.Name.LocalName == "embed")?.Value;
+                                            if (string.IsNullOrWhiteSpace(embedId) || !relTargetById.TryGetValue(embedId, out var relTarget))
+                                                continue;
+
+                                            var zipImgPath = relTarget.StartsWith("word/", StringComparison.OrdinalIgnoreCase)
+                                                ? relTarget
+                                                : "word/" + relTarget.TrimStart('.', '/');
+                                            var imgEntry = zip.Entries.FirstOrDefault(e =>
+                                                string.Equals(e.FullName.Replace('\\', '/'), zipImgPath, StringComparison.OrdinalIgnoreCase));
+                                            if (imgEntry is null || imgEntry.Length == 0 || imgEntry.Length > 2 * 1024 * 1024)
+                                                continue;
+
+                                            var imgExt = Path.GetExtension(imgEntry.Name).ToLowerInvariant();
+                                            var mime = imgExt switch
+                                            {
+                                                ".png" => "image/png",
+                                                ".jpg" or ".jpeg" => "image/jpeg",
+                                                ".gif" => "image/gif",
+                                                ".webp" => "image/webp",
+                                                _ => null
+                                            };
+                                            if (mime is null) continue;
+
+                                            using var imgMs = new MemoryStream();
+                                            using (var imgS = imgEntry.Open())
+                                            {
+                                                imgS.CopyTo(imgMs);
+                                            }
+                                            var dataUrl = $"data:{mime};base64,{Convert.ToBase64String(imgMs.ToArray())}";
+                                            docxBlocks.Add(new DocxPreviewBlockDto("IMAGE", null, null, false, dataUrl, null));
+                                            imagesCount++;
+                                            if (imagesCount >= 30) break;
+                                        }
+                                    }
+                                }
+                                else if (local == "tbl")
+                                {
+                                    var rows = new List<IReadOnlyList<string>>();
+                                    foreach (var tr in el.Elements().Where(x => x.Name.LocalName == "tr"))
+                                    {
+                                        var cells = new List<string>();
+                                        foreach (var tc in tr.Elements().Where(x => x.Name.LocalName == "tc"))
+                                        {
+                                            var cellParas = tc.Descendants()
+                                                .Where(x => x.Name.LocalName == "p")
+                                                .Select(ReadParagraphText)
+                                                .Where(s => !string.IsNullOrWhiteSpace(s));
+                                            cells.Add(string.Join("\n", cellParas));
+                                        }
+                                        if (cells.Count > 0 && cells.Any(c => !string.IsNullOrWhiteSpace(c)))
+                                        {
+                                            rows.Add(cells);
+                                        }
+                                    }
+
+                                    if (rows.Count > 0)
+                                    {
+                                        tables.Add(new FilePreviewTableDto($"Table #{tblIdx++}", rows));
+                                        docxBlocks.Add(new DocxPreviewBlockDto("TABLE", null, null, false, null, rows));
+                                    }
+                                }
+                                else if (local is "sdt" or "customXml")
+                                {
+                                    var sdtContent = el.Elements().FirstOrDefault(x => x.Name.LocalName == "sdtContent") ?? el;
+                                    WalkContainer(sdtContent);
+                                }
+                            }
+                        }
+
+                        WalkContainer(bodyEl);
+                    }
+                }
+            }
+            else if (ext == ".xlsx")
+            {
+                previewKind = "XLSX";
+                using var ms = new MemoryStream();
+                await stream.CopyToAsync(ms, cancellationToken);
+                ms.Position = 0;
+                using var spreadsheet = DocumentFormat.OpenXml.Packaging.SpreadsheetDocument.Open(ms, false);
+                var wbPart = spreadsheet.WorkbookPart;
+                if (wbPart?.Workbook?.Sheets is not null)
+                {
+                    var sharedStrings = wbPart.SharedStringTablePart?.SharedStringTable?
+                        .Elements<DocumentFormat.OpenXml.Spreadsheet.SharedStringItem>()
+                        .Select(s => s.InnerText ?? string.Empty)
+                        .ToArray() ?? [];
+
+                    foreach (var sheet in wbPart.Workbook.Sheets.Elements<DocumentFormat.OpenXml.Spreadsheet.Sheet>())
+                    {
+                        var relId = sheet.Id?.Value;
+                        if (string.IsNullOrWhiteSpace(relId)) continue;
+                        if (wbPart.GetPartById(relId) is not DocumentFormat.OpenXml.Packaging.WorksheetPart wsPart) continue;
+
+                        var rows = new List<IReadOnlyList<string>>();
+                        foreach (var row in wsPart.Worksheet.Descendants<DocumentFormat.OpenXml.Spreadsheet.Row>().Take(200))
+                        {
+                            var rowVals = new List<string>();
+                            foreach (var cell in row.Elements<DocumentFormat.OpenXml.Spreadsheet.Cell>())
+                            {
+                                var val = cell.InnerText ?? string.Empty;
+                                if (cell.DataType?.Value == DocumentFormat.OpenXml.Spreadsheet.CellValues.SharedString &&
+                                    int.TryParse(val, out var sIdx) &&
+                                    sIdx >= 0 && sIdx < sharedStrings.Length)
+                                {
+                                    val = sharedStrings[sIdx];
+                                }
+                                else if (cell.DataType?.Value == DocumentFormat.OpenXml.Spreadsheet.CellValues.InlineString)
+                                {
+                                    val = cell.InlineString?.InnerText ?? val;
+                                }
+                                rowVals.Add(val);
+                            }
+
+                            if (rowVals.Any(v => !string.IsNullOrWhiteSpace(v)))
+                            {
+                                rows.Add(rowVals);
+                            }
+                        }
+
+                        tables.Add(new FilePreviewTableDto(sheet.Name?.Value ?? "Sheet", rows));
+                    }
+                }
+            }
+            else if (ext == ".zip")
+            {
+                previewKind = "ZIP";
+                using var ms = new MemoryStream();
+                await stream.CopyToAsync(ms, cancellationToken);
+                ms.Position = 0;
+                using var zip = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Read);
+                foreach (var entry in zip.Entries.Where(e => !string.IsNullOrEmpty(e.Name)).Take(300))
+                {
+                    zipEntries.Add(new ZipEntryPreviewDto(
+                        entry.FullName,
+                        Path.GetExtension(entry.Name).ToLowerInvariant(),
+                        entry.Length,
+                        entry.CompressedLength));
+                }
+            }
+            else
+            {
+                previewKind = "UNSUPPORTED";
+            }
+        }
+
+        await serverAuthorization.WriteAuditEventAsync(
+            access.Actor.Id,
+            "REVISION_FILE_PREVIEWED",
+            "REVISION_FILE",
+            revFile.Id,
+            "ALLOWED",
+            new { integrationId = integration.Id, revisionId, revFile.OriginalName, previewKind },
+            cancellationToken);
+
+        return new RevisionFilePreviewDto(
+            revFile.Id,
+            revisionId,
+            revFile.OriginalName,
+            fileType?.CatalogCode ?? string.Empty,
+            fileType?.DisplayName ?? string.Empty,
+            fileObject.SizeBytes,
+            fileObject.MediaType,
+            previewKind,
+            textContent,
+            isTruncated,
+            paragraphs,
+            tables,
+            zipEntries,
+            traceId,
+            docxBlocks);
+    }
+
+    public async Task<(Stream ContentStream, string FileName, string ContentType, string Sha256)> StreamCleanRevisionFileInlineAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid revisionId,
+        Guid revisionFileId,
+        CancellationToken cancellationToken = default)
+    {
+        var (access, integration, _, _) = await ResolveAuthorizedRevisionAsync(
+            actorPrincipal,
+            revisionId,
+            DocumentPermissionCatalog.FilesView,
+            "FILE_PREVIEW_DENIED",
+            requireAssignedDeveloper: false,
+            cancellationToken: cancellationToken);
+
+        var revFile = await dbContext.RevisionFiles.AsNoTracking()
+            .FirstOrDefaultAsync(rf => rf.Id == revisionFileId && rf.RevisionId == revisionId, cancellationToken)
+            ?? throw ApiContractException.NotFound(
+                messageAr: "الملف المطلوب غير موجود ضمن هذه المراجعة.",
+                messageEn: "Revision file was not found in the specified revision.");
+
+        var fileObject = await dbContext.FileObjects.AsNoTracking()
+            .FirstOrDefaultAsync(fo => fo.Id == revFile.ObjectId, cancellationToken)
+            ?? throw ApiContractException.NotFound(
+                messageAr: "تعذر العثور على بيانات كائن الملف.",
+                messageEn: "File object record not found.");
+
+        if (!string.Equals(fileObject.ScanStatus, FileScanStatusValues.Clean, StringComparison.OrdinalIgnoreCase))
+        {
+            throw ApiContractException.UnprocessableEntity(
+                messageAr: $"لا يمكن معاينة هذا الملف لأنه في حالة ({fileObject.ScanStatus}).",
+                messageEn: $"Cannot preview file while in '{fileObject.ScanStatus}' status.");
+        }
+
+        var (stream, _) = await privateFileStore.OpenVerifiedImmutableObjectReadStreamAsync(
+            fileObject.StorageKey,
+            fileObject.Sha256,
+            cancellationToken);
+
+        await serverAuthorization.WriteAuditEventAsync(
+            access.Actor.Id,
+            "REVISION_FILE_PREVIEW_STREAMED",
+            "REVISION_FILE",
+            revFile.Id,
+            "ALLOWED",
+            new { integrationId = integration.Id, revisionId, revFile.OriginalName },
+            cancellationToken);
+
+        var contentType = string.IsNullOrWhiteSpace(fileObject.MediaType) ? "application/octet-stream" : fileObject.MediaType;
+        return (stream, revFile.OriginalName, contentType, fileObject.Sha256);
     }
 
     public async Task<(byte[] ZipBytes, string FileName)> DownloadRevisionPackageZipAsync(
@@ -2399,11 +2907,38 @@ public sealed class VersionsFilesService(
         }
 
         var crIds = crs.Select(x => x.cr.Id).ToList();
+        var consumedCrIds = (await dbContext.DocumentRevisions.AsNoTracking()
+            .Where(r => r.ChangeRequestId.HasValue && crIds.Contains(r.ChangeRequestId.Value))
+            .Select(r => r.ChangeRequestId!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken))
+            .ToHashSet();
+
+        var sourceRevisionIds = crs.Select(x => x.cr.SourceRevisionId).Distinct().ToList();
+        var supersededSourceRevIds = (await dbContext.DocumentRevisions.AsNoTracking()
+            .Where(r => r.BaseRevisionId.HasValue &&
+                        sourceRevisionIds.Contains(r.BaseRevisionId.Value) &&
+                        r.Status != RevisionStatusValues.Rejected)
+            .Select(r => r.BaseRevisionId!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken))
+            .ToHashSet();
+
+        var eligibleCrs = crs
+            .Where(x => !consumedCrIds.Contains(x.cr.Id) && !supersededSourceRevIds.Contains(x.cr.SourceRevisionId))
+            .ToList();
+
+        if (eligibleCrs.Count == 0)
+        {
+            return [];
+        }
+
+        var eligibleCrIds = eligibleCrs.Select(x => x.cr.Id).ToList();
         var crFiles = await dbContext.ChangeRequestFiles.AsNoTracking()
-            .Where(f => crIds.Contains(f.ChangeRequestId))
+            .Where(f => eligibleCrIds.Contains(f.ChangeRequestId))
             .ToListAsync(cancellationToken);
 
-        return crs.Select(x => new ApprovedChangeRequestSummaryDto(
+        return eligibleCrs.Select(x => new ApprovedChangeRequestSummaryDto(
             x.cr.Id,
             x.cr.SourceRevisionId,
             x.cr.ChangeTypeId,

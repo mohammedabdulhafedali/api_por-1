@@ -322,6 +322,38 @@ public sealed class VersionsFilesModule : IBackendModule
             .RequireGeneralPermission("files.download", "REVISION_PACKAGE_DOWNLOAD_DENIED", "REVISION_FILE")
             .WithName("DownloadRevisionPackageZip");
 
+        revisionGroup.MapGet("/{revisionId:guid}/files/{fileId:guid}/preview", async (
+                Guid revisionId,
+                Guid fileId,
+                HttpContext httpContext,
+                IVersionsFilesService service,
+                CancellationToken cancellationToken) =>
+            {
+                var preview = await service.GetRevisionFilePreviewAsync(
+                    httpContext.User, revisionId, fileId, httpContext.TraceIdentifier, cancellationToken);
+                return Results.Ok(preview);
+            })
+            .RequireGeneralPermission("files.view", "REVISION_FILE_PREVIEW_DENIED", "REVISION_FILE")
+            .WithName("GetRevisionFilePreview")
+            .Produces<RevisionFilePreviewDto>(StatusCodes.Status200OK);
+
+        revisionGroup.MapGet("/{revisionId:guid}/files/{fileId:guid}/preview-raw", async (
+                Guid revisionId,
+                Guid fileId,
+                HttpContext httpContext,
+                IVersionsFilesService service,
+                CancellationToken cancellationToken) =>
+            {
+                var (stream, _, contentType, sha256) = await service.StreamCleanRevisionFileInlineAsync(
+                    httpContext.User, revisionId, fileId, cancellationToken);
+                httpContext.Response.Headers.XContentTypeOptions = "nosniff";
+                httpContext.Response.Headers.CacheControl = "no-store, no-cache";
+                httpContext.Response.Headers["X-File-Sha256"] = sha256;
+                return Results.File(stream, contentType, enableRangeProcessing: false);
+            })
+            .RequireGeneralPermission("files.view", "REVISION_FILE_PREVIEW_DENIED", "REVISION_FILE")
+            .WithName("StreamCleanRevisionFileInline");
+
         revisionGroup.MapGet("/{revisionId:guid}/files/{fileId:guid}/download", async (
                 Guid revisionId,
                 Guid fileId,

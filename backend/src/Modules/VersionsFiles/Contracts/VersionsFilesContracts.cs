@@ -247,3 +247,38 @@ public sealed record IntegrationFilesWorkspaceResponse(
     IReadOnlyList<WordDerivativeRecordDto> WordDerivatives,
     bool CanRescanFiles = false,
     bool CanGenerateWordDerivatives = false);
+
+public sealed record FilePreviewTableDto(
+    string? Title,
+    IReadOnlyList<IReadOnlyList<string>> Rows);
+
+public sealed record DocxPreviewBlockDto(
+    string Kind,
+    string? Text,
+    int? HeadingLevel,
+    bool IsListItem,
+    string? ImageDataUrl,
+    IReadOnlyList<IReadOnlyList<string>>? TableRows);
+
+public sealed record ZipEntryPreviewDto(
+    string Path,
+    string Extension,
+    long SizeBytes,
+    long CompressedBytes);
+
+public sealed record RevisionFilePreviewDto(
+    Guid FileId,
+    Guid RevisionId,
+    string FileName,
+    string CatalogCode,
+    string FileTypeName,
+    long SizeBytes,
+    string? MediaType,
+    string PreviewKind,
+    string? TextContent,
+    bool IsTruncated,
+    IReadOnlyList<string> Paragraphs,
+    IReadOnlyList<FilePreviewTableDto> Tables,
+    IReadOnlyList<ZipEntryPreviewDto> ZipEntries,
+    string TraceId,
+    IReadOnlyList<DocxPreviewBlockDto>? DocxBlocks = null);

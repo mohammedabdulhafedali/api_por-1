@@ -111,6 +111,8 @@ const OPERATION_LABELS: Record<string, { ar: string; en: string }> = {
   DOCUMENT_REVISION_CREATED: { ar: 'إنشاء مراجعة وثيقة', en: 'Document Revision Created' },
   DOCUMENT_WORKING_COPY_CREATED: { ar: 'إنشاء نسخة عمل جديدة', en: 'Working Copy Created' },
   FILE_UPLOADED_CLEAN: { ar: 'رفع ملف واجتياز الفحص الأمني', en: 'File Uploaded (Clean Scan)' },
+  REVISION_FILE_PREVIEWED: { ar: 'معاينة ملف توثيقي', en: 'Revision File Previewed' },
+  REVISION_FILE_PREVIEW_STREAMED: { ar: 'عرض مضمّن لملف توثيقي', en: 'Revision File Inline Streamed' },
   FILE_QUARANTINED_PENDING_SCAN: { ar: 'تعليق ملف بانتظار الفحص الأمني', en: 'File Quarantined (Pending Scan)' },
   FILE_QUARANTINED_INFECTED: { ar: 'حجر ملف مصاب أمنيًا', en: 'File Quarantined (Infected)' },
   FILE_DOWNLOADED: { ar: 'تنزيل ملف', en: 'File Downloaded' },

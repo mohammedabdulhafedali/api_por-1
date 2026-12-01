@@ -90,7 +90,39 @@ public sealed class ChangeRequestsService(
             select new { rev, ver.VersionLabel })
             .ToListAsync(cancellationToken);
 
+        var versionIdsForApproved = approvedRevisions.Select(r => r.rev.ApiVersionId).Distinct().ToList();
+        var versionsWithInFlightRev = versionIdsForApproved.Count == 0
+            ? new HashSet<Guid>()
+            : (await dbContext.DocumentRevisions.AsNoTracking()
+                .Where(r => versionIdsForApproved.Contains(r.ApiVersionId) &&
+                            (r.Status == "DRAFT" || r.Status == "RETURNED" || r.Status == "SUBMITTED" || r.Status == "IN_REVIEW"))
+                .Select(r => r.ApiVersionId)
+                .Distinct()
+                .ToListAsync(cancellationToken)).ToHashSet();
+
         var appRevIds = approvedRevisions.Select(r => r.rev.Id).ToList();
+        var revIdsWithSuccessor = appRevIds.Count == 0
+            ? new HashSet<Guid>()
+            : (await dbContext.DocumentRevisions.AsNoTracking()
+                .Where(r => r.BaseRevisionId.HasValue && appRevIds.Contains(r.BaseRevisionId.Value) && r.Status != "REJECTED")
+                .Select(r => r.BaseRevisionId!.Value)
+                .Distinct()
+                .ToListAsync(cancellationToken)).ToHashSet();
+
+        var latestApprovedPerVersion = approvedRevisions
+            .GroupBy(r => r.rev.ApiVersionId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.rev.RevisionNumber).First().rev.Id);
+
+        var crEntities = await dbContext.ChangeRequests.AsNoTracking()
+            .Where(c => c.IntegrationId == integration.Id)
+            .OrderByDescending(c => c.CreatedAt)
+            .ToListAsync(cancellationToken);
+
+        var revIdsWithOpenOrApprovedCr = crEntities
+            .Where(c => !string.Equals(c.Status, ChangeRequestStatusValues.Rejected, StringComparison.OrdinalIgnoreCase))
+            .Select(c => c.SourceRevisionId)
+            .ToHashSet();
+
         var revFilesMap = appRevIds.Count == 0
             ? new Dictionary<Guid, List<AffectedSourceFileDto>>()
             : (await (
@@ -109,6 +141,11 @@ public sealed class ChangeRequestsService(
                 .ToDictionary(g => g.Key, g => g.Select(x => x.Dto).ToList());
 
         var eligibleRevs = approvedRevisions
+            .Where(r =>
+                latestApprovedPerVersion.GetValueOrDefault(r.rev.ApiVersionId) == r.rev.Id &&
+                !versionsWithInFlightRev.Contains(r.rev.ApiVersionId) &&
+                !revIdsWithSuccessor.Contains(r.rev.Id) &&
+                !revIdsWithOpenOrApprovedCr.Contains(r.rev.Id))
             .Select(r => new EligibleApprovedRevisionForChangeDto(
                 r.rev.Id,
                 r.rev.ApiVersionId,
@@ -117,11 +154,6 @@ public sealed class ChangeRequestsService(
                 revFilesMap.GetValueOrDefault(r.rev.Id, [])))
             .Where(r => r.AvailableFiles.Count > 0)
             .ToList();
-
-        var crEntities = await dbContext.ChangeRequests.AsNoTracking()
-            .Where(c => c.IntegrationId == integration.Id)
-            .OrderByDescending(c => c.CreatedAt)
-            .ToListAsync(cancellationToken);
 
         var dtos = await BuildChangeRequestDtosAsync(actorPrincipal, access, crEntities, integration, traceId, cancellationToken);
         var derivedTitle = await BuildDerivedTitleAsync(access.Document, cancellationToken);
@@ -184,6 +216,35 @@ public sealed class ChangeRequestsService(
             throw ApiContractException.UnprocessableEntity(
                 messageAr: $"لا يمكن إنشاء طلب تغيير إلا انطلاقًا من مراجعة معتمدة (APPROVED)، الحالة الحالية: {sourceRevision.Status}.",
                 messageEn: $"Change requests can only target an APPROVED revision (current status: {sourceRevision.Status}).");
+        }
+
+        var hasSuccessorRevision = await dbContext.DocumentRevisions.AsNoTracking()
+            .AnyAsync(r => r.BaseRevisionId == sourceRevision.Id && r.Status != "REJECTED", cancellationToken);
+        if (hasSuccessorRevision)
+        {
+            throw ApiContractException.Conflict(
+                messageAr: $"تم فتح مسودة توثيق مسبقًا انطلاقًا من نسخة التوثيق #{sourceRevision.RevisionNumber}؛ لا يمكن فتح طلب تغيير إضافي أو مسودة ثانية من نفس النسخة.",
+                messageEn: $"A successor revision was already opened from revision #{sourceRevision.RevisionNumber}; cannot create another change request on it.");
+        }
+
+        var hasInFlightOnVersion = await dbContext.DocumentRevisions.AsNoTracking()
+            .AnyAsync(r => r.ApiVersionId == sourceRevision.ApiVersionId &&
+                           (r.Status == "DRAFT" || r.Status == "RETURNED" || r.Status == "SUBMITTED" || r.Status == "IN_REVIEW"),
+                      cancellationToken);
+        if (hasInFlightOnVersion)
+        {
+            throw ApiContractException.Conflict(
+                messageAr: "توجد مسودة توثيق قيد العمل أو المراجعة حاليًا لهذا الإصدار؛ لا يمكن إنشاء طلب تغيير جديد قبل اكتمالها.",
+                messageEn: "An open or in-review revision already exists for this API version; complete it before creating a new change request.");
+        }
+
+        var hasExistingActiveOrApprovedCr = await dbContext.ChangeRequests.AsNoTracking()
+            .AnyAsync(cr => cr.SourceRevisionId == sourceRevision.Id && cr.Status != ChangeRequestStatusValues.Rejected, cancellationToken);
+        if (hasExistingActiveOrApprovedCr)
+        {
+            throw ApiContractException.Conflict(
+                messageAr: $"يوجد طلب تغيير نشط أو معتمد مسبقًا لنسخة التوثيق #{sourceRevision.RevisionNumber}؛ يُسمح بطلب تغيير واحد ومسودة واحدة فقط لكل نسخة توثيقية.",
+                messageEn: $"An active or approved change request already exists for revision #{sourceRevision.RevisionNumber}; only one change request and draft is allowed per revision.");
         }
 
         var distinctFileIds = request.AffectedSourceFileIds.Distinct().ToList();
@@ -609,8 +670,18 @@ public sealed class ChangeRequestsService(
         var versionsWithActiveDraft = versionsIds.Count == 0
             ? new HashSet<Guid>()
             : (await dbContext.DocumentRevisions.AsNoTracking()
-                .Where(r => versionsIds.Contains(r.ApiVersionId) && (r.Status == "DRAFT" || r.Status == "RETURNED"))
+                .Where(r => versionsIds.Contains(r.ApiVersionId) &&
+                            (r.Status == "DRAFT" || r.Status == "RETURNED" || r.Status == "SUBMITTED" || r.Status == "IN_REVIEW"))
                 .Select(r => r.ApiVersionId)
+                .Distinct()
+                .ToListAsync(cancellationToken)).ToHashSet();
+
+        var sourceRevisionIds = crs.Select(c => c.SourceRevisionId).Distinct().ToList();
+        var sourceRevisionsWithSuccessor = sourceRevisionIds.Count == 0
+            ? new HashSet<Guid>()
+            : (await dbContext.DocumentRevisions.AsNoTracking()
+                .Where(r => r.BaseRevisionId.HasValue && sourceRevisionIds.Contains(r.BaseRevisionId.Value) && r.Status != "REJECTED")
+                .Select(r => r.BaseRevisionId!.Value)
                 .Distinct()
                 .ToListAsync(cancellationToken)).ToHashSet();
 
@@ -679,7 +750,8 @@ public sealed class ChangeRequestsService(
                                      canUserCreateWorkingCopy &&
                                      linkedRev is null &&
                                      revInfo is not null &&
-                                     !versionsWithActiveDraft.Contains(revInfo.ApiVersionId);
+                                     !versionsWithActiveDraft.Contains(revInfo.ApiVersionId) &&
+                                     !sourceRevisionsWithSuccessor.Contains(cr.SourceRevisionId);
 
             return new ChangeRequestDto(
                 cr.Id,
