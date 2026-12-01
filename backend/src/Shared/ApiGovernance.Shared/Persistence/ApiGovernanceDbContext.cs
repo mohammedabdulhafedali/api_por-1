@@ -79,6 +79,7 @@ public sealed class ApiGovernanceDbContext : DbContext
     public DbSet<WorkflowRunEntity> WorkflowRuns => Set<WorkflowRunEntity>();
     public DbSet<WorkflowRunStageEntity> WorkflowRunStages => Set<WorkflowRunStageEntity>();
     public DbSet<WorkflowDecisionEntity> WorkflowDecisions => Set<WorkflowDecisionEntity>();
+    public DbSet<DecisionAttachmentEntity> DecisionAttachments => Set<DecisionAttachmentEntity>();
 
     // Group 07 • Publishing & Consumer Usage (3 tables)
     public DbSet<PublicationEntity> Publications => Set<PublicationEntity>();
@@ -101,6 +102,21 @@ public sealed class ApiGovernanceDbContext : DbContext
         base.OnModelCreating(modelBuilder);
 
         BaselineSchemaConfiguration.ConfigureAll(modelBuilder);
+
+        modelBuilder.Entity<DecisionAttachmentEntity>(b =>
+        {
+            b.ToTable("decision_attachments");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+            b.Property(x => x.DecisionId).HasColumnName("decision_id");
+            b.Property(x => x.FileTypeId).HasColumnName("file_type_id");
+            b.Property(x => x.ObjectId).HasColumnName("object_id");
+            b.Property(x => x.OriginalName).HasColumnName("original_name").HasMaxLength(255).IsRequired();
+            b.HasIndex(x => new { x.DecisionId, x.ObjectId }).IsUnique();
+            b.HasOne<WorkflowDecisionEntity>().WithMany().HasForeignKey(x => x.DecisionId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<FileTypeEntity>().WithMany().HasForeignKey(x => x.FileTypeId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<FileObjectEntity>().WithMany().HasForeignKey(x => x.ObjectId).OnDelete(DeleteBehavior.Restrict);
+        });
 
         foreach (var moduleConfig in _moduleConfigurations)
         {

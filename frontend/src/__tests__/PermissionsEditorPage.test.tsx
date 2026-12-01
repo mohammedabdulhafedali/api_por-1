@@ -76,6 +76,37 @@ describe('Subject permission editor', () => {
     await waitFor(() => expect(generalApi.replaceRolePermissions).toHaveBeenCalledWith('role-1', ['p-view', 'p-create', 'p-preserve'], 'ar'));
   });
 
+  it('keeps system groups and uses contextual screen names only in the documents tab', async () => {
+    mount('roles');
+    expect(await screen.findByRole('button', { name: 'الأنظمة والجهات' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'الإدارة' })).toBeVisible();
+    expect(screen.getByLabelText('أنظمة الشركة — عرض')).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: 'الوثائق' }));
+    expect(await screen.findByRole('button', { name: 'الملفات' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'طلبات التغيير' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'إدارة الوصول' })).toBeVisible();
+    const integrationGroup = screen.getByRole('group', { name: 'التكاملات' });
+    const documentGroup = screen.getByRole('group', { name: 'وثائق API' });
+    expect(within(integrationGroup).getByRole('button', { name: 'الملفات' })).toBeVisible();
+    expect(within(documentGroup).getByRole('button', { name: 'إدارة الوصول' })).toBeVisible();
+    expect(within(documentGroup).queryByRole('button', { name: 'الملفات' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /التكاملات —/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'النظام' }));
+    expect(screen.getByRole('button', { name: 'الأنظمة والجهات' })).toBeVisible();
+  });
+
+  it('groups document screens under English parent headings with short buttons', async () => {
+    render(<PermissionsEditorPage kind="roles" subjectId="role-1" lang="en"
+      actorPermissions={actorPermissions} onBack={vi.fn()} onSessionExpired={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Role permissions: دور تجريبي' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Documents' }));
+    const integrations = await screen.findByRole('group', { name: 'Integrations' });
+    expect(within(integrations).getByRole('button', { name: 'Files' })).toBeVisible();
+    expect(within(integrations).getByRole('button', { name: 'Change Requests' })).toBeVisible();
+    const documents = screen.getByRole('group', { name: 'API Documents' });
+    expect(within(documents).getByRole('button', { name: 'Access Control' })).toBeVisible();
+  });
+
   it('revokes inherited user access and resets the override independently', async () => {
     mount();
     const cell = await screen.findByLabelText('أنظمة الشركة — عرض');
@@ -96,15 +127,16 @@ describe('Subject permission editor', () => {
     mount(); await screen.findByLabelText('أنظمة الشركة — عرض');
     fireEvent.click(screen.getByRole('tab', { name: 'الوثائق' }));
     await screen.findByText('وثيقة تجريبية 1');
+    fireEvent.click(screen.getByRole('button', { name: 'الملفات' }));
     fireEvent.click(screen.getByLabelText('وثيقة تجريبية 1 — تنزيل الملفات'));
     expect(screen.getByLabelText('وثيقة تجريبية 1 — رفع الملفات')).toBeChecked();
-    fireEvent.click(screen.getByRole('button', { name: 'الاعتماد والنشر' }));
+    fireEvent.click(screen.getByRole('button', { name: 'المراجعة والاعتماد' }));
     expect(screen.queryByLabelText('وثيقة تجريبية 1 — تنزيل الملفات')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'التالي' }));
     await screen.findByText('وثيقة تجريبية 2');
     fireEvent.click(screen.getByRole('button', { name: 'السابق' }));
     await screen.findByText('وثيقة تجريبية 1');
-    fireEvent.click(screen.getByRole('button', { name: 'الوثيقة والملفات' }));
+    fireEvent.click(screen.getByRole('button', { name: 'الملفات' }));
     expect(screen.getByLabelText('وثيقة تجريبية 1 — تنزيل الملفات')).not.toBeChecked();
     await confirmSave();
     await waitFor(() => expect(documentsApi.patchSubjectDocumentPermissions).toHaveBeenCalledWith('users', 'user-1', [

@@ -30,6 +30,7 @@ import {
   uploadRevisionFile,
 } from '../../api/versionsFilesApi';
 import { GovernanceCertificateModal } from './GovernanceCertificateModal';
+import { DecisionAttachmentPicker, DecisionAttachmentList, DecisionAttachmentHistory } from './DecisionAttachments';
 import {
   getWorkflowHistory,
   getWorkflowInbox,
@@ -40,6 +41,7 @@ import {
   WorkflowInboxItem,
   WorkflowRunDetails,
   WorkflowRunStageItem,
+  DecisionUpload,
 } from '../../api/workflowsApi';
 import {
   ChangeRequestItem,
@@ -890,6 +892,7 @@ export function IntegrationsPage({
   const [decisionKind, setDecisionKind] = useState<WorkflowDecisionKind>('APPROVE');
   const [allowedDecisions, setAllowedDecisions] = useState<WorkflowDecisionKind[]>(['APPROVE', 'RETURN', 'REJECT']);
   const [decisionNotes, setDecisionNotes] = useState('');
+  const [decisionUploads, setDecisionUploads] = useState<DecisionUpload[]>([]);
   const [decisionReturnTarget, setDecisionReturnTarget] = useState<'details' | 'details-changes' | 'workflow-inbox'>('details');
   // S11 W05-W07 Change Requests & Notifications state
   const [changesWorkspace, setChangesWorkspace] = useState<IntegrationChangeRequestsWorkspaceResponse | null>(null);
@@ -1518,6 +1521,7 @@ export function IntegrationsPage({
       return;
     } finally { setSubmitting(false); }
     setDecisionNotes('');
+    setDecisionUploads([]);
     setDecisionReturnTarget(returnTarget);
     setMode('decide-stage');
   };
@@ -1536,7 +1540,7 @@ export function IntegrationsPage({
       const res = await submitWorkflowStageDecision(
         decisionRunId,
         decisionStage.id,
-        { decision: decisionKind, notes: trimmed || null },
+        { decision: decisionKind, notes: trimmed || null, attachments: decisionUploads },
         lang
       );
       setModal({
@@ -2318,6 +2322,10 @@ export function IntegrationsPage({
                 onChange={(e) => setDecisionNotes(e.target.value)}
               />
             </FormField>
+            <DecisionAttachmentPicker key={`${decisionRunId}:${decisionStage.id}`} runId={decisionRunId} lang={lang}
+              value={decisionUploads} onChange={setDecisionUploads} disabled={submitting} onError={setFormError} />
+            {canViewWorkflowsGlobal && <DecisionAttachmentHistory runId={decisionRunId} lang={lang}
+              onError={error => handleApiError(error, c.workflowDecisionTitle)} />}
           </div>
         </StandaloneFormPage>
       ) : mode === 'workflow-inbox' ? (
@@ -3493,7 +3501,12 @@ export function IntegrationsPage({
                                             {st.decision ? fileStatusLabel(st.decision.decision) : fileStatusLabel(st.status)}
                                           </StatusBadge>
                                         </td>
-                                        <td className="revision-decision-note">{st.decision?.notes ?? '—'}</td>
+                                        <td className="revision-decision-note">{st.decision?.notes ?? '—'}
+                                          {st.decision && <DecisionAttachmentList runId={selectedWorkflowRun.id} decisionId={st.decision.id}
+                                            attachments={st.decision.attachments} lang={lang}
+                                            onError={error => handleApiError(error, c.workflowDecisionTitle)}
+                                            onRescanned={() => void loadWorkflowForRun(selectedWorkflowRun.id)} />}
+                                        </td>
                                         {hasSelectedWorkflowAction && (
                                         <td>
                                           {st.status === 'ACTIVE' &&
@@ -3550,7 +3563,10 @@ export function IntegrationsPage({
                                             <td>
                                               <strong>{fileStatusLabel(h.decision.decision)}</strong>
                                             </td>
-                                            <td>{h.decision.notes ?? '—'}</td>
+                                            <td>{h.decision.notes ?? '—'}<DecisionAttachmentList runId={h.runId} decisionId={h.decision.id}
+                                              attachments={h.decision.attachments} lang={lang}
+                                              onError={error => handleApiError(error, c.workflowDecisionTitle)}
+                                              onRescanned={() => void loadWorkflowForRun(selectedWorkflowRun?.id)} /></td>
                                             <td>
                                               <code className="ltr-code">
                                                 {new Date(h.decision.decidedAt).toISOString().replace('T', ' ').slice(0, 19)}
@@ -4133,6 +4149,8 @@ export function IntegrationsPage({
                                         </div>
                                       </div>
                                     )}
+                                    {cr.latestWorkflowRunId && canViewWorkflowsGlobal && <DecisionAttachmentHistory
+                                      runId={cr.latestWorkflowRunId} lang={lang} onError={error => handleApiError(error, c.workflowDecisionTitle)} />}
                                   </article>
                                 );
                               })}
