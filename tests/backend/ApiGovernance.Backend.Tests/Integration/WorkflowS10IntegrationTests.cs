@@ -21,7 +21,7 @@ using Xunit;
 namespace ApiGovernance.Backend.Tests.Integration;
 
 [Collection("IsolatedTestDatabase")]
-public sealed class WorkflowS10IntegrationTests
+public sealed partial class WorkflowS10IntegrationTests
 {
     private sealed class CapturingDeliverySpy : IAuthTokenDeliveryChannel
     {
@@ -44,6 +44,7 @@ public sealed class WorkflowS10IntegrationTests
         private readonly Task _acceptLoop;
 
         public int Port { get; }
+        public bool RejectFiles { get; set; }
 
         public EmbeddedCleanClamAvServer()
         {
@@ -89,7 +90,7 @@ public sealed class WorkflowS10IntegrationTests
                             cOff += r;
                         }
                     }
-                    await stream.WriteAsync(Encoding.UTF8.GetBytes("stream: OK\0"), _cts.Token);
+                    await stream.WriteAsync(Encoding.UTF8.GetBytes(RejectFiles ? "stream: Attachment-Test FOUND\0" : "stream: OK\0"), _cts.Token);
                     await stream.FlushAsync(_cts.Token);
                 }
                 catch (OperationCanceledException)

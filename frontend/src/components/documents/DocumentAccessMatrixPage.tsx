@@ -115,7 +115,7 @@ export function DocumentAccessMatrixPage({
   const c = COPY[lang];
   const commonStrings = UI_STRINGS[lang];
 
-  const [actionGroup, setActionGroup] = useState('document');
+  const [actionGroup, setActionGroup] = useState(DOCUMENT_GROUPS[0].id);
   const [matrix, setMatrix] = useState<DocumentAccessMatrixResponse | null>(null);
   const visiblePermissions = matrix?.permissions.filter(p => DOCUMENT_GROUPS.find(g => g.id === actionGroup)?.codes.includes(p.code)) ?? [];
   const [loading, setLoading] = useState(true);
