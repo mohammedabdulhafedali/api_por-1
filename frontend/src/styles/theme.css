@@ -931,6 +931,10 @@ textarea:focus-visible {
 .integration-consumer-version .card-header-row { margin: 0; }
 .integration-consumer-version .card-header-row > div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .integration-consumer-version .card-subtitle { margin: 0; }
+.consumer-version-history-scroll { max-height: 220px; overflow: auto; margin-top: 6px; }
+.consumer-version-history-table { font-size: 12px; }
+.consumer-version-history-table th { position: sticky; top: 0; z-index: 1; }
+.consumer-version-history-table time { white-space: nowrap; }
 .files-workspace-toolbar { justify-content: space-between; margin-bottom: 6px; }
 .files-workspace-selectors .form-field { flex-direction: row; align-items: center; gap: 6px; margin: 0; }
 .files-workspace-selectors .form-label { margin: 0; white-space: nowrap; }
