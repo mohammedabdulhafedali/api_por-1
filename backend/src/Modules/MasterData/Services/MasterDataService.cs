@@ -198,6 +198,7 @@ public sealed class MasterDataService(
             var term = search.Trim().ToLowerInvariant();
             query = query.Where(s =>
                 s.Name.ToLower().Contains(term) ||
+                s.NameEn.ToLower().Contains(term) ||
                 (s.Description != null && s.Description.ToLower().Contains(term)));
         }
         if (isActive is not null)
@@ -242,6 +243,7 @@ public sealed class MasterDataService(
         {
             Id = Guid.NewGuid(),
             Name = trimmedName,
+            NameEn = ResolveEnglishName(trimmedName, request.NameEn),
             Description = NormalizeOptionalText(request.Description),
             IsActive = true
         };
@@ -288,6 +290,11 @@ public sealed class MasterDataService(
                     messageEn: "Another company system already uses this name.");
             }
             entity.Name = trimmedName;
+        }
+
+        if (request.NameEn is not null)
+        {
+            entity.NameEn = request.NameEn.Trim();
         }
 
         if (request.ClearDescription)
@@ -370,6 +377,7 @@ public sealed class MasterDataService(
             var term = search.Trim().ToLowerInvariant();
             query = query.Where(x =>
                 x.CompanySystem.Name.ToLower().Contains(term) ||
+                x.CompanySystem.NameEn.ToLower().Contains(term) ||
                 (x.CompanySystem.Description != null && x.CompanySystem.Description.ToLower().Contains(term)));
         }
         if (isActive is not null)
@@ -403,7 +411,8 @@ public sealed class MasterDataService(
             x.CompanySystem.IsActive,
             x.Provider.IsActive,
             docCounts.GetValueOrDefault(x.CompanySystem.Id, 0),
-            traceId)).ToList();
+            traceId,
+            x.CompanySystem.NameEn)).ToList();
 
         return new PagedResult<InternalProviderDto>(items, normalizedPage, safePageSize, totalCount, totalPages);
     }
@@ -459,7 +468,8 @@ public sealed class MasterDataService(
             companySystem.IsActive,
             entity.IsActive,
             0,
-            traceId);
+            traceId,
+            companySystem.NameEn);
     }
 
     public async Task<InternalProviderDto> UpdateInternalProviderAsync(
@@ -532,7 +542,8 @@ public sealed class MasterDataService(
             companySystem.IsActive,
             provider.IsActive,
             docCount,
-            traceId);
+            traceId,
+            companySystem.NameEn);
     }
 
     public async Task<PagedResult<ExternalProviderDto>> GetExternalProvidersAsync(
@@ -549,6 +560,7 @@ public sealed class MasterDataService(
             var term = search.Trim().ToLowerInvariant();
             query = query.Where(e =>
                 e.Name.ToLower().Contains(term) ||
+                e.NameEn.ToLower().Contains(term) ||
                 (e.Description != null && e.Description.ToLower().Contains(term)));
         }
         if (isActive is not null)
@@ -580,7 +592,8 @@ public sealed class MasterDataService(
             e.Description,
             e.IsActive,
             docCounts.GetValueOrDefault(e.Id, 0),
-            traceId)).ToList();
+            traceId,
+            e.NameEn)).ToList();
 
         return new PagedResult<ExternalProviderDto>(items, normalizedPage, safePageSize, totalCount, totalPages);
     }
@@ -606,6 +619,7 @@ public sealed class MasterDataService(
         {
             Id = Guid.NewGuid(),
             Name = trimmedName,
+            NameEn = ResolveEnglishName(trimmedName, request.NameEn),
             Description = NormalizeOptionalText(request.Description),
             IsActive = true
         };
@@ -619,10 +633,10 @@ public sealed class MasterDataService(
             "EXTERNAL_PROVIDER",
             entity.Id,
             "SUCCESS",
-            new { entity.Name, entity.IsActive },
+            new { entity.Name, entity.NameEn, entity.IsActive },
             cancellationToken);
 
-        return new ExternalProviderDto(entity.Id, entity.Name, entity.Description, entity.IsActive, 0, traceId);
+        return new ExternalProviderDto(entity.Id, entity.Name, entity.Description, entity.IsActive, 0, traceId, entity.NameEn);
     }
 
     public async Task<ExternalProviderDto> UpdateExternalProviderAsync(
@@ -652,6 +666,11 @@ public sealed class MasterDataService(
                     messageEn: "Another external provider already uses this name.");
             }
             entity.Name = trimmedName;
+        }
+
+        if (request.NameEn is not null)
+        {
+            entity.NameEn = request.NameEn.Trim();
         }
 
         if (request.ClearDescription)
@@ -706,7 +725,7 @@ public sealed class MasterDataService(
             new { entity.Name, entity.IsActive },
             cancellationToken);
 
-        return new ExternalProviderDto(entity.Id, entity.Name, entity.Description, entity.IsActive, docCount, traceId);
+        return new ExternalProviderDto(entity.Id, entity.Name, entity.Description, entity.IsActive, docCount, traceId, entity.NameEn);
     }
 
     // ========================================================================
@@ -724,7 +743,7 @@ public sealed class MasterDataService(
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim().ToLowerInvariant();
-            query = query.Where(c => c.Name.ToLower().Contains(term));
+            query = query.Where(c => c.Name.ToLower().Contains(term) || c.NameEn.ToLower().Contains(term));
         }
         if (isActive is not null)
         {
@@ -754,7 +773,8 @@ public sealed class MasterDataService(
             c.Name,
             c.IsActive,
             consumerCounts.GetValueOrDefault(c.Id, 0),
-            traceId)).ToList();
+            traceId,
+            c.NameEn)).ToList();
 
         return new PagedResult<ConsumerCategoryDto>(items, normalizedPage, safePageSize, totalCount, totalPages);
     }
@@ -780,6 +800,7 @@ public sealed class MasterDataService(
         {
             Id = Guid.NewGuid(),
             Name = trimmedName,
+            NameEn = ResolveEnglishName(trimmedName, request.NameEn),
             IsActive = true
         };
 
@@ -792,10 +813,10 @@ public sealed class MasterDataService(
             "CONSUMER_CATEGORY",
             entity.Id,
             "SUCCESS",
-            new { entity.Name, entity.IsActive },
+            new { entity.Name, entity.NameEn, entity.IsActive },
             cancellationToken);
 
-        return new ConsumerCategoryDto(entity.Id, entity.Name, entity.IsActive, 0, traceId);
+        return new ConsumerCategoryDto(entity.Id, entity.Name, entity.IsActive, 0, traceId, entity.NameEn);
     }
 
     public async Task<ConsumerCategoryDto> UpdateConsumerCategoryAsync(
@@ -825,6 +846,11 @@ public sealed class MasterDataService(
                     messageEn: "Another consumer category already uses this name.");
             }
             entity.Name = trimmedName;
+        }
+
+        if (request.NameEn is not null)
+        {
+            entity.NameEn = request.NameEn.Trim();
         }
 
         var wasActive = entity.IsActive;
@@ -871,7 +897,7 @@ public sealed class MasterDataService(
             new { entity.Name, entity.IsActive },
             cancellationToken);
 
-        return new ConsumerCategoryDto(entity.Id, entity.Name, entity.IsActive, count, traceId);
+        return new ConsumerCategoryDto(entity.Id, entity.Name, entity.IsActive, count, traceId, entity.NameEn);
     }
 
     public async Task<PagedResult<ConsumerDto>> GetConsumersAsync(
@@ -893,7 +919,9 @@ public sealed class MasterDataService(
             var term = search.Trim().ToLowerInvariant();
             query = query.Where(x =>
                 x.Consumer.Name.ToLower().Contains(term) ||
-                x.Category.Name.ToLower().Contains(term));
+                x.Consumer.NameEn.ToLower().Contains(term) ||
+                x.Category.Name.ToLower().Contains(term) ||
+                x.Category.NameEn.ToLower().Contains(term));
         }
         if (isActive is not null)
         {
@@ -940,7 +968,9 @@ public sealed class MasterDataService(
             x.Consumer.IsActive,
             docCounts.GetValueOrDefault(x.Consumer.Id, 0),
             userCounts.GetValueOrDefault(x.Consumer.Id, 0),
-            traceId)).ToList();
+            traceId,
+            x.Consumer.NameEn,
+            x.Category.NameEn)).ToList();
 
         return new PagedResult<ConsumerDto>(items, normalizedPage, safePageSize, totalCount, totalPages);
     }
@@ -976,6 +1006,7 @@ public sealed class MasterDataService(
             Id = Guid.NewGuid(),
             CategoryId = category.Id,
             Name = trimmedName,
+            NameEn = ResolveEnglishName(trimmedName, request.NameEn),
             IsActive = true
         };
 
@@ -988,7 +1019,7 @@ public sealed class MasterDataService(
             "CONSUMER_ENTITY",
             entity.Id,
             "SUCCESS",
-            new { entity.Name, entity.CategoryId },
+            new { entity.Name, entity.NameEn, entity.CategoryId },
             cancellationToken);
 
         return new ConsumerDto(
@@ -1000,7 +1031,9 @@ public sealed class MasterDataService(
             entity.IsActive,
             0,
             0,
-            traceId);
+            traceId,
+            entity.NameEn,
+            category.NameEn);
     }
 
     public async Task<ConsumerDto> UpdateConsumerAsync(
@@ -1043,6 +1076,11 @@ public sealed class MasterDataService(
                     messageEn: "Another consumer entity already uses this name.");
             }
             entity.Name = trimmedName;
+        }
+
+        if (request.NameEn is not null)
+        {
+            entity.NameEn = request.NameEn.Trim();
         }
 
         var category = await dbContext.ConsumerCategories.AsNoTracking()
@@ -1114,7 +1152,9 @@ public sealed class MasterDataService(
             entity.IsActive,
             docCount,
             userCount,
-            traceId);
+            traceId,
+            entity.NameEn,
+            category.NameEn);
     }
 
     // ========================================================================
@@ -1134,6 +1174,7 @@ public sealed class MasterDataService(
             var term = search.Trim().ToLowerInvariant();
             query = query.Where(g =>
                 g.Name.ToLower().Contains(term) ||
+                g.NameEn.ToLower().Contains(term) ||
                 (g.Description != null && g.Description.ToLower().Contains(term)));
         }
         if (isActive is not null)
@@ -1165,7 +1206,8 @@ public sealed class MasterDataService(
             g.Description,
             g.IsActive,
             docCounts.GetValueOrDefault(g.Id, 0),
-            traceId)).ToList();
+            traceId,
+            g.NameEn)).ToList();
 
         return new PagedResult<ApiGroupDto>(items, normalizedPage, safePageSize, totalCount, totalPages);
     }
@@ -1191,6 +1233,7 @@ public sealed class MasterDataService(
         {
             Id = Guid.NewGuid(),
             Name = trimmedName,
+            NameEn = ResolveEnglishName(trimmedName, request.NameEn),
             Description = NormalizeOptionalText(request.Description),
             IsActive = true
         };
@@ -1204,10 +1247,10 @@ public sealed class MasterDataService(
             "API_GROUP",
             entity.Id,
             "SUCCESS",
-            new { entity.Name, entity.IsActive },
+            new { entity.Name, entity.NameEn, entity.IsActive },
             cancellationToken);
 
-        return new ApiGroupDto(entity.Id, entity.Name, entity.Description, entity.IsActive, 0, traceId);
+        return new ApiGroupDto(entity.Id, entity.Name, entity.Description, entity.IsActive, 0, traceId, entity.NameEn);
     }
 
     public async Task<ApiGroupDto> UpdateApiGroupAsync(
@@ -1231,6 +1274,11 @@ public sealed class MasterDataService(
             throw ApiContractException.UnprocessableEntity(
                 messageAr: "لا يمكن تعديل بيانات مجموعة واجهات API بعد حفظها؛ يمكنك إنشاء مجموعة جديدة بدلاً من ذلك.",
                 messageEn: "API Group details cannot be modified after saving; please create a new API group instead.");
+        }
+
+        if (request.NameEn is not null)
+        {
+            entity.NameEn = request.NameEn.Trim();
         }
 
         var wasActive = entity.IsActive;
@@ -1273,10 +1321,10 @@ public sealed class MasterDataService(
             "API_GROUP",
             entity.Id,
             "SUCCESS",
-            new { entity.Name, entity.IsActive },
+            new { entity.Name, entity.NameEn, entity.IsActive },
             cancellationToken);
 
-        return new ApiGroupDto(entity.Id, entity.Name, entity.Description, entity.IsActive, docCount, traceId);
+        return new ApiGroupDto(entity.Id, entity.Name, entity.Description, entity.IsActive, docCount, traceId, entity.NameEn);
     }
 
     public async Task DeleteCompanySystemAsync(
@@ -1615,10 +1663,16 @@ public sealed class MasterDataService(
                 isRegisteredProvider,
                 provDocs,
                 consDocs,
-                traceId);
+                traceId,
+                sys.NameEn);
         }).ToList();
     }
 
     private static string? NormalizeOptionalText(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string ResolveEnglishName(string primaryName, string? explicitNameEn)
+        => !string.IsNullOrWhiteSpace(explicitNameEn)
+            ? explicitNameEn.Trim()
+            : (!primaryName.Any(ch => ch is >= '\u0600' and <= '\u06FF') ? primaryName : string.Empty);
 }

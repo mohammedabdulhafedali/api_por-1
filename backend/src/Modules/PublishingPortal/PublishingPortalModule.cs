@@ -131,6 +131,44 @@ public sealed class PublishingPortalModule : IBackendModule
             .WithName("SetIntegrationConsumerVersion")
             .Produces<ConsumerVersionResponse>(StatusCodes.Status200OK);
 
+        integrationGroup.MapPost("/{integrationId:guid}/consumer-versions/{apiVersionId:guid}/activate", async (
+                Guid integrationId,
+                Guid apiVersionId,
+                HttpContext httpContext,
+                IPublishingPortalService service,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await service.ActivateConsumerVersionAsync(
+                    httpContext.User, integrationId, apiVersionId, httpContext.TraceIdentifier, cancellationToken);
+                return Results.Ok(result);
+            })
+            .WithCsrfValidation()
+            .RequireGeneralPermission(
+                PublishingPermissionCodes.VersionsUsageManage,
+                "CONSUMER_VERSION_ACTIVATE_DENIED",
+                "INTEGRATION")
+            .WithName("ActivateIntegrationConsumerVersion")
+            .Produces<ConsumerVersionResponse>(StatusCodes.Status200OK);
+
+        integrationGroup.MapPost("/{integrationId:guid}/consumer-versions/{apiVersionId:guid}/deactivate", async (
+                Guid integrationId,
+                Guid apiVersionId,
+                HttpContext httpContext,
+                IPublishingPortalService service,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await service.DeactivateConsumerVersionAsync(
+                    httpContext.User, integrationId, apiVersionId, httpContext.TraceIdentifier, cancellationToken);
+                return Results.Ok(result);
+            })
+            .WithCsrfValidation()
+            .RequireGeneralPermission(
+                PublishingPermissionCodes.VersionsUsageManage,
+                "CONSUMER_VERSION_DEACTIVATE_DENIED",
+                "INTEGRATION")
+            .WithName("DeactivateIntegrationConsumerVersion")
+            .Produces<ConsumerVersionResponse>(StatusCodes.Status200OK);
+
         // P04: External Consumer Portal (Active Session + Strict ConsumerEntityId Scoping)
         var portalGroup = endpoints.MapGroup("/portal")
             .WithTags("External Consumer Portal (P04)")

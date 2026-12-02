@@ -30,7 +30,8 @@ public sealed record UserSummaryDto(
     DateTimeOffset CreatedAt,
     IReadOnlyList<RoleSummaryDto> Roles,
     string TraceId,
-    string Username = "");
+    string Username = "",
+    string FullNameEn = "");
 
 public sealed record PagedUsersResponse(
     IReadOnlyList<UserSummaryDto> Items,
@@ -46,6 +47,9 @@ public sealed record CreateUserRequest : IValidatableObject
     [MinLength(2, ErrorMessage = "يجب ألا يقل الاسم عن حرفين / Full name must be at least 2 characters.")]
     [MaxLength(200)]
     public string FullName { get; init; } = string.Empty;
+
+    [MaxLength(200)]
+    public string? FullNameEn { get; init; }
 
     [MaxLength(100)]
     public string? Username { get; init; }
@@ -93,6 +97,9 @@ public sealed record UpdateUserRequest : IValidatableObject
     [MaxLength(200)]
     public string? FullName { get; init; }
 
+    [MaxLength(200)]
+    public string? FullNameEn { get; init; }
+
     [MaxLength(100)]
     public string? Username { get; init; }
 
@@ -111,6 +118,13 @@ public sealed record UpdateUserRequest : IValidatableObject
                 [nameof(FullName)]);
         }
 
+        if (FullNameEn is not null && FullNameEn.Trim().Length < 2)
+        {
+            yield return new ValidationResult(
+                "يجب ألا يقل الاسم الإنجليزي عن حرفين / English full name must be at least 2 characters.",
+                [nameof(FullNameEn)]);
+        }
+
         if (Username is not null && Username.Trim().Length < 2)
         {
             yield return new ValidationResult(
@@ -118,7 +132,7 @@ public sealed record UpdateUserRequest : IValidatableObject
                 [nameof(Username)]);
         }
 
-        if (FullName is null && Username is null && IsActive is null && ConsumerEntityId is null && !ClearConsumerEntity)
+        if (FullName is null && FullNameEn is null && Username is null && IsActive is null && ConsumerEntityId is null && !ClearConsumerEntity)
         {
             yield return new ValidationResult(
                 "يجب تحديد حقل واحد على الأقل للتعديل / At least one updatable field is required.",

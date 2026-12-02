@@ -107,6 +107,35 @@ export interface WorkflowInboxResponse {
   traceId?: string;
 }
 
+export interface IntegrationWorkflowRunItem {
+  runId: string;
+  targetKind: 'DOCUMENT_REVISION' | 'CHANGE_REQUEST' | string;
+  targetId: string;
+  targetLabelAr: string;
+  targetLabelEn: string;
+  versionLabel?: string | null;
+  revisionNumber?: number | null;
+  routeId: string;
+  routeName: string;
+  status: string;
+  submittedBy: string;
+  submittedByName: string;
+  startedAt: string;
+  endedAt?: string | null;
+  completedStagesCount: number;
+  totalStagesCount: number;
+  activeStageId?: string | null;
+  activeStageName?: string | null;
+  activeStageRoleName?: string | null;
+  canCurrentUserDecide: boolean;
+}
+
+export interface IntegrationWorkflowRunsResponse {
+  integrationId: string;
+  items: IntegrationWorkflowRunItem[];
+  traceId?: string;
+}
+
 export interface WorkflowDecisionHistoryEntry {
   runId: string;
   stageId: string;
@@ -150,6 +179,18 @@ export async function getWorkflowInbox(lang: AppLanguage): Promise<WorkflowInbox
     headers: { 'Accept-Language': lang },
   });
   return ensureOk<WorkflowInboxResponse>(res, lang);
+}
+
+export async function getIntegrationWorkflowRuns(
+  integrationId: string,
+  lang: AppLanguage
+): Promise<IntegrationWorkflowRunsResponse> {
+  const res = await fetch(`/api/v1/integrations/${integrationId}/workflows`, {
+    method: 'GET',
+    credentials: 'include',
+    headers: { 'Accept-Language': lang },
+  });
+  return ensureOk<IntegrationWorkflowRunsResponse>(res, lang);
 }
 
 export async function getWorkflowRunDetails(runId: string, lang: AppLanguage): Promise<WorkflowRunDetails> {

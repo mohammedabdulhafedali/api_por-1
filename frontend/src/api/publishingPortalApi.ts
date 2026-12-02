@@ -47,6 +47,17 @@ export interface ConsumerVersionUsageItem {
   assignedByName: string;
 }
 
+export interface EligibleConsumerVersionItem {
+  apiVersionId: string;
+  versionLabel: string;
+  latestPublishedRevisionNumber: number;
+  latestPublishedAt: string;
+  isActive: boolean;
+  activeUsageId?: string | null;
+  validFrom?: string | null;
+  assignedByName?: string | null;
+}
+
 export interface IntegrationPublicationsResponse {
   integrationId: string;
   documentId: string;
@@ -54,6 +65,7 @@ export interface IntegrationPublicationsResponse {
   publicationOption: string;
   publications: PublicationItem[];
   activeConsumerVersion?: ConsumerVersionUsageItem | null;
+  activeConsumerVersions?: ConsumerVersionUsageItem[];
   canCreatePublication: boolean;
   canWithdrawPublication: boolean;
   canManageConsumerVersion: boolean;
@@ -63,6 +75,8 @@ export interface IntegrationPublicationsResponse {
 export interface ConsumerVersionResponse {
   integrationId: string;
   activeUsage?: ConsumerVersionUsageItem | null;
+  activeUsages?: ConsumerVersionUsageItem[];
+  publishedVersions?: EligibleConsumerVersionItem[];
   history: ConsumerVersionUsageItem[];
   canManage: boolean;
   traceId: string;
@@ -76,6 +90,7 @@ export interface PortalIntegrationItem {
   providerName: string;
   apiGroupName: string;
   activeConsumerVersionLabel?: string | null;
+  activeConsumerVersionLabels?: string[];
   latestPublicationId: string;
   latestPublicationVersionLabel: string;
   latestPublicationRevisionNumber: number;
@@ -177,6 +192,46 @@ export async function setIntegrationConsumerVersion(
     },
     body: JSON.stringify({ apiVersionId }),
   });
+  return ensureOk<ConsumerVersionResponse>(res, lang);
+}
+
+export async function activateIntegrationConsumerVersion(
+  integrationId: string,
+  apiVersionId: string,
+  lang: AppLanguage
+): Promise<ConsumerVersionResponse> {
+  const csrf = await fetchCsrfToken(lang);
+  const res = await fetch(
+    `/api/v1/integrations/${integrationId}/consumer-versions/${apiVersionId}/activate`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        [csrf.headerName]: csrf.token,
+        'Accept-Language': lang,
+      },
+    }
+  );
+  return ensureOk<ConsumerVersionResponse>(res, lang);
+}
+
+export async function deactivateIntegrationConsumerVersion(
+  integrationId: string,
+  apiVersionId: string,
+  lang: AppLanguage
+): Promise<ConsumerVersionResponse> {
+  const csrf = await fetchCsrfToken(lang);
+  const res = await fetch(
+    `/api/v1/integrations/${integrationId}/consumer-versions/${apiVersionId}/deactivate`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        [csrf.headerName]: csrf.token,
+        'Accept-Language': lang,
+      },
+    }
+  );
   return ensureOk<ConsumerVersionResponse>(res, lang);
 }
 

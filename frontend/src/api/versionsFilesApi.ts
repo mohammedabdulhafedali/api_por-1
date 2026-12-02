@@ -498,9 +498,11 @@ export async function getRevisionFilePreview(
 export async function fetchRevisionFileRawBuffer(
   revisionId: string,
   fileId: string,
-  lang: AppLanguage
+  lang: AppLanguage,
+  raw = false
 ): Promise<ArrayBuffer> {
-  const res = await fetch(`/api/v1/revisions/${revisionId}/files/${fileId}/preview-raw`, {
+  const qs = raw ? '?raw=true' : '';
+  const res = await fetch(`/api/v1/revisions/${revisionId}/files/${fileId}/preview-raw${qs}`, {
     method: 'GET',
     credentials: 'include',
     headers: { 'Accept-Language': lang },
@@ -531,31 +533,54 @@ export function getWordDerivativeDownloadUrl(revisionId: string, fileId: string)
 
 export interface GovernanceDocumentControlDto {
   providerName: string;
+  providerNameEn?: string;
   apiName: string;
+  apiNameEn?: string;
   consumerName: string;
+  consumerNameEn?: string;
   apiGroupName: string;
+  apiGroupNameEn?: string;
   apiVersionLabel: string;
   revisionNumber: number;
   documentStatus: string;
   statusDate: string;
   ownerName: string;
+  ownerNameEn?: string;
   ownerEmail: string;
   lastReviewedAt?: string | null;
 }
 
 export interface GovernanceDeliverableItemDto {
   deliverableType: string;
+  deliverableTypeEn?: string;
   fileName: string;
   sizeBytes: number;
   uploadedByName: string;
+  uploadedByNameEn?: string;
   uploadedAt: string;
+  scanStatus?: string;
+  catalogCode?: string;
+}
+
+export interface GovernanceDeliveryPackageRowDto {
+  catalogCode: string;
+  deliverableAr: string;
+  deliverableEn: string;
+  requirementMode: string;
+  applicabilityAr: string;
+  applicabilityEn: string;
+  fileReferenceAr: string;
+  fileReferenceEn: string;
 }
 
 export interface GovernanceApprovalStageDto {
   position: number;
   stageName: string;
+  stageNameEn?: string;
   roleName: string;
+  roleNameEn?: string;
   approverName?: string | null;
+  approverNameEn?: string | null;
   approverEmail?: string | null;
   status: string;
   decidedAt?: string | null;
@@ -566,6 +591,7 @@ export interface GovernancePublicationDetailsDto {
   isPublished: boolean;
   publicationState: string;
   publisherName?: string | null;
+  publisherNameEn?: string | null;
   publisherEmail?: string | null;
   publishedAt?: string | null;
   isActiveConsumerVersion: boolean;
@@ -576,21 +602,26 @@ export interface GovernanceChangeLogItemDto {
   apiVersionLabel: string;
   date: string;
   changeTypeName: string;
+  changeTypeNameEn?: string;
   summary: string;
   consumerImpact?: string | null;
   status: string;
   requestedByName: string;
+  requestedByNameEn?: string;
   approvedByName?: string | null;
+  approvedByNameEn?: string | null;
 }
 
 export interface GovernanceCertificateDto {
   revisionId: string;
   integrationId: string;
   apiName: string;
+  apiNameEn?: string;
   effectiveStatus: string;
   generatedAt: string;
   documentControl: GovernanceDocumentControlDto;
   deliverables: GovernanceDeliverableItemDto[];
+  requiredDeliveryPackage?: GovernanceDeliveryPackageRowDto[] | null;
   approvalMatrix: GovernanceApprovalStageDto[];
   publicationDetails: GovernancePublicationDetailsDto;
   changeLog: GovernanceChangeLogItemDto[];

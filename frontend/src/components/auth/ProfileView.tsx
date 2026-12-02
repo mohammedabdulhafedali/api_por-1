@@ -19,10 +19,12 @@ const COPY = {
     backBtn: 'العودة',
     submitBtn: 'حفظ',
     cancelBtn: 'إلغاء',
-    fullNameLabel: 'الاسم الكامل',
+    fullNameLabel: 'الاسم الكامل (عربي)',
+    fullNameEnLabel: 'الاسم الكامل (إنجليزي)',
     usernameLabel: 'اسم المستخدم',
     emailLabel: 'البريد الإلكتروني',
-    requiredFullName: 'يرجى إدخال الاسم الكامل (حرفان على الأقل).',
+    requiredFullName: 'يرجى إدخال الاسم الكامل بالعربية (حرفان على الأقل).',
+    requiredFullNameEn: 'يرجى إدخال الاسم الكامل بالإنجليزية (حرفان على الأقل).',
     requiredUsername: 'يرجى إدخال اسم المستخدم (حرفان على الأقل).',
     requiredEmail: 'يرجى إدخال البريد الإلكتروني.',
     errorTitle: 'تعذر تحديث البيانات',
@@ -37,10 +39,12 @@ const COPY = {
     backBtn: 'Back',
     submitBtn: 'Save',
     cancelBtn: 'Cancel',
-    fullNameLabel: 'Full Name',
+    fullNameLabel: 'Full Name (Arabic)',
+    fullNameEnLabel: 'Full Name (English)',
     usernameLabel: 'Username',
     emailLabel: 'Email Address',
-    requiredFullName: 'Full name is required (at least 2 characters).',
+    requiredFullName: 'Arabic full name is required (at least 2 characters).',
+    requiredFullNameEn: 'English full name is required (at least 2 characters).',
     requiredUsername: 'Username is required (at least 2 characters).',
     requiredEmail: 'Email address is required.',
     errorTitle: 'Profile Update Failed',
@@ -58,6 +62,7 @@ export function ProfileView({
   onProfileUpdated,
 }: ProfileViewProps) {
   const [fullName, setFullName] = useState(user.fullName);
+  const [fullNameEn, setFullNameEn] = useState(user.fullNameEn ?? '');
   const [username, setUsername] = useState(user.username ?? '');
   const [email, setEmail] = useState(user.email);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -68,6 +73,7 @@ export function ProfileView({
   } | null>(null);
 
   const fullNameRef = useRef<HTMLInputElement | null>(null);
+  const fullNameEnRef = useRef<HTMLInputElement | null>(null);
   const usernameRef = useRef<HTMLInputElement | null>(null);
   const emailRef = useRef<HTMLInputElement | null>(null);
 
@@ -77,6 +83,7 @@ export function ProfileView({
   const handleSubmit = async () => {
     const nextErrors: Record<string, string> = {};
     if (fullName.trim().length < 2) nextErrors.fullName = copy.requiredFullName;
+    if (fullNameEn.trim().length < 2) nextErrors.fullNameEn = copy.requiredFullNameEn;
     if (username.trim().length < 2) nextErrors.username = copy.requiredUsername;
     if (!email.trim()) nextErrors.email = copy.requiredEmail;
 
@@ -91,7 +98,7 @@ export function ProfileView({
     }
 
     try {
-      const updated = await updateOwnProfile({ fullName, username, email }, lang);
+      const updated = await updateOwnProfile({ fullName, fullNameEn, username, email }, lang);
       setErrors({});
       onProfileUpdated(updated);
       setModal({
@@ -120,6 +127,8 @@ export function ProfileView({
       onBack();
     } else if (errors.fullName) {
       fullNameRef.current?.focus();
+    } else if (errors.fullNameEn) {
+      fullNameEnRef.current?.focus();
     } else if (errors.username) {
       usernameRef.current?.focus();
     } else if (errors.email) {
@@ -157,6 +166,26 @@ export function ProfileView({
               onChange={(e) => {
                 setFullName(e.target.value);
                 setErrors((prev) => ({ ...prev, fullName: '' }));
+              }}
+            />
+          </FormField>
+
+          <FormField
+            id="profile-fullname-en"
+            label={copy.fullNameEnLabel}
+            required
+            error={errors.fullNameEn}
+          >
+            <TextInput
+              ref={fullNameEnRef}
+              id="profile-fullname-en"
+              ltrCode
+              placeholder="e.g. Mohammed Al-Maqtari"
+              value={fullNameEn}
+              hasError={Boolean(errors.fullNameEn)}
+              onChange={(e) => {
+                setFullNameEn(e.target.value);
+                setErrors((prev) => ({ ...prev, fullNameEn: '' }));
               }}
             />
           </FormField>

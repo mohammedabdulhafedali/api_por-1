@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiProblemError, BlockingDependencyGroup } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup, pickLocalized } from '../../api/authApi';
 import {
   ApiGroupItem,
   CompanySystemItem,
@@ -213,10 +213,12 @@ export function CompanySystemsPage({
   const [loadError, setLoadError] = useState<{ message: string; traceId?: string } | null>(null);
 
   const [formName, setFormName] = useState('');
+  const [formNameEn, setFormNameEn] = useState('');
   const [formDesc, setFormDesc] = useState('');
   const [hadInitialDesc, setHadInitialDesc] = useState(false);
   const [formActive, setFormActive] = useState(true);
   const [nameError, setNameError] = useState('');
+  const [nameEnError, setNameEnError] = useState('');
   const [modal, setModal] = useState<ModalState | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -298,8 +300,16 @@ export function CompanySystemsPage({
   };
 
   const handleSaveForm = async () => {
+    let invalid = false;
     if (formName.trim().length < 2) {
       setNameError(copy.requiredNameError);
+      invalid = true;
+    }
+    if (formNameEn.trim().length < 2) {
+      setNameEnError(lang === 'ar' ? 'يرجى إدخال الاسم بالإنجليزية (حرفان على الأقل).' : 'English name is required (at least 2 characters).');
+      invalid = true;
+    }
+    if (invalid) {
       setModal({
         variant: 'error',
         title: copy.validationTitle,
@@ -312,7 +322,7 @@ export function CompanySystemsPage({
       if (tab === 'systems') {
         if (mode === 'create') {
           await createCompanySystem(
-            { name: formName.trim(), description: formDesc.trim() || null },
+            { name: formName.trim(), nameEn: formNameEn.trim(), description: formDesc.trim() || null },
             lang
           );
         } else if (editingId) {
@@ -320,6 +330,7 @@ export function CompanySystemsPage({
             editingId,
             {
               name: formName.trim(),
+              nameEn: formNameEn.trim(),
               description: formDesc.trim() || null,
               clearDescription: !formDesc.trim() && hadInitialDesc,
               isActive: formActive,
@@ -330,16 +341,14 @@ export function CompanySystemsPage({
       } else {
         if (mode === 'create') {
           await createApiGroup(
-            { name: formName.trim(), description: formDesc.trim() || null },
+            { name: formName.trim(), nameEn: formNameEn.trim(), description: formDesc.trim() || null },
             lang
           );
         } else if (editingId) {
           await updateApiGroup(
             editingId,
             {
-              name: formName.trim(),
-              description: formDesc.trim() || null,
-              clearDescription: !formDesc.trim() && hadInitialDesc,
+              nameEn: formNameEn.trim(),
               isActive: formActive,
             },
             lang
@@ -362,7 +371,20 @@ export function CompanySystemsPage({
 
   const systemColumns: DataTableColumn<CompanySystemItem>[] = useMemo(
     () => [
-      { key: 'name', header: copy.colName, render: (row) => <strong>{row.name}</strong> },
+      {
+        key: 'name',
+        header: copy.colName,
+        render: (row) => (
+          <div>
+            <strong>{pickLocalized(lang, row.name, row.nameEn)}</strong>
+            {row.nameEn && row.nameEn !== row.name && (
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                {lang === 'ar' ? row.nameEn : row.name}
+              </div>
+            )}
+          </div>
+        ),
+      },
       {
         key: 'description',
         header: copy.colDesc,
@@ -396,10 +418,12 @@ export function CompanySystemsPage({
                     onClick={() => {
                       setEditingId(row.id);
                       setFormName(row.name);
+                      setFormNameEn(row.nameEn ?? '');
                       setFormDesc(row.description ?? '');
                       setHadInitialDesc(Boolean(row.description));
                       setFormActive(row.isActive);
                       setNameError('');
+                      setNameEnError('');
                       setMode('edit');
                     }}
                   />
@@ -463,7 +487,20 @@ export function CompanySystemsPage({
 
   const groupColumns: DataTableColumn<ApiGroupItem>[] = useMemo(
     () => [
-      { key: 'name', header: copy.colName, render: (row) => <strong>{row.name}</strong> },
+      {
+        key: 'name',
+        header: copy.colName,
+        render: (row) => (
+          <div>
+            <strong>{pickLocalized(lang, row.name, row.nameEn)}</strong>
+            {row.nameEn && row.nameEn !== row.name && (
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                {lang === 'ar' ? row.nameEn : row.name}
+              </div>
+            )}
+          </div>
+        ),
+      },
       {
         key: 'description',
         header: copy.colDesc,
@@ -491,6 +528,21 @@ export function CompanySystemsPage({
             <div className="row-actions">
               {canEditGrp && (
                 <>
+                  <RowActionButton
+                    icon="edit"
+                    label={copy.editBtn}
+                    onClick={() => {
+                      setEditingId(row.id);
+                      setFormName(row.name);
+                      setFormNameEn(row.nameEn ?? '');
+                      setFormDesc(row.description ?? '');
+                      setHadInitialDesc(Boolean(row.description));
+                      setFormActive(row.isActive);
+                      setNameError('');
+                      setNameEnError('');
+                      setMode('edit');
+                    }}
+                  />
                   <RowActionButton
                     icon="power"
                     label={row.isActive ? copy.deactivateBtn : copy.activateBtn}
@@ -565,10 +617,12 @@ export function CompanySystemsPage({
               onClick={() => {
                 setEditingId(null);
                 setFormName('');
+                setFormNameEn('');
                 setFormDesc('');
                 setHadInitialDesc(false);
                 setFormActive(true);
                 setNameError('');
+                setNameEnError('');
                 setMode('create');
               }}
             >
@@ -654,15 +708,39 @@ export function CompanySystemsPage({
           onSubmit={() => void handleSaveForm()}
         >
           <div className="form-grid-2">
-            <FormField id="m01-name" label={copy.nameLabel} required error={nameError}>
+            <FormField
+              id="m01-name"
+              label={lang === 'ar' ? 'الاسم (عربي)' : 'Name (Arabic)'}
+              required
+              error={nameError}
+            >
               <TextInput
                 ref={nameInputRef}
                 id="m01-name"
                 value={formName}
+                disabled={tab === 'api-groups' && mode === 'edit'}
                 hasError={Boolean(nameError)}
                 onChange={(e) => {
                   setFormName(e.target.value);
                   setNameError('');
+                }}
+              />
+            </FormField>
+
+            <FormField
+              id="m01-name-en"
+              label={lang === 'ar' ? 'الاسم (إنجليزي)' : 'Name (English)'}
+              required
+              error={nameEnError}
+            >
+              <TextInput
+                id="m01-name-en"
+                ltrCode
+                value={formNameEn}
+                hasError={Boolean(nameEnError)}
+                onChange={(e) => {
+                  setFormNameEn(e.target.value);
+                  setNameEnError('');
                 }}
               />
             </FormField>

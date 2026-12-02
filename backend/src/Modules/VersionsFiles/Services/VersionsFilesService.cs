@@ -126,6 +126,7 @@ public interface IVersionsFilesService
         ClaimsPrincipal actorPrincipal,
         Guid revisionId,
         Guid revisionFileId,
+        bool applyGovernance = true,
         CancellationToken cancellationToken = default);
 
     Task<WordDerivativeRecordDto> GenerateWordDerivativeAsync(
@@ -168,6 +169,8 @@ public sealed class VersionsFilesService(
     IFileSecurityScanner fileScanner,
     FileUploadContentValidator contentValidator,
     IWordGovernanceDerivativeService wordDerivativeService,
+    IGovernanceCertificateService governanceCertificateService,
+    IGovernanceCertificateDocxGenerator governanceCertificateDocxGenerator,
     IWorkflowRunStarter workflowRunStarter,
     IOptions<FileStorageOptions> storageOptions) : IVersionsFilesService
 {
@@ -201,8 +204,11 @@ public sealed class VersionsFilesService(
 
         var hasGeneralVersionCreate = await serverAuthorization.HasGeneralPermissionAsync(
             actorPrincipal, "versions.create", cancellationToken);
+        var hasGeneralVersionArchive = await serverAuthorization.HasGeneralPermissionAsync(
+            actorPrincipal, "versions.archive", cancellationToken);
         var hasDocVersionCreate = access.EffectivePermissions.TryGetValue(DocumentPermissionCatalog.VersionCreate, out var vc) && vc.Allowed;
-        var hasDocVersionManage = access.EffectivePermissions.TryGetValue(DocumentPermissionCatalog.VersionManage, out var vm) && vm.Allowed;
+        var hasDocVersionManage = (access.EffectivePermissions.TryGetValue(DocumentPermissionCatalog.VersionArchive, out var va) && va.Allowed)
+            || (access.EffectivePermissions.TryGetValue(DocumentPermissionCatalog.VersionManage, out var vm) && vm.Allowed);
         var notArchived = !string.Equals(access.Document.State, "ARCHIVED", StringComparison.OrdinalIgnoreCase);
 
         var canCreateInitialVersionDirectly =
@@ -221,7 +227,7 @@ public sealed class VersionsFilesService(
             IsCurrentUserAssignedDeveloper: isAssignedDev,
             Versions: versions,
             TraceId: traceId,
-            CanArchiveVersion: hasGeneralVersionCreate && hasDocVersionManage && notArchived);
+            CanArchiveVersion: hasGeneralVersionArchive && hasDocVersionManage && notArchived);
     }
 
     public async Task<ApiVersionDto> CreateApiVersionAsync(
@@ -549,7 +555,7 @@ public sealed class VersionsFilesService(
         var (access, integration) = await documentAuthorization.RequireIntegrationDocumentPermissionAsync(
             actorPrincipal,
             version.IntegrationId,
-            DocumentPermissionCatalog.VersionManage,
+            DocumentPermissionCatalog.VersionArchive,
             "API_VERSION_ARCHIVE_DENIED",
             cancellationToken);
 
@@ -2219,6 +2225,7 @@ public sealed class VersionsFilesService(
         ClaimsPrincipal actorPrincipal,
         Guid revisionId,
         Guid revisionFileId,
+        bool applyGovernance = true,
         CancellationToken cancellationToken = default)
     {
         var (access, integration, _, _) = await ResolveAuthorizedRevisionAsync(
@@ -2253,17 +2260,35 @@ public sealed class VersionsFilesService(
             fileObject.Sha256,
             cancellationToken);
 
+        Stream resultStream = stream;
+        if (applyGovernance && revFile.OriginalName.EndsWith(".docx", StringComparison.OrdinalIgnoreCase))
+        {
+            var certificate = await governanceCertificateService.GetCertificateAsync(
+                actorPrincipal,
+                revisionId,
+                cancellationToken);
+
+            await using (stream)
+            {
+                var mergedBytes = governanceCertificateDocxGenerator.MergeIntoExistingDocx(
+                    stream,
+                    certificate,
+                    isArabic: false);
+                resultStream = new MemoryStream(mergedBytes);
+            }
+        }
+
         await serverAuthorization.WriteAuditEventAsync(
             access.Actor.Id,
             "REVISION_FILE_PREVIEW_STREAMED",
             "REVISION_FILE",
             revFile.Id,
             "ALLOWED",
-            new { integrationId = integration.Id, revisionId, revFile.OriginalName },
+            new { integrationId = integration.Id, revisionId, revFile.OriginalName, applyGovernance },
             cancellationToken);
 
         var contentType = string.IsNullOrWhiteSpace(fileObject.MediaType) ? "application/octet-stream" : fileObject.MediaType;
-        return (stream, revFile.OriginalName, contentType, fileObject.Sha256);
+        return (resultStream, revFile.OriginalName, contentType, fileObject.Sha256);
     }
 
     public async Task<(byte[] ZipBytes, string FileName)> DownloadRevisionPackageZipAsync(

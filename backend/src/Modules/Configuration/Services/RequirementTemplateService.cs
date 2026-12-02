@@ -94,7 +94,8 @@ public sealed class RequirementTemplateService(
             ft.DisplayName,
             extMap.GetValueOrDefault(ft.Id, []),
             ft.MaxSizeBytes,
-            ft.IsActive)).ToList();
+            ft.IsActive,
+            ft.DisplayNameEn)).ToList();
     }
 
     public async Task<PagedResult<FileRequirementTemplateDto>> GetRequirementTemplatesAsync(
@@ -109,7 +110,7 @@ public sealed class RequirementTemplateService(
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim().ToLowerInvariant();
-            query = query.Where(t => t.Name.ToLower().Contains(term));
+            query = query.Where(t => t.Name.ToLower().Contains(term) || t.NameEn.ToLower().Contains(term));
         }
         if (isActive is not null)
         {
@@ -238,6 +239,9 @@ public sealed class RequirementTemplateService(
         {
             Id = Guid.NewGuid(),
             Name = trimmedName,
+            NameEn = !string.IsNullOrWhiteSpace(request.NameEn)
+                ? request.NameEn.Trim()
+                : (!trimmedName.Any(ch => ch is >= '\u0600' and <= '\u06FF') ? trimmedName : string.Empty),
             IsActive = true
         };
 
@@ -340,6 +344,11 @@ public sealed class RequirementTemplateService(
                     messageEn: "Another file requirement template with this name already exists.");
             }
             template.Name = trimmedName;
+        }
+
+        if (request.NameEn is not null)
+        {
+            template.NameEn = request.NameEn.Trim();
         }
 
         List<ValidatedRuleSpec>? validatedRules = null;
@@ -614,7 +623,8 @@ public sealed class RequirementTemplateService(
                     x.Rule.RequirementMode,
                     x.Rule.MinCount,
                     x.Rule.MaxCount,
-                    x.Rule.ConditionSpecJson)).ToList());
+                    x.Rule.ConditionSpecJson,
+                    x.FileType.DisplayNameEn)).ToList());
 
         var docCounts = await dbContext.ApiDocuments.AsNoTracking()
             .Where(d => templateIds.Contains(d.RequirementTemplateId))
@@ -630,7 +640,8 @@ public sealed class RequirementTemplateService(
             docCounts.GetValueOrDefault(t.Id, 0),
             SnapshotCount: 0,
             LatestSnapshotAt: null,
-            TraceId: traceId)).ToList();
+            TraceId: traceId,
+            NameEn: t.NameEn)).ToList();
     }
 }
 

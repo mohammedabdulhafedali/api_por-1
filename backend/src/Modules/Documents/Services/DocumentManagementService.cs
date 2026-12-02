@@ -91,19 +91,19 @@ public sealed class DocumentManagementService(
             join cs in dbContext.CompanySystems.AsNoTracking() on ip.CompanySystemId equals cs.Id
             where ip.IsActive && cs.IsActive
             orderby cs.Name
-            select new LookupOptionDto(cs.Id, cs.Name, cs.Description))
+            select new LookupOptionDto(cs.Id, cs.Name, cs.Description, cs.NameEn, cs.Description))
             .ToListAsync(cancellationToken);
 
         var externalProviders = await dbContext.ExternalProviderSystems.AsNoTracking()
             .Where(ep => ep.IsActive)
             .OrderBy(ep => ep.Name)
-            .Select(ep => new LookupOptionDto(ep.Id, ep.Name, ep.Description))
+            .Select(ep => new LookupOptionDto(ep.Id, ep.Name, ep.Description, ep.NameEn, ep.Description))
             .ToListAsync(cancellationToken);
 
         var companyConsumers = await dbContext.CompanySystems.AsNoTracking()
             .Where(cs => cs.IsActive)
             .OrderBy(cs => cs.Name)
-            .Select(cs => new LookupOptionDto(cs.Id, cs.Name, cs.Description))
+            .Select(cs => new LookupOptionDto(cs.Id, cs.Name, cs.Description, cs.NameEn, cs.Description))
             .ToListAsync(cancellationToken);
 
         var consumerEntities = await (
@@ -111,19 +111,19 @@ public sealed class DocumentManagementService(
             join cc in dbContext.ConsumerCategories.AsNoTracking() on ce.CategoryId equals cc.Id
             where ce.IsActive && cc.IsActive
             orderby ce.Name
-            select new LookupOptionDto(ce.Id, ce.Name, cc.Name))
+            select new LookupOptionDto(ce.Id, ce.Name, cc.Name, ce.NameEn, cc.NameEn))
             .ToListAsync(cancellationToken);
 
         var apiGroups = await dbContext.ApiGroups.AsNoTracking()
             .Where(ag => ag.IsActive)
             .OrderBy(ag => ag.Name)
-            .Select(ag => new LookupOptionDto(ag.Id, ag.Name, ag.Description))
+            .Select(ag => new LookupOptionDto(ag.Id, ag.Name, ag.Description, ag.NameEn, ag.Description))
             .ToListAsync(cancellationToken);
 
         var templates = await dbContext.FileRequirementTemplates.AsNoTracking()
             .Where(rt => rt.IsActive)
             .OrderBy(rt => rt.Name)
-            .Select(rt => new LookupOptionDto(rt.Id, rt.Name, null))
+            .Select(rt => new LookupOptionDto(rt.Id, rt.Name, null, rt.NameEn, null))
             .ToListAsync(cancellationToken);
 
         var routeIdsWithStages = await dbContext.ApprovalRouteStages.AsNoTracking()
@@ -134,19 +134,19 @@ public sealed class DocumentManagementService(
         var routes = await dbContext.ApprovalRoutes.AsNoTracking()
             .Where(r => r.IsActive && routeIdsWithStages.Contains(r.Id))
             .OrderBy(r => r.Name)
-            .Select(r => new LookupOptionDto(r.Id, r.Name, null))
+            .Select(r => new LookupOptionDto(r.Id, r.Name, null, r.NameEn, null))
             .ToListAsync(cancellationToken);
 
         var policies = await dbContext.ChangePolicies.AsNoTracking()
             .Where(cp => cp.IsActive)
             .OrderBy(cp => cp.Name)
-            .Select(cp => new LookupOptionDto(cp.Id, cp.Name, null))
+            .Select(cp => new LookupOptionDto(cp.Id, cp.Name, null, cp.NameEn, null))
             .ToListAsync(cancellationToken);
 
         var activeUsers = await dbContext.Users.AsNoTracking()
             .Where(u => u.IsActive)
             .OrderBy(u => u.FullName)
-            .Select(u => new LookupOptionDto(u.Id, u.FullName, u.Email))
+            .Select(u => new LookupOptionDto(u.Id, u.FullName, u.Email, u.FullNameEn, u.Email))
             .ToListAsync(cancellationToken);
 
         return new DocumentLookupsResponse(
@@ -207,9 +207,13 @@ public sealed class DocumentManagementService(
             var term = search.Trim().ToLowerInvariant();
             dtos = dtos.Where(d =>
                 d.DerivedTitle.ToLowerInvariant().Contains(term) ||
+                d.DerivedTitleEn.ToLowerInvariant().Contains(term) ||
                 d.ApiGroupName.ToLowerInvariant().Contains(term) ||
+                d.ApiGroupNameEn.ToLowerInvariant().Contains(term) ||
                 d.ProviderName.ToLowerInvariant().Contains(term) ||
+                d.ProviderNameEn.ToLowerInvariant().Contains(term) ||
                 d.ConsumerName.ToLowerInvariant().Contains(term) ||
+                d.ConsumerNameEn.ToLowerInvariant().Contains(term) ||
                 (d.IntegrationReferenceCode?.ToLowerInvariant().Contains(term) ?? false)).ToList();
         }
 
@@ -1008,19 +1012,19 @@ public sealed class DocumentManagementService(
         var creatorIds = documents.Select(d => d.CreatedBy).Distinct().ToList();
 
         var compMap = compIds.Count == 0
-            ? new Dictionary<Guid, string>()
-            : await dbContext.CompanySystems.AsNoTracking().Where(c => compIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
+            ? new Dictionary<Guid, (string Ar, string En)>()
+            : await dbContext.CompanySystems.AsNoTracking().Where(c => compIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => (Ar: c.Name, En: string.IsNullOrWhiteSpace(c.NameEn) ? c.Name : c.NameEn), cancellationToken);
         var extMap = extProvIds.Count == 0
-            ? new Dictionary<Guid, string>()
-            : await dbContext.ExternalProviderSystems.AsNoTracking().Where(e => extProvIds.Contains(e.Id)).ToDictionaryAsync(e => e.Id, e => e.Name, cancellationToken);
+            ? new Dictionary<Guid, (string Ar, string En)>()
+            : await dbContext.ExternalProviderSystems.AsNoTracking().Where(e => extProvIds.Contains(e.Id)).ToDictionaryAsync(e => e.Id, e => (Ar: e.Name, En: string.IsNullOrWhiteSpace(e.NameEn) ? e.Name : e.NameEn), cancellationToken);
         var consMap = consEntIds.Count == 0
-            ? new Dictionary<Guid, string>()
-            : await dbContext.ConsumerEntities.AsNoTracking().Where(c => consEntIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
+            ? new Dictionary<Guid, (string Ar, string En)>()
+            : await dbContext.ConsumerEntities.AsNoTracking().Where(c => consEntIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, e => (Ar: e.Name, En: string.IsNullOrWhiteSpace(e.NameEn) ? e.Name : e.NameEn), cancellationToken);
 
-        var groupMap = await dbContext.ApiGroups.AsNoTracking().Where(g => groupIds.Contains(g.Id)).ToDictionaryAsync(g => g.Id, g => g.Name, cancellationToken);
-        var tplMap = await dbContext.FileRequirementTemplates.AsNoTracking().Where(t => tplIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Name, cancellationToken);
-        var routeMap = await dbContext.ApprovalRoutes.AsNoTracking().Where(r => routeIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.Name, cancellationToken);
-        var policyMap = await dbContext.ChangePolicies.AsNoTracking().Where(p => policyIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name, cancellationToken);
+        var groupMap = await dbContext.ApiGroups.AsNoTracking().Where(g => groupIds.Contains(g.Id)).ToDictionaryAsync(g => g.Id, g => (Ar: g.Name, En: string.IsNullOrWhiteSpace(g.NameEn) ? g.Name : g.NameEn), cancellationToken);
+        var tplMap = await dbContext.FileRequirementTemplates.AsNoTracking().Where(t => tplIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => (Ar: t.Name, En: string.IsNullOrWhiteSpace(t.NameEn) ? t.Name : t.NameEn), cancellationToken);
+        var routeMap = await dbContext.ApprovalRoutes.AsNoTracking().Where(r => routeIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => (Ar: r.Name, En: string.IsNullOrWhiteSpace(r.NameEn) ? r.Name : r.NameEn), cancellationToken);
+        var policyMap = await dbContext.ChangePolicies.AsNoTracking().Where(p => policyIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => (Ar: p.Name, En: string.IsNullOrWhiteSpace(p.NameEn) ? p.Name : p.NameEn), cancellationToken);
 
         var integrationMap = await dbContext.Integrations.AsNoTracking()
             .Where(i => docIds.Contains(i.DocumentId))
@@ -1031,7 +1035,7 @@ public sealed class DocumentManagementService(
             join u in dbContext.Users.AsNoTracking() on dd.UserId equals u.Id
             where docIds.Contains(dd.DocumentId)
             orderby u.FullName
-            select new { dd.DocumentId, Dev = new AssignedDeveloperDto(u.Id, u.FullName, u.Email, u.IsActive) })
+            select new { dd.DocumentId, Dev = new AssignedDeveloperDto(u.Id, u.FullName, u.Email, u.IsActive, u.FullNameEn) })
             .ToListAsync(cancellationToken);
 
         var devsByDoc = devRows
@@ -1040,21 +1044,27 @@ public sealed class DocumentManagementService(
 
         var creatorMap = await dbContext.Users.AsNoTracking()
             .Where(u => creatorIds.Contains(u.Id))
-            .ToDictionaryAsync(u => u.Id, u => u.FullName, cancellationToken);
+            .ToDictionaryAsync(u => u.Id, u => (Ar: u.FullName, En: string.IsNullOrWhiteSpace(u.FullNameEn) ? u.FullName : u.FullNameEn), cancellationToken);
 
         return documents.Select(d =>
         {
-            var providerName = d.ProviderInternalSystemId.HasValue
-                ? compMap.GetValueOrDefault(d.ProviderInternalSystemId.Value, string.Empty)
-                : extMap.GetValueOrDefault(d.ProviderExternalSystemId!.Value, string.Empty);
+            (string Ar, string En) prov = d.ProviderInternalSystemId.HasValue
+                ? compMap.GetValueOrDefault(d.ProviderInternalSystemId.Value, (Ar: string.Empty, En: string.Empty))
+                : extMap.GetValueOrDefault(d.ProviderExternalSystemId!.Value, (Ar: string.Empty, En: string.Empty));
 
-            var consumerName = d.ConsumerCompanySystemId.HasValue
-                ? compMap.GetValueOrDefault(d.ConsumerCompanySystemId.Value, string.Empty)
-                : consMap.GetValueOrDefault(d.ConsumerEntityId!.Value, string.Empty);
+            (string Ar, string En) cons = d.ConsumerCompanySystemId.HasValue
+                ? compMap.GetValueOrDefault(d.ConsumerCompanySystemId.Value, (Ar: string.Empty, En: string.Empty))
+                : consMap.GetValueOrDefault(d.ConsumerEntityId!.Value, (Ar: string.Empty, En: string.Empty));
 
             // Derived document title per 01_PRD_v1.2.md (strictly server-computed from provider & consumer)
-            var derivedTitle = $"{providerName} ← {consumerName}";
+            var derivedTitle = $"{prov.Ar} ← {cons.Ar}";
+            var derivedTitleEn = $"{prov.En} → {cons.En}";
             var integration = integrationMap.GetValueOrDefault(d.Id);
+            (string Ar, string En) grp = groupMap.GetValueOrDefault(d.ApiGroupId, (Ar: string.Empty, En: string.Empty));
+            (string Ar, string En) tpl = tplMap.GetValueOrDefault(d.RequirementTemplateId, (Ar: string.Empty, En: string.Empty));
+            (string Ar, string En) rte = routeMap.GetValueOrDefault(d.ApprovalRouteId, (Ar: string.Empty, En: string.Empty));
+            (string Ar, string En) pol = policyMap.GetValueOrDefault(d.ChangePolicyId, (Ar: string.Empty, En: string.Empty));
+            (string Ar, string En) crt = creatorMap.GetValueOrDefault(d.CreatedBy, (Ar: string.Empty, En: string.Empty));
 
             IReadOnlyList<string> myPerms = accessMap.TryGetValue(d.Id, out var permsMap)
                 ? permsMap.Where(kv => kv.Value.Allowed).Select(kv => kv.Key).OrderBy(k => k, StringComparer.Ordinal).ToList()
@@ -1066,30 +1076,38 @@ public sealed class DocumentManagementService(
                 d.ProviderInternalSystemId.HasValue ? "INTERNAL" : "EXTERNAL",
                 d.ProviderInternalSystemId,
                 d.ProviderExternalSystemId,
-                providerName,
+                prov.Ar,
                 d.ConsumerCompanySystemId.HasValue ? "COMPANY_SYSTEM" : "CONSUMER_ENTITY",
                 d.ConsumerCompanySystemId,
                 d.ConsumerEntityId,
-                consumerName,
+                cons.Ar,
                 d.ApiGroupId,
-                groupMap.GetValueOrDefault(d.ApiGroupId, string.Empty),
+                grp.Ar,
                 d.RequirementTemplateId,
-                tplMap.GetValueOrDefault(d.RequirementTemplateId, string.Empty),
+                tpl.Ar,
                 d.ApprovalRouteId,
-                routeMap.GetValueOrDefault(d.ApprovalRouteId, string.Empty),
+                rte.Ar,
                 d.ChangePolicyId,
-                policyMap.GetValueOrDefault(d.ChangePolicyId, string.Empty),
+                pol.Ar,
                 d.PublicationOption,
                 d.State,
                 d.CreatedBy,
-                creatorMap.GetValueOrDefault(d.CreatedBy, string.Empty),
+                crt.Ar,
                 d.CreatedAt,
                 HasIntegration: integration is not null,
                 IntegrationId: integration?.Id,
                 IntegrationReferenceCode: integration?.ReferenceCode,
                 AssignedDevelopers: devsByDoc.GetValueOrDefault(d.Id, []),
                 MyDocumentPermissions: myPerms,
-                TraceId: traceId);
+                TraceId: traceId,
+                DerivedTitleEn: derivedTitleEn,
+                ProviderNameEn: prov.En,
+                ConsumerNameEn: cons.En,
+                ApiGroupNameEn: grp.En,
+                RequirementTemplateNameEn: tpl.En,
+                ApprovalRouteNameEn: rte.En,
+                ChangePolicyNameEn: pol.En,
+                CreatedByNameEn: crt.En);
         }).ToList();
     }
 

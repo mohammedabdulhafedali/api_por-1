@@ -31,13 +31,20 @@ interface DashboardPageProps {
   permissions?: string[];
   onSessionExpired: () => void;
   onNavigateToScreen: (navId: string) => void;
+  onOpenIntegration?: (integrationId: string) => void;
+}
+
+interface SystemLinkedEntityChip {
+  name: string;
+  integrationId: string;
+  derivedTitle: string;
 }
 
 interface SystemCardViewModel {
   id: string;
   name: string;
-  providerEntities: string[];
-  consumerEntities: string[];
+  providerEntities: SystemLinkedEntityChip[];
+  consumerEntities: SystemLinkedEntityChip[];
 }
 
 export function DashboardPage({
@@ -45,6 +52,7 @@ export function DashboardPage({
   permissions,
   onSessionExpired,
   onNavigateToScreen,
+  onOpenIntegration,
 }: DashboardPageProps) {
   const hasExplicitPerms = permissions !== undefined;
   const permSet = useMemo(
@@ -208,31 +216,41 @@ export function DashboardPage({
         .map((entry) => entry.integ);
 
       const cards: SystemCardViewModel[] = systems.map((sys) => {
-        const providersSet = new Set<string>();
-        const consumersSet = new Set<string>();
+        const providersMap = new Map<string, SystemLinkedEntityChip>();
+        const consumersMap = new Map<string, SystemLinkedEntityChip>();
 
         for (const integ of completedIntegrations) {
           if (
             integ.consumerName === sys.name &&
             integ.providerName &&
-            integ.providerName !== sys.name
+            integ.providerName !== sys.name &&
+            !providersMap.has(integ.providerName)
           ) {
-            providersSet.add(integ.providerName);
+            providersMap.set(integ.providerName, {
+              name: integ.providerName,
+              integrationId: integ.id,
+              derivedTitle: integ.derivedTitle,
+            });
           }
           if (
             integ.providerName === sys.name &&
             integ.consumerName &&
-            integ.consumerName !== sys.name
+            integ.consumerName !== sys.name &&
+            !consumersMap.has(integ.consumerName)
           ) {
-            consumersSet.add(integ.consumerName);
+            consumersMap.set(integ.consumerName, {
+              name: integ.consumerName,
+              integrationId: integ.id,
+              derivedTitle: integ.derivedTitle,
+            });
           }
         }
 
         return {
           id: sys.id,
           name: sys.name,
-          providerEntities: Array.from(providersSet),
-          consumerEntities: Array.from(consumersSet),
+          providerEntities: Array.from(providersMap.values()),
+          consumerEntities: Array.from(consumersMap.values()),
         };
       });
 
@@ -548,11 +566,23 @@ export function DashboardPage({
 
                     {!isProvidersCollapsed && (
                       <div className="ref-system-chips-wrap">
-                        {card.providerEntities.map((ent) => (
-                          <span key={ent} className="ref-entity-chip">
-                            {ent}
-                          </span>
-                        ))}
+                        {card.providerEntities.map((ent) =>
+                          onOpenIntegration && canViewIntegrations ? (
+                            <button
+                              key={`${ent.integrationId}:${ent.name}`}
+                              type="button"
+                              className="ref-entity-chip ref-entity-chip-btn"
+                              title={ent.derivedTitle}
+                              onClick={() => onOpenIntegration(ent.integrationId)}
+                            >
+                              {ent.name}
+                            </button>
+                          ) : (
+                            <span key={`${ent.integrationId}:${ent.name}`} className="ref-entity-chip">
+                              {ent.name}
+                            </span>
+                          )
+                        )}
                       </div>
                     )}
                   </div>
@@ -574,11 +604,23 @@ export function DashboardPage({
 
                     {!isConsumersCollapsed && (
                       <div className="ref-system-chips-wrap">
-                        {card.consumerEntities.map((ent) => (
-                          <span key={ent} className="ref-entity-chip">
-                            {ent}
-                          </span>
-                        ))}
+                        {card.consumerEntities.map((ent) =>
+                          onOpenIntegration && canViewIntegrations ? (
+                            <button
+                              key={`${ent.integrationId}:${ent.name}`}
+                              type="button"
+                              className="ref-entity-chip ref-entity-chip-btn"
+                              title={ent.derivedTitle}
+                              onClick={() => onOpenIntegration(ent.integrationId)}
+                            >
+                              {ent.name}
+                            </button>
+                          ) : (
+                            <span key={`${ent.integrationId}:${ent.name}`} className="ref-entity-chip">
+                              {ent.name}
+                            </span>
+                          )
+                        )}
                       </div>
                     )}
                   </div>

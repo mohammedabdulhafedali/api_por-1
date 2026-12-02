@@ -10,7 +10,9 @@ public sealed record GovernanceCertificateDto(
     IReadOnlyList<GovernanceDeliverableItemDto> Deliverables,
     IReadOnlyList<GovernanceApprovalStageDto> ApprovalMatrix,
     GovernancePublicationDetailsDto PublicationDetails,
-    IReadOnlyList<GovernanceChangeLogItemDto> ChangeLog);
+    IReadOnlyList<GovernanceChangeLogItemDto> ChangeLog,
+    string ApiNameEn = "",
+    IReadOnlyList<GovernanceDeliveryPackageRowDto>? RequiredDeliveryPackage = null);
 
 public sealed record GovernanceDocumentControlDto(
     string ProviderName,
@@ -23,14 +25,33 @@ public sealed record GovernanceDocumentControlDto(
     DateTimeOffset StatusDate,
     string OwnerName,
     string OwnerEmail,
-    DateTimeOffset? LastReviewedAt);
+    DateTimeOffset? LastReviewedAt,
+    string ProviderNameEn = "",
+    string ApiNameEn = "",
+    string ConsumerNameEn = "",
+    string ApiGroupNameEn = "",
+    string OwnerNameEn = "");
 
 public sealed record GovernanceDeliverableItemDto(
     string DeliverableType,
     string FileName,
     long SizeBytes,
     string UploadedByName,
-    DateTimeOffset UploadedAt);
+    DateTimeOffset UploadedAt,
+    string DeliverableTypeEn = "",
+    string UploadedByNameEn = "",
+    string ScanStatus = "CLEAN",
+    string CatalogCode = "");
+
+public sealed record GovernanceDeliveryPackageRowDto(
+    string CatalogCode,
+    string DeliverableAr,
+    string DeliverableEn,
+    string RequirementMode,
+    string ApplicabilityAr,
+    string ApplicabilityEn,
+    string FileReferenceAr,
+    string FileReferenceEn);
 
 public sealed record GovernanceApprovalStageDto(
     int Position,
@@ -40,7 +61,10 @@ public sealed record GovernanceApprovalStageDto(
     string? ApproverEmail,
     string Status,
     DateTimeOffset? DecidedAt,
-    string? Notes);
+    string? Notes,
+    string StageNameEn = "",
+    string RoleNameEn = "",
+    string? ApproverNameEn = null);
 
 public sealed record GovernancePublicationDetailsDto(
     bool IsPublished,
@@ -48,7 +72,8 @@ public sealed record GovernancePublicationDetailsDto(
     string? PublisherName,
     string? PublisherEmail,
     DateTimeOffset? PublishedAt,
-    bool IsActiveConsumerVersion);
+    bool IsActiveConsumerVersion,
+    string? PublisherNameEn = null);
 
 public sealed record GovernanceChangeLogItemDto(
     int? DocumentRevisionNumber,
@@ -59,4 +84,7 @@ public sealed record GovernanceChangeLogItemDto(
     string? ConsumerImpact,
     string Status,
     string RequestedByName,
-    string? ApprovedByName);
+    string? ApprovedByName,
+    string ChangeTypeNameEn = "",
+    string RequestedByNameEn = "",
+    string? ApprovedByNameEn = null);

@@ -16,6 +16,12 @@ public interface IWorkflowEngineService : IWorkflowDecisionAttachments
         string traceId,
         CancellationToken cancellationToken = default);
 
+    Task<IntegrationWorkflowRunsResponse> GetIntegrationWorkflowRunsAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid integrationId,
+        string traceId,
+        CancellationToken cancellationToken = default);
+
     Task<WorkflowRunDetailsDto> GetWorkflowRunDetailsAsync(
         ClaimsPrincipal actorPrincipal,
         Guid runId,
@@ -127,6 +133,7 @@ public sealed partial class WorkflowEngineService(
             RunId = run.Id,
             Position = s.Position,
             StageNameSnapshot = s.StageName,
+            StageNameEnSnapshot = s.StageNameEn,
             ResponsibleRoleIdSnapshot = s.ResponsibleRoleId,
             // Hybrid Parallel + Final Gate: activate all stages before the final gate in parallel;
             // keep the last stage PENDING until all parallel reviewers approve (single-stage activates immediately).
@@ -354,6 +361,169 @@ public sealed partial class WorkflowEngineService(
         return await BuildRunDetailsDtoAsync(
             actorPrincipal, context.Actor.Id, context.Run, context.Document, context.Integration,
             context.Version, context.Revision, traceId, cancellationToken);
+    }
+
+    public async Task<IntegrationWorkflowRunsResponse> GetIntegrationWorkflowRunsAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid integrationId,
+        string traceId,
+        CancellationToken cancellationToken = default)
+    {
+        var (access, integration) = await documentAuthorization.RequireIntegrationDocumentPermissionAsync(
+            actorPrincipal,
+            integrationId,
+            DocumentPermissionCatalog.View,
+            "WORKFLOW_LIST_DENIED",
+            cancellationToken);
+
+        var revRows = await (
+            from r in dbContext.DocumentRevisions.AsNoTracking()
+            join v in dbContext.ApiVersions.AsNoTracking() on r.ApiVersionId equals v.Id
+            where v.IntegrationId == integration.Id
+            select new { r.Id, r.RevisionNumber, v.VersionLabel })
+            .ToDictionaryAsync(x => x.Id, cancellationToken);
+
+        var crRows = await (
+            from cr in dbContext.ChangeRequests.AsNoTracking()
+            join ct in dbContext.ChangeTypes.AsNoTracking() on cr.ChangeTypeId equals ct.Id
+            join sr in dbContext.DocumentRevisions.AsNoTracking() on cr.SourceRevisionId equals sr.Id
+            join sv in dbContext.ApiVersions.AsNoTracking() on sr.ApiVersionId equals sv.Id
+            where cr.IntegrationId == integration.Id
+            select new { cr.Id, ChangeTypeName = ct.Name, cr.Reason, sr.RevisionNumber, sv.VersionLabel })
+            .ToDictionaryAsync(x => x.Id, cancellationToken);
+
+        if (revRows.Count == 0 && crRows.Count == 0)
+        {
+            return new IntegrationWorkflowRunsResponse(integration.Id, [], traceId);
+        }
+
+        var revIds = revRows.Keys.ToList();
+        var crIds = crRows.Keys.ToList();
+
+        var runs = await dbContext.WorkflowRuns.AsNoTracking()
+            .Where(w =>
+                (w.RevisionId.HasValue && revIds.Contains(w.RevisionId.Value)) ||
+                (w.ChangeRequestId.HasValue && crIds.Contains(w.ChangeRequestId.Value)))
+            .OrderByDescending(w => w.Status == WorkflowRunStatusValues.InProgress)
+            .ThenByDescending(w => w.StartedAt)
+            .ToListAsync(cancellationToken);
+
+        if (runs.Count == 0)
+        {
+            return new IntegrationWorkflowRunsResponse(integration.Id, [], traceId);
+        }
+
+        var routeIds = runs.Select(r => r.RouteId).Distinct().ToList();
+        var routeNames = await dbContext.ApprovalRoutes.AsNoTracking()
+            .Where(rt => routeIds.Contains(rt.Id))
+            .ToDictionaryAsync(rt => rt.Id, rt => rt.Name, cancellationToken);
+
+        var submitterIds = runs.Select(r => r.SubmittedBy).Distinct().ToList();
+        var submitterNames = await dbContext.Users.AsNoTracking()
+            .Where(u => submitterIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.FullName, cancellationToken);
+
+        var runIds = runs.Select(r => r.Id).ToList();
+        var stages = await (
+            from st in dbContext.WorkflowRunStages.AsNoTracking()
+            join rl in dbContext.Roles.AsNoTracking() on st.ResponsibleRoleIdSnapshot equals rl.Id
+            where runIds.Contains(st.RunId)
+            orderby st.Position
+            select new { st.Id, st.RunId, st.Position, st.StageNameSnapshot, st.ResponsibleRoleIdSnapshot, RoleName = rl.Name, st.Status })
+            .ToListAsync(cancellationToken);
+
+        var stagesByRun = stages.GroupBy(x => x.RunId).ToDictionary(g => g.Key, g => g.ToList());
+
+        var hasGlobalDecide = await serverAuthorization.HasGeneralPermissionAsync(
+            actorPrincipal, "workflows.decide", cancellationToken);
+        var canReviewDoc = new[]
+        {
+            DocumentPermissionCatalog.ReviewApprove,
+            DocumentPermissionCatalog.ReviewReturn,
+            DocumentPermissionCatalog.ReviewReject
+        }.Any(code => access.EffectivePermissions.TryGetValue(code, out var res) && res.Allowed);
+
+        var userActiveRoleSet = (hasGlobalDecide && canReviewDoc)
+            ? (await (
+                from ur in dbContext.UserRoles.AsNoTracking()
+                join r in dbContext.Roles.AsNoTracking() on ur.RoleId equals r.Id
+                where ur.UserId == access.Actor.Id && r.IsActive
+                select r.Id)
+                .ToListAsync(cancellationToken)).ToHashSet()
+            : new HashSet<Guid>();
+
+        var items = runs.Select(run =>
+        {
+            stagesByRun.TryGetValue(run.Id, out var rStages);
+            rStages ??= [];
+            var completedCount = rStages.Count(s => string.Equals(s.Status, WorkflowStageStatusValues.Approved, StringComparison.OrdinalIgnoreCase));
+            var activeList = rStages.Where(s => string.Equals(s.Status, WorkflowStageStatusValues.Active, StringComparison.OrdinalIgnoreCase)).ToList();
+            var matchedActive = activeList.FirstOrDefault(s => userActiveRoleSet.Contains(s.ResponsibleRoleIdSnapshot))
+                                ?? activeList.FirstOrDefault();
+            var canDecide = string.Equals(run.Status, WorkflowRunStatusValues.InProgress, StringComparison.OrdinalIgnoreCase) &&
+                            hasGlobalDecide &&
+                            canReviewDoc &&
+                            activeList.Any(s => userActiveRoleSet.Contains(s.ResponsibleRoleIdSnapshot));
+
+            string targetKind;
+            Guid targetId;
+            string labelAr;
+            string labelEn;
+            string? versionLabel = null;
+            int? revNum = null;
+
+            if (run.RevisionId.HasValue && revRows.TryGetValue(run.RevisionId.Value, out var revInfo))
+            {
+                targetKind = "DOCUMENT_REVISION";
+                targetId = run.RevisionId.Value;
+                versionLabel = revInfo.VersionLabel;
+                revNum = revInfo.RevisionNumber;
+                labelAr = $"مراجعة توثيق #{revInfo.RevisionNumber}";
+                labelEn = $"Documentation Revision #{revInfo.RevisionNumber}";
+            }
+            else if (run.ChangeRequestId.HasValue && crRows.TryGetValue(run.ChangeRequestId.Value, out var crInfo))
+            {
+                targetKind = "CHANGE_REQUEST";
+                targetId = run.ChangeRequestId.Value;
+                versionLabel = crInfo.VersionLabel;
+                revNum = crInfo.RevisionNumber;
+                labelAr = $"طلب تغيير ({crInfo.ChangeTypeName})";
+                labelEn = $"Change Request ({crInfo.ChangeTypeName})";
+            }
+            else
+            {
+                targetKind = "WORKFLOW_RUN";
+                targetId = run.Id;
+                labelAr = "دورة اعتماد";
+                labelEn = "Workflow Run";
+            }
+
+            return new IntegrationWorkflowRunItemDto(
+                RunId: run.Id,
+                TargetKind: targetKind,
+                TargetId: targetId,
+                TargetLabelAr: labelAr,
+                TargetLabelEn: labelEn,
+                VersionLabel: versionLabel,
+                RevisionNumber: revNum,
+                RouteId: run.RouteId,
+                RouteName: routeNames.GetValueOrDefault(run.RouteId, string.Empty),
+                Status: run.Status,
+                SubmittedBy: run.SubmittedBy,
+                SubmittedByName: submitterNames.GetValueOrDefault(run.SubmittedBy, string.Empty),
+                StartedAt: run.StartedAt,
+                EndedAt: run.EndedAt,
+                CompletedStagesCount: completedCount,
+                TotalStagesCount: rStages.Count,
+                ActiveStageId: matchedActive?.Id,
+                ActiveStageName: activeList.Count > 1
+                    ? string.Join(" ، ", activeList.Select(s => s.StageNameSnapshot))
+                    : matchedActive?.StageNameSnapshot,
+                ActiveStageRoleName: matchedActive?.RoleName,
+                CanCurrentUserDecide: canDecide);
+        }).ToList();
+
+        return new IntegrationWorkflowRunsResponse(integration.Id, items, traceId);
     }
 
     public async Task<WorkflowHistoryResponse> GetWorkflowHistoryAsync(

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ApiProblemError, BlockingDependencyGroup } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup, pickLocalized } from '../../api/authApi';
 import {
   ApprovalRouteOption,
   ChangePolicyItem,
@@ -99,14 +99,17 @@ const COPY = {
     saveCreateBtn: 'حفظ',
     saveEditBtn: 'حفظ التعديلات',
     cancelBtn: 'إلغاء',
-    typeNameLabel: 'اسم نوع التغيير',
+    typeNameLabel: 'اسم نوع التغيير (عربي)',
+    typeNameEnLabel: 'اسم نوع التغيير (إنجليزي)',
     routeLabel: 'مسار الاعتماد',
     selectRoute: '-- اختر مسار الاعتماد --',
-    policyNameLabel: 'اسم سياسة التغيير',
+    policyNameLabel: 'اسم سياسة التغيير (عربي)',
+    policyNameEnLabel: 'اسم سياسة التغيير (إنجليزي)',
     policyTypesLabel: 'أنواع طلبات التغيير المشمولة',
     noRoutesNotice: 'لا توجد مسارات اعتماد نشطة بمراحل؛ يرجى إنشاء مسار اعتماد أولًا.',
     noTypesNotice: 'لا توجد أنواع تغيير نشطة بعد؛ أضف نوع تغيير أولًا.',
-    validationName: 'الاسم مطلوب ويجب ألا يقل عن حرفين.',
+    validationName: 'الاسم بالعربية مطلوب ويجب ألا يقل عن حرفين.',
+    validationNameEn: 'الاسم بالإنجليزية مطلوب ويجب ألا يقل عن حرفين.',
     validationRoute: 'يجب اختيار مسار اعتماد صالح.',
     validationPolicyTypes: 'يجب اختيار نوع تغيير واحد على الأقل.',
     createdTitle: 'تم الحفظ بنجاح',
@@ -168,14 +171,17 @@ const COPY = {
     saveCreateBtn: 'Save',
     saveEditBtn: 'Save Changes',
     cancelBtn: 'Cancel',
-    typeNameLabel: 'Change Type Name',
+    typeNameLabel: 'Change Type Name (Arabic)',
+    typeNameEnLabel: 'Change Type Name (English)',
     routeLabel: 'Approval Route',
     selectRoute: '-- Select Approval Route --',
-    policyNameLabel: 'Change Policy Name',
+    policyNameLabel: 'Change Policy Name (Arabic)',
+    policyNameEnLabel: 'Change Policy Name (English)',
     policyTypesLabel: 'Included Change Request Types',
     noRoutesNotice: 'No active approval routes with stages found; please create one first.',
     noTypesNotice: 'No active change types available yet; create a change type first.',
-    validationName: 'Name is required (at least 2 characters).',
+    validationName: 'Arabic name is required (at least 2 characters).',
+    validationNameEn: 'English name is required (at least 2 characters).',
     validationRoute: 'Please select a valid approval route.',
     validationPolicyTypes: 'Select at least one change request type.',
     createdTitle: 'Created Successfully',
@@ -226,9 +232,11 @@ export function ChangeTypesAndPoliciesPage({
   const [editingType, setEditingType] = useState<ChangeTypeItem | null>(null);
   const [editingPolicy, setEditingPolicy] = useState<ChangePolicyItem | null>(null);
   const [nameInput, setNameInput] = useState('');
+  const [nameEnInput, setNameEnInput] = useState('');
   const [selectedRouteId, setSelectedRouteId] = useState('');
   const [selectedTypeIds, setSelectedTypeIds] = useState<Set<string>>(new Set());
   const [nameError, setNameError] = useState<string | undefined>();
+  const [nameEnError, setNameEnError] = useState<string | undefined>();
   const [relationError, setRelationError] = useState<string | undefined>();
 
   const handleApiError = useCallback(
@@ -304,9 +312,11 @@ export function ChangeTypesAndPoliciesPage({
     setEditingType(null);
     setEditingPolicy(null);
     setNameInput('');
+    setNameEnInput('');
     setSelectedRouteId(routeOptions[0]?.id ?? '');
     setSelectedTypeIds(new Set());
     setNameError(undefined);
+    setNameEnError(undefined);
     setRelationError(undefined);
     setMode('create');
   };
@@ -315,8 +325,10 @@ export function ChangeTypesAndPoliciesPage({
     setEditingType(item);
     setEditingPolicy(null);
     setNameInput(item.name);
+    setNameEnInput(item.nameEn ?? '');
     setSelectedRouteId(item.routeId);
     setNameError(undefined);
+    setNameEnError(undefined);
     setRelationError(undefined);
     setMode('edit');
   };
@@ -325,8 +337,10 @@ export function ChangeTypesAndPoliciesPage({
     setEditingType(null);
     setEditingPolicy(item);
     setNameInput(item.name);
+    setNameEnInput(item.nameEn ?? '');
     setSelectedTypeIds(new Set(item.changeTypes.map((ct) => ct.changeTypeId)));
     setNameError(undefined);
+    setNameEnError(undefined);
     setRelationError(undefined);
     setMode('edit');
   };
@@ -342,13 +356,21 @@ export function ChangeTypesAndPoliciesPage({
 
   const handleSubmitForm = async () => {
     setNameError(undefined);
+    setNameEnError(undefined);
     setRelationError(undefined);
 
     const trimmedName = nameInput.trim();
+    const trimmedNameEn = nameEnInput.trim();
+    let hasErr = false;
     if (trimmedName.length < 2) {
       setNameError(c.validationName);
-      return;
+      hasErr = true;
     }
+    if (trimmedNameEn.length < 2) {
+      setNameEnError(c.validationNameEn);
+      hasErr = true;
+    }
+    if (hasErr) return;
 
     if (tab === 'types') {
       if (!selectedRouteId) {
@@ -359,12 +381,12 @@ export function ChangeTypesAndPoliciesPage({
       setSubmitting(true);
       try {
         if (mode === 'create') {
-          await createChangeType({ name: trimmedName, routeId: selectedRouteId }, lang);
+          await createChangeType({ name: trimmedName, nameEn: trimmedNameEn, routeId: selectedRouteId }, lang);
           setModal({ variant: 'success', title: c.createdTitle, message: c.createdMsg });
         } else if (editingType) {
           await updateChangeType(
             editingType.id,
-            { name: trimmedName, routeId: selectedRouteId },
+            { name: trimmedName, nameEn: trimmedNameEn, routeId: selectedRouteId },
             lang
           );
           setModal({ variant: 'success', title: c.updatedTitle, message: c.updatedMsg });
@@ -388,12 +410,12 @@ export function ChangeTypesAndPoliciesPage({
     setSubmitting(true);
     try {
       if (mode === 'create') {
-        await createChangePolicy({ name: trimmedName, changeTypeIds: typeIds }, lang);
+        await createChangePolicy({ name: trimmedName, nameEn: trimmedNameEn, changeTypeIds: typeIds }, lang);
         setModal({ variant: 'success', title: c.createdTitle, message: c.createdMsg });
       } else if (editingPolicy) {
         await updateChangePolicy(
           editingPolicy.id,
-          { name: trimmedName, changeTypeIds: typeIds },
+          { name: trimmedName, nameEn: trimmedNameEn, changeTypeIds: typeIds },
           lang
         );
         setModal({ variant: 'success', title: c.updatedTitle, message: c.updatedMsg });
@@ -508,14 +530,27 @@ export function ChangeTypesAndPoliciesPage({
   }
 
   const typeColumns: DataTableColumn<ChangeTypeItem>[] = [
-    { key: 'name', header: c.colName, render: (row) => <strong>{row.name}</strong> },
+    {
+      key: 'name',
+      header: c.colName,
+      render: (row) => (
+        <div>
+          <strong>{pickLocalized(lang, row.name, row.nameEn)}</strong>
+          {row.nameEn && (
+            <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+              {lang === 'ar' ? row.nameEn : row.name}
+            </div>
+          )}
+        </div>
+      ),
+    },
     {
       key: 'route',
       header: c.colRoute,
       render: (row) => (
         <div className="badge-wrap-list">
           <StatusBadge variant={row.routeIsActive ? 'info' : 'warning'}>
-            {`${row.routeName} (${c.stagesBadge(row.routeStageCount)})`}
+            {`${pickLocalized(lang, row.routeName, row.routeNameEn)} (${c.stagesBadge(row.routeStageCount)})`}
           </StatusBadge>
         </div>
       ),
@@ -563,7 +598,20 @@ export function ChangeTypesAndPoliciesPage({
   ];
 
   const policyColumns: DataTableColumn<ChangePolicyItem>[] = [
-    { key: 'name', header: c.colName, render: (row) => <strong>{row.name}</strong> },
+    {
+      key: 'name',
+      header: c.colName,
+      render: (row) => (
+        <div>
+          <strong>{pickLocalized(lang, row.name, row.nameEn)}</strong>
+          {row.nameEn && (
+            <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+              {lang === 'ar' ? row.nameEn : row.name}
+            </div>
+          )}
+        </div>
+      ),
+    },
     {
       key: 'types',
       header: c.colIncludedTypes,
@@ -574,11 +622,29 @@ export function ChangeTypesAndPoliciesPage({
               key={ct.changeTypeId}
               variant={ct.changeTypeIsActive ? 'info' : 'warning'}
             >
-              {`${ct.changeTypeName} ← ${ct.routeName}`}
+              {pickLocalized(lang, ct.changeTypeName, ct.changeTypeNameEn)}
             </StatusBadge>
           ))}
         </div>
       ),
+    },
+    {
+      key: 'routes',
+      header: lang === 'ar' ? 'مسار الاعتماد' : 'Approval Route',
+      render: (row) => {
+        const uniqueRoutes = Array.from(
+          new Set(row.changeTypes.map((ct) => pickLocalized(lang, ct.routeName, ct.routeNameEn)))
+        );
+        return (
+          <div className="badge-wrap-list">
+            {uniqueRoutes.map((routeName) => (
+              <StatusBadge key={routeName} variant="neutral">
+                {routeName}
+              </StatusBadge>
+            ))}
+          </div>
+        );
+      },
     },
     {
       key: 'status',
@@ -714,21 +780,37 @@ export function ChangeTypesAndPoliciesPage({
           onCancel={() => setMode('list')}
           onSubmit={() => void handleSubmitForm()}
         >
-          <FormField
-            id="change-config-name"
-            label={tab === 'types' ? c.typeNameLabel : c.policyNameLabel}
-            required
-            error={nameError}
-          >
-            <div style={{ maxWidth: 540 }}>
+          <div className="form-grid-2">
+            <FormField
+              id="change-config-name"
+              label={tab === 'types' ? c.typeNameLabel : c.policyNameLabel}
+              required
+              error={nameError}
+            >
               <TextInput
                 id="change-config-name"
                 value={nameInput}
                 hasError={Boolean(nameError)}
                 onChange={(e) => setNameInput(e.target.value)}
               />
-            </div>
-          </FormField>
+            </FormField>
+
+            <FormField
+              id="change-config-name-en"
+              label={tab === 'types' ? c.typeNameEnLabel : c.policyNameEnLabel}
+              required
+              error={nameEnError}
+            >
+              <TextInput
+                id="change-config-name-en"
+                ltrCode
+                placeholder={tab === 'types' ? 'e.g. Major Breaking Change' : 'e.g. Standard API Change Policy'}
+                value={nameEnInput}
+                hasError={Boolean(nameEnError)}
+                onChange={(e) => setNameEnInput(e.target.value)}
+              />
+            </FormField>
+          </div>
 
           {tab === 'types' ? (
             <>
@@ -751,7 +833,7 @@ export function ChangeTypesAndPoliciesPage({
                       { value: '', label: c.selectRoute },
                       ...routeOptions.map((r) => ({
                         value: r.id,
-                        label: `${r.name} (${c.stagesBadge(r.stageCount)})`,
+                        label: `${pickLocalized(lang, r.name, r.nameEn)} (${c.stagesBadge(r.stageCount)})`,
                       })),
                     ]}
                   />
@@ -812,10 +894,10 @@ export function ChangeTypesAndPoliciesPage({
                           />
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
                             <span style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-main, #f8fafc)' }}>
-                              {ct.name}
+                              {pickLocalized(lang, ct.name, ct.nameEn)}
                             </span>
                             <span style={{ fontSize: '0.78rem', color: 'var(--text-muted, #94a3b8)' }}>
-                              {c.routeLabel}: {ct.routeName}
+                              {c.routeLabel}: {pickLocalized(lang, ct.routeName, ct.routeNameEn)}
                             </span>
                           </div>
                         </label>

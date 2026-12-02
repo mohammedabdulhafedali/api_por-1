@@ -22,7 +22,8 @@ public sealed record CompanySystemDto(
     bool IsRegisteredInternalProvider,
     int DocumentsAsProviderCount,
     int DocumentsAsConsumerCount,
-    string TraceId);
+    string TraceId,
+    string NameEn = "");
 
 public sealed record CreateCompanySystemRequest : IValidatableObject
 {
@@ -30,6 +31,9 @@ public sealed record CreateCompanySystemRequest : IValidatableObject
     [MinLength(2, ErrorMessage = "يجب ألا يقل اسم النظام عن حرفين / Name must be at least 2 characters.")]
     [MaxLength(200)]
     public string Name { get; init; } = string.Empty;
+
+    [MaxLength(200)]
+    public string? NameEn { get; init; }
 
     [MaxLength(2000)]
     public string? Description { get; init; }
@@ -50,6 +54,9 @@ public sealed record UpdateCompanySystemRequest : IValidatableObject
     [MaxLength(200)]
     public string? Name { get; init; }
 
+    [MaxLength(200)]
+    public string? NameEn { get; init; }
+
     [MaxLength(2000)]
     public string? Description { get; init; }
 
@@ -66,7 +73,14 @@ public sealed record UpdateCompanySystemRequest : IValidatableObject
                 [nameof(Name)]);
         }
 
-        if (Name is null && Description is null && !ClearDescription && IsActive is null)
+        if (NameEn is not null && NameEn.Trim().Length < 2)
+        {
+            yield return new ValidationResult(
+                "يجب ألا يقل الاسم الإنجليزي عن حرفين / English name must be at least 2 characters.",
+                [nameof(NameEn)]);
+        }
+
+        if (Name is null && NameEn is null && Description is null && !ClearDescription && IsActive is null)
         {
             yield return new ValidationResult(
                 "يجب تحديد حقل واحد على الأقل للتحديث / At least one field is required to update.",
@@ -86,7 +100,8 @@ public sealed record InternalProviderDto(
     bool CompanySystemIsActive,
     bool IsActive,
     int DocumentsCount,
-    string TraceId);
+    string TraceId,
+    string CompanySystemNameEn = "");
 
 public sealed record CreateInternalProviderRequest
 {
@@ -106,7 +121,8 @@ public sealed record ExternalProviderDto(
     string? Description,
     bool IsActive,
     int DocumentsCount,
-    string TraceId);
+    string TraceId,
+    string NameEn = "");
 
 public sealed record CreateExternalProviderRequest : IValidatableObject
 {
@@ -114,6 +130,9 @@ public sealed record CreateExternalProviderRequest : IValidatableObject
     [MinLength(2, ErrorMessage = "يجب ألا يقل الاسم عن حرفين / Name must be at least 2 characters.")]
     [MaxLength(200)]
     public string Name { get; init; } = string.Empty;
+
+    [MaxLength(200)]
+    public string? NameEn { get; init; }
 
     [MaxLength(2000)]
     public string? Description { get; init; }
@@ -134,6 +153,9 @@ public sealed record UpdateExternalProviderRequest : IValidatableObject
     [MaxLength(200)]
     public string? Name { get; init; }
 
+    [MaxLength(200)]
+    public string? NameEn { get; init; }
+
     [MaxLength(2000)]
     public string? Description { get; init; }
 
@@ -150,7 +172,14 @@ public sealed record UpdateExternalProviderRequest : IValidatableObject
                 [nameof(Name)]);
         }
 
-        if (Name is null && Description is null && !ClearDescription && IsActive is null)
+        if (NameEn is not null && NameEn.Trim().Length < 2)
+        {
+            yield return new ValidationResult(
+                "يجب ألا يقل الاسم الإنجليزي عن حرفين / English name must be at least 2 characters.",
+                [nameof(NameEn)]);
+        }
+
+        if (Name is null && NameEn is null && Description is null && !ClearDescription && IsActive is null)
         {
             yield return new ValidationResult(
                 "يجب تحديد حقل واحد على الأقل للتحديث / At least one field is required to update.",
@@ -167,7 +196,8 @@ public sealed record ConsumerCategoryDto(
     string Name,
     bool IsActive,
     int ConsumersCount,
-    string TraceId);
+    string TraceId,
+    string NameEn = "");
 
 public sealed record CreateConsumerCategoryRequest : IValidatableObject
 {
@@ -175,6 +205,9 @@ public sealed record CreateConsumerCategoryRequest : IValidatableObject
     [MinLength(2, ErrorMessage = "يجب ألا يقل اسم التصنيف عن حرفين / Category name must be at least 2 characters.")]
     [MaxLength(160)]
     public string Name { get; init; } = string.Empty;
+
+    [MaxLength(160)]
+    public string? NameEn { get; init; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
@@ -192,6 +225,9 @@ public sealed record UpdateConsumerCategoryRequest : IValidatableObject
     [MaxLength(160)]
     public string? Name { get; init; }
 
+    [MaxLength(160)]
+    public string? NameEn { get; init; }
+
     public bool? IsActive { get; init; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
@@ -203,7 +239,14 @@ public sealed record UpdateConsumerCategoryRequest : IValidatableObject
                 [nameof(Name)]);
         }
 
-        if (Name is null && IsActive is null)
+        if (NameEn is not null && NameEn.Trim().Length < 2)
+        {
+            yield return new ValidationResult(
+                "يجب ألا يقل الاسم الإنجليزي عن حرفين / English name must be at least 2 characters.",
+                [nameof(NameEn)]);
+        }
+
+        if (Name is null && NameEn is null && IsActive is null)
         {
             yield return new ValidationResult(
                 "يجب تحديد حقل واحد على الأقل للتحديث / At least one field is required to update.",
@@ -221,7 +264,9 @@ public sealed record ConsumerDto(
     bool IsActive,
     int DocumentsCount,
     int AssignedUsersCount,
-    string TraceId);
+    string TraceId,
+    string NameEn = "",
+    string CategoryNameEn = "");
 
 public sealed record CreateConsumerRequest : IValidatableObject
 {
@@ -232,6 +277,9 @@ public sealed record CreateConsumerRequest : IValidatableObject
     [MinLength(2, ErrorMessage = "يجب ألا يقل اسم الجهة عن حرفين / Consumer name must be at least 2 characters.")]
     [MaxLength(200)]
     public string Name { get; init; } = string.Empty;
+
+    [MaxLength(200)]
+    public string? NameEn { get; init; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
@@ -258,6 +306,9 @@ public sealed record UpdateConsumerRequest : IValidatableObject
     [MaxLength(200)]
     public string? Name { get; init; }
 
+    [MaxLength(200)]
+    public string? NameEn { get; init; }
+
     public bool? IsActive { get; init; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
@@ -269,6 +320,13 @@ public sealed record UpdateConsumerRequest : IValidatableObject
                 [nameof(Name)]);
         }
 
+        if (NameEn is not null && NameEn.Trim().Length < 2)
+        {
+            yield return new ValidationResult(
+                "يجب ألا يقل الاسم الإنجليزي عن حرفين / English consumer name must be at least 2 characters.",
+                [nameof(NameEn)]);
+        }
+
         if (CategoryId is not null && CategoryId == Guid.Empty)
         {
             yield return new ValidationResult(
@@ -276,7 +334,7 @@ public sealed record UpdateConsumerRequest : IValidatableObject
                 [nameof(CategoryId)]);
         }
 
-        if (CategoryId is null && Name is null && IsActive is null)
+        if (CategoryId is null && Name is null && NameEn is null && IsActive is null)
         {
             yield return new ValidationResult(
                 "يجب تحديد حقل واحد على الأقل للتحديث / At least one field is required to update.",
@@ -294,7 +352,8 @@ public sealed record ApiGroupDto(
     string? Description,
     bool IsActive,
     int DocumentsCount,
-    string TraceId);
+    string TraceId,
+    string NameEn = "");
 
 public sealed record CreateApiGroupRequest : IValidatableObject
 {
@@ -302,6 +361,9 @@ public sealed record CreateApiGroupRequest : IValidatableObject
     [MinLength(2, ErrorMessage = "يجب ألا يقل الاسم عن حرفين / API group name must be at least 2 characters.")]
     [MaxLength(180)]
     public string Name { get; init; } = string.Empty;
+
+    [MaxLength(180)]
+    public string? NameEn { get; init; }
 
     [MaxLength(2000)]
     public string? Description { get; init; }
@@ -322,6 +384,9 @@ public sealed record UpdateApiGroupRequest : IValidatableObject
     [MaxLength(180)]
     public string? Name { get; init; }
 
+    [MaxLength(180)]
+    public string? NameEn { get; init; }
+
     [MaxLength(2000)]
     public string? Description { get; init; }
 
@@ -338,7 +403,14 @@ public sealed record UpdateApiGroupRequest : IValidatableObject
                 [nameof(Name)]);
         }
 
-        if (Name is null && Description is null && !ClearDescription && IsActive is null)
+        if (NameEn is not null && NameEn.Trim().Length < 2)
+        {
+            yield return new ValidationResult(
+                "يجب ألا يقل الاسم الإنجليزي عن حرفين / English API group name must be at least 2 characters.",
+                [nameof(NameEn)]);
+        }
+
+        if (Name is null && NameEn is null && Description is null && !ClearDescription && IsActive is null)
         {
             yield return new ValidationResult(
                 "يجب تحديد حقل واحد على الأقل للتحديث / At least one field is required to update.",

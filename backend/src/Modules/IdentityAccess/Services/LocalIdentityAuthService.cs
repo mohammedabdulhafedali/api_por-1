@@ -133,7 +133,8 @@ public sealed class LocalIdentityAuthService(
             Roles: roles,
             Permissions: permissions,
             TraceId: traceId,
-            Username: user.Username);
+            Username: user.Username,
+            FullNameEn: user.FullNameEn);
 
         return new LoginResult(summaryDto, principal);
     }
@@ -179,7 +180,8 @@ public sealed class LocalIdentityAuthService(
             Roles: roles,
             Permissions: permissions,
             TraceId: traceId,
-            Username: user.Username);
+            Username: user.Username,
+            FullNameEn: user.FullNameEn);
     }
 
     public async Task<AuthenticatedUserResponse> UpdateOwnProfileAsync(
@@ -221,6 +223,10 @@ public sealed class LocalIdentityAuthService(
         }
 
         user.FullName = nextFullName;
+        if (!string.IsNullOrWhiteSpace(request.FullNameEn))
+        {
+            user.FullNameEn = request.FullNameEn.Trim();
+        }
         user.Username = nextUsername;
         user.NormalizedUsername = nextNormalizedUsername;
         user.Email = nextEmail;
@@ -255,7 +261,8 @@ public sealed class LocalIdentityAuthService(
             Roles: roles,
             Permissions: permissions,
             TraceId: traceId,
-            Username: user.Username);
+            Username: user.Username,
+            FullNameEn: user.FullNameEn);
     }
 
     public async Task ChangePasswordAsync(

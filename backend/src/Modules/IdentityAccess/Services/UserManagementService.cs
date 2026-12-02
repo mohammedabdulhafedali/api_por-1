@@ -81,6 +81,7 @@ public sealed class UserManagementService(
             var term = search.Trim().ToLowerInvariant();
             query = query.Where(u =>
                 u.FullName.ToLower().Contains(term) ||
+                u.FullNameEn.ToLower().Contains(term) ||
                 u.Username.ToLower().Contains(term) ||
                 u.Email.ToLower().Contains(term));
         }
@@ -200,10 +201,16 @@ public sealed class UserManagementService(
 
         await ValidateConsumerEntityIfProvidedAsync(request.ConsumerEntityId, cancellationToken);
 
+        var trimmedFullName = request.FullName.Trim();
+        var resolvedFullNameEn = !string.IsNullOrWhiteSpace(request.FullNameEn)
+            ? request.FullNameEn.Trim()
+            : (!trimmedFullName.Any(ch => ch is >= '\u0600' and <= '\u06FF') ? trimmedFullName : string.Empty);
+
         var user = new UserEntity
         {
             Id = userId,
-            FullName = request.FullName.Trim(),
+            FullName = trimmedFullName,
+            FullNameEn = resolvedFullNameEn,
             Username = username,
             NormalizedUsername = normalizedUsername,
             Email = email,
@@ -294,7 +301,7 @@ public sealed class UserManagementService(
 
         var assignedRoleSummaries = validatedRoles
             .OrderBy(r => r.Name)
-            .Select(r => new RoleSummaryDto(r.Id, r.Name))
+            .Select(r => new RoleSummaryDto(r.Id, r.Name, r.NameEn))
             .ToList();
 
         return MapToSummaryDto(user, assignedRoleSummaries, traceId, DateTimeOffset.UtcNow);
@@ -357,6 +364,11 @@ public sealed class UserManagementService(
         if (request.FullName is not null)
         {
             targetUser.FullName = request.FullName.Trim();
+        }
+
+        if (request.FullNameEn is not null)
+        {
+            targetUser.FullNameEn = request.FullNameEn.Trim();
         }
 
         if (!string.IsNullOrWhiteSpace(request.Username))
@@ -636,7 +648,8 @@ public sealed class UserManagementService(
             CreatedAt: user.CreatedAt,
             Roles: roles,
             TraceId: traceId,
-            Username: user.Username);
+            Username: user.Username,
+            FullNameEn: user.FullNameEn);
     }
 }
 

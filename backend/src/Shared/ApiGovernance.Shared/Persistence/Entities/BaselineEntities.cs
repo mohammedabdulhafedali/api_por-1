@@ -18,6 +18,7 @@ public sealed class UserEntity
 {
     public Guid Id { get; set; }
     public string FullName { get; set; } = string.Empty;
+    public string FullNameEn { get; set; } = string.Empty;
     public string Username { get; set; } = string.Empty;
     public string NormalizedUsername { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
@@ -37,6 +38,7 @@ public sealed class RoleEntity
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
+    public string NameEn { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
     public bool IsPinned { get; set; }
 }
@@ -79,6 +81,7 @@ public sealed class CompanySystemEntity
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
+    public string NameEn { get; set; } = string.Empty;
     public string? Description { get; set; }
     public bool IsActive { get; set; } = true;
 }
@@ -94,6 +97,7 @@ public sealed class ExternalProviderSystemEntity
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
+    public string NameEn { get; set; } = string.Empty;
     public string? Description { get; set; }
     public bool IsActive { get; set; } = true;
 }
@@ -102,6 +106,7 @@ public sealed class ConsumerCategoryEntity
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
+    public string NameEn { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
 }
 
@@ -110,6 +115,7 @@ public sealed class ConsumerEntityRecord
     public Guid Id { get; set; }
     public Guid CategoryId { get; set; }
     public string Name { get; set; } = string.Empty;
+    public string NameEn { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
 }
 
@@ -117,6 +123,7 @@ public sealed class ApiGroupEntity
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
+    public string NameEn { get; set; } = string.Empty;
     public string? Description { get; set; }
     public bool IsActive { get; set; } = true;
 }
@@ -130,6 +137,7 @@ public sealed class FileTypeEntity
     public Guid Id { get; set; }
     public string CatalogCode { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
+    public string DisplayNameEn { get; set; } = string.Empty;
     public long MaxSizeBytes { get; set; }
     public Guid? WordTemplateObjectId { get; set; }
     public bool IsActive { get; set; } = true;
@@ -146,6 +154,7 @@ public sealed class FileRequirementTemplateEntity
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
+    public string NameEn { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
 }
 
@@ -164,6 +173,7 @@ public sealed class ApprovalRouteEntity
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
+    public string NameEn { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
 }
 
@@ -173,6 +183,7 @@ public sealed class ApprovalRouteStageEntity
     public Guid RouteId { get; set; }
     public int Position { get; set; }
     public string StageName { get; set; } = string.Empty;
+    public string StageNameEn { get; set; } = string.Empty;
     public Guid ResponsibleRoleId { get; set; }
 }
 
@@ -180,6 +191,7 @@ public sealed class ChangeTypeEntity
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
+    public string NameEn { get; set; } = string.Empty;
     public Guid RouteId { get; set; }
     public bool IsActive { get; set; } = true;
 }
@@ -188,6 +200,7 @@ public sealed class ChangePolicyEntity
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = string.Empty;
+    public string NameEn { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
 }
 
@@ -363,6 +376,7 @@ public sealed class WorkflowRunStageEntity
     public Guid RunId { get; set; }
     public int Position { get; set; }
     public string StageNameSnapshot { get; set; } = string.Empty;
+    public string StageNameEnSnapshot { get; set; } = string.Empty;
     public Guid ResponsibleRoleIdSnapshot { get; set; }
     public string Status { get; set; } = string.Empty;
 }

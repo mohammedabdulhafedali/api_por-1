@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiProblemError, BlockingDependencyGroup } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup, pickLocalized } from '../../api/authApi';
 import {
   FileTypeCatalogEntry,
   FileTypeItem,
@@ -210,6 +210,7 @@ export function FileTypesManagementPage({ lang, permissions, onSessionExpired }:
 
   const [formCatalogCode, setFormCatalogCode] = useState('');
   const [formDisplayName, setFormDisplayName] = useState('');
+  const [formDisplayNameEn, setFormDisplayNameEn] = useState('');
   const [formMaxSizeMb, setFormMaxSizeMb] = useState('10');
   const [formWordTplId, setFormWordTplId] = useState('');
   const [formActive, setFormActive] = useState(true);
@@ -274,7 +275,8 @@ export function FileTypesManagementPage({ lang, permissions, onSessionExpired }:
     setFieldErrors((prev) => ({ ...prev, catalogCode: '' }));
     const entry = catalog.find((c) => c.catalogCode === code);
     if (entry) {
-      setFormDisplayName(lang === 'ar' ? entry.defaultNameAr : entry.defaultNameEn);
+      setFormDisplayName(entry.defaultNameAr);
+      setFormDisplayNameEn(entry.defaultNameEn);
       setFormMaxSizeMb(String(Math.max(1, Math.round(entry.defaultMaxSizeBytes / (1024 * 1024)))));
       if (!entry.supportsWordTemplate) {
         setFormWordTplId('');
@@ -286,6 +288,9 @@ export function FileTypesManagementPage({ lang, permissions, onSessionExpired }:
     const errs: Record<string, string> = {};
     if (mode === 'create' && !formCatalogCode) errs.catalogCode = copy.requiredCatalogError;
     if (formDisplayName.trim().length < 2) errs.displayName = copy.requiredNameError;
+    if (formDisplayNameEn.trim().length < 2) {
+      errs.displayNameEn = lang === 'ar' ? 'يرجى إدخال الاسم الظاهر بالإنجليزية (حرفان على الأقل).' : 'English display name is required (at least 2 characters).';
+    }
     const sizeNum = Number(formMaxSizeMb);
     if (!Number.isFinite(sizeNum) || sizeNum < 1 || sizeNum > 100) errs.maxSizeMb = copy.requiredSizeError;
 
@@ -302,6 +307,7 @@ export function FileTypesManagementPage({ lang, permissions, onSessionExpired }:
           {
             catalogCode: formCatalogCode,
             displayName: formDisplayName.trim(),
+            displayNameEn: formDisplayNameEn.trim(),
             maxSizeBytes: maxBytes,
             wordTemplateObjectId: selectedCatalogEntry?.supportsWordTemplate
               ? formWordTplId.trim() || null
@@ -316,6 +322,7 @@ export function FileTypesManagementPage({ lang, permissions, onSessionExpired }:
           editingItem.id,
           {
             displayName: formDisplayName.trim(),
+            displayNameEn: formDisplayNameEn.trim(),
             maxSizeBytes: maxBytes,
             wordTemplateObjectId: editingItem.supportsWordTemplate ? formWordTplId.trim() || null : null,
             clearWordTemplate: editingItem.supportsWordTemplate && !formWordTplId.trim() && Boolean(editingItem.wordTemplateObjectId),
@@ -334,7 +341,20 @@ export function FileTypesManagementPage({ lang, permissions, onSessionExpired }:
 
   const columns: DataTableColumn<FileTypeItem>[] = useMemo(
     () => [
-      { key: 'name', header: copy.colName, render: (row) => <strong>{row.displayName}</strong> },
+      {
+        key: 'name',
+        header: copy.colName,
+        render: (row) => (
+          <div>
+            <strong>{pickLocalized(lang, row.displayName, row.displayNameEn)}</strong>
+            {row.displayNameEn && row.displayNameEn !== row.displayName && (
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                {lang === 'ar' ? row.displayNameEn : row.displayName}
+              </div>
+            )}
+          </div>
+        ),
+      },
       {
         key: 'ext',
         header: copy.colExt,
@@ -377,6 +397,7 @@ export function FileTypesManagementPage({ lang, permissions, onSessionExpired }:
                       setEditingItem(row);
                       setFormCatalogCode(row.catalogCode);
                       setFormDisplayName(row.displayName);
+                      setFormDisplayNameEn(row.displayNameEn ?? '');
                       setFormMaxSizeMb(String(Math.max(1, Math.round(row.maxSizeBytes / (1024 * 1024)))));
                       setFormWordTplId(row.wordTemplateObjectId ?? '');
                       setFormActive(row.isActive);
@@ -461,6 +482,7 @@ export function FileTypesManagementPage({ lang, permissions, onSessionExpired }:
                   setEditingItem(null);
                   setFormCatalogCode('');
                   setFormDisplayName('');
+                  setFormDisplayNameEn('');
                   setFormMaxSizeMb('10');
                   setFormWordTplId('');
                   setFormActive(true);
@@ -547,7 +569,7 @@ export function FileTypesManagementPage({ lang, permissions, onSessionExpired }:
 
             <FormField
               id="filetype-name-input"
-              label={copy.displayNameLabel}
+              label={lang === 'ar' ? 'الاسم الظاهر (عربي)' : 'Display Name (Arabic)'}
               required
               error={fieldErrors.displayName}
             >
@@ -559,6 +581,24 @@ export function FileTypesManagementPage({ lang, permissions, onSessionExpired }:
                 onChange={(e) => {
                   setFormDisplayName(e.target.value);
                   setFieldErrors((prev) => ({ ...prev, displayName: '' }));
+                }}
+              />
+            </FormField>
+
+            <FormField
+              id="filetype-name-en-input"
+              label={lang === 'ar' ? 'الاسم الظاهر (إنجليزي)' : 'Display Name (English)'}
+              required
+              error={fieldErrors.displayNameEn}
+            >
+              <TextInput
+                id="filetype-name-en-input"
+                ltrCode
+                value={formDisplayNameEn}
+                hasError={Boolean(fieldErrors.displayNameEn)}
+                onChange={(e) => {
+                  setFormDisplayNameEn(e.target.value);
+                  setFieldErrors((prev) => ({ ...prev, displayNameEn: '' }));
                 }}
               />
             </FormField>

@@ -62,6 +62,7 @@ public sealed class InitialAdminBootstrapService(
             {
                 Id = Guid.NewGuid(),
                 Name = DefaultSystemAdminRoleName,
+                NameEn = "System Administrator",
                 IsActive = true,
                 IsPinned = true
             };

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiProblemError, BlockingDependencyGroup } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup, pickLocalized } from '../../api/authApi';
 import {
   ConsumerCategoryItem,
   ConsumerItem,
@@ -203,6 +203,7 @@ export function ConsumersManagementPage({
 
   const [formCategoryId, setFormCategoryId] = useState('');
   const [formName, setFormName] = useState('');
+  const [formNameEn, setFormNameEn] = useState('');
   const [formActive, setFormActive] = useState(true);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [modal, setModal] = useState<ModalState | null>(null);
@@ -277,6 +278,9 @@ export function ConsumersManagementPage({
     if (formName.trim().length < 2) {
       errs.name = copy.requiredNameError;
     }
+    if (formNameEn.trim().length < 2) {
+      errs.nameEn = lang === 'ar' ? 'يرجى إدخال الاسم بالإنجليزية (حرفان على الأقل).' : 'English name is required (at least 2 characters).';
+    }
 
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
@@ -291,21 +295,21 @@ export function ConsumersManagementPage({
     try {
       if (formTarget === 'consumer') {
         if (mode === 'create') {
-          await createConsumer({ categoryId: formCategoryId, name: formName.trim() }, lang);
+          await createConsumer({ categoryId: formCategoryId, name: formName.trim(), nameEn: formNameEn.trim() }, lang);
         } else if (editingId) {
           await updateConsumer(
             editingId,
-            { categoryId: formCategoryId, name: formName.trim(), isActive: formActive },
+            { categoryId: formCategoryId, name: formName.trim(), nameEn: formNameEn.trim(), isActive: formActive },
             lang
           );
         }
       } else {
         if (mode === 'create') {
-          await createConsumerCategory(formName.trim(), lang);
+          await createConsumerCategory(formName.trim(), formNameEn.trim(), lang);
         } else if (editingId) {
           await updateConsumerCategory(
             editingId,
-            { name: formName.trim(), isActive: formActive },
+            { name: formName.trim(), nameEn: formNameEn.trim(), isActive: formActive },
             lang
           );
         }
@@ -326,13 +330,26 @@ export function ConsumersManagementPage({
 
   const consumerColumns: DataTableColumn<ConsumerItem>[] = useMemo(
     () => [
-      { key: 'name', header: copy.colName, render: (row) => <strong>{row.name}</strong> },
+      {
+        key: 'name',
+        header: copy.colName,
+        render: (row) => (
+          <div>
+            <strong>{pickLocalized(lang, row.name, row.nameEn)}</strong>
+            {row.nameEn && row.nameEn !== row.name && (
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                {lang === 'ar' ? row.nameEn : row.name}
+              </div>
+            )}
+          </div>
+        ),
+      },
       {
         key: 'category',
         header: copy.colCategory,
         render: (row) => (
           <StatusBadge variant={row.categoryIsActive ? 'info' : 'warning'}>
-            {row.categoryName}
+            {pickLocalized(lang, row.categoryName, row.categoryNameEn)}
           </StatusBadge>
         ),
       },
@@ -361,6 +378,7 @@ export function ConsumersManagementPage({
                       setEditingId(row.id);
                       setFormCategoryId(row.categoryId);
                       setFormName(row.name);
+                      setFormNameEn(row.nameEn ?? '');
                       setFormActive(row.isActive);
                       setFieldErrors({});
                       setMode('edit');
@@ -451,6 +469,7 @@ export function ConsumersManagementPage({
                     setFormTarget('category');
                     setEditingId(null);
                     setFormName('');
+                    setFormNameEn('');
                     setFormActive(true);
                     setFieldErrors({});
                     setMode('create');
@@ -490,7 +509,7 @@ export function ConsumersManagementPage({
                       setPage(1);
                     }}
                   >
-                    <b>{c.name}</b>
+                    <b>{pickLocalized(lang, c.name, c.nameEn)}</b>
                   </button>
 
                   <div className="category-item-end">
@@ -507,6 +526,7 @@ export function ConsumersManagementPage({
                               setFormTarget('category');
                               setEditingId(c.id);
                               setFormName(c.name);
+                              setFormNameEn(c.nameEn ?? '');
                               setFormActive(c.isActive);
                               setFieldErrors({});
                               setMode('edit');
@@ -570,6 +590,7 @@ export function ConsumersManagementPage({
                     categoryFilter || (allCategories.find((c) => c.isActive)?.id ?? '')
                   );
                   setFormName('');
+                  setFormNameEn('');
                   setFormActive(true);
                   setFieldErrors({});
                   setMode('create');
@@ -660,13 +681,18 @@ export function ConsumersManagementPage({
                     { value: '', label: copy.categoryPlaceholder },
                     ...allCategories
                       .filter((c) => c.isActive || c.id === formCategoryId)
-                      .map((c) => ({ value: c.id, label: c.name })),
+                      .map((c) => ({ value: c.id, label: pickLocalized(lang, c.name, c.nameEn) })),
                   ]}
                 />
               </FormField>
             )}
 
-            <FormField id="m03-name" label={copy.nameLabel} required error={fieldErrors.name}>
+            <FormField
+              id="m03-name"
+              label={lang === 'ar' ? 'الاسم (عربي)' : 'Name (Arabic)'}
+              required
+              error={fieldErrors.name}
+            >
               <TextInput
                 ref={nameRef}
                 id="m03-name"
@@ -675,6 +701,24 @@ export function ConsumersManagementPage({
                 onChange={(e) => {
                   setFormName(e.target.value);
                   setFieldErrors((prev) => ({ ...prev, name: '' }));
+                }}
+              />
+            </FormField>
+
+            <FormField
+              id="m03-name-en"
+              label={lang === 'ar' ? 'الاسم (إنجليزي)' : 'Name (English)'}
+              required
+              error={fieldErrors.nameEn}
+            >
+              <TextInput
+                id="m03-name-en"
+                ltrCode
+                value={formNameEn}
+                hasError={Boolean(fieldErrors.nameEn)}
+                onChange={(e) => {
+                  setFormNameEn(e.target.value);
+                  setFieldErrors((prev) => ({ ...prev, nameEn: '' }));
                 }}
               />
             </FormField>

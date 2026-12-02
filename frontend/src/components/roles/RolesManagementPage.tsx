@@ -1,6 +1,6 @@
 import { PermissionsEditorPage } from '../permissions/PermissionsEditorPage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiProblemError, BlockingDependencyGroup } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup, pickLocalized } from '../../api/authApi';
 import {
   RoleDetails,
   createRole,
@@ -227,9 +227,11 @@ export function RolesManagementPage({
   const [loadError, setLoadError] = useState<{ message: string; traceId?: string } | null>(null);
 
   const [formName, setFormName] = useState('');
+  const [formNameEn, setFormNameEn] = useState('');
   const [formPinned, setFormPinned] = useState(false);
   const [formActive, setFormActive] = useState(true);
   const [nameError, setNameError] = useState('');
+  const [nameEnError, setNameEnError] = useState('');
   const [modal, setModal] = useState<ModalState | null>(null);
 
   // Task I04: Role Permissions Matrix state (UI-25)
@@ -279,19 +281,27 @@ export function RolesManagementPage({
   };
 
   const handleSave = async () => {
+    let invalid = false;
     if (formName.trim().length < 2) {
       setNameError(copy.requiredNameError);
+      invalid = true;
+    }
+    if (formNameEn.trim().length < 2) {
+      setNameEnError(lang === 'ar' ? 'يرجى إدخال اسم الدور بالإنجليزية (حرفان على الأقل).' : 'English role name is required (at least 2 characters).');
+      invalid = true;
+    }
+    if (invalid) {
       setModal({ variant: 'error', title: copy.validationTitle, message: copy.validationMessage });
       return;
     }
 
     try {
       if (mode === 'create') {
-        await createRole({ name: formName, isPinned: formPinned }, lang);
+        await createRole({ name: formName, nameEn: formNameEn, isPinned: formPinned }, lang);
         setMode('list');
         setModal({ variant: 'success', title: copy.createSuccessTitle, message: copy.createSuccessMsg });
       } else if (editingRole) {
-        await updateRole(editingRole.id, { name: formName, isPinned: formPinned, isActive: formActive }, lang);
+        await updateRole(editingRole.id, { name: formName, nameEn: formNameEn, isPinned: formPinned, isActive: formActive }, lang);
         setMode('list');
         setModal({ variant: 'success', title: copy.editSuccessTitle, message: copy.editSuccessMsg });
       }
@@ -309,7 +319,20 @@ export function RolesManagementPage({
 
   const columns: DataTableColumn<RoleDetails>[] = useMemo(
     () => [
-      { key: 'name', header: copy.colName, render: (row) => <strong>{row.name}</strong> },
+      {
+        key: 'name',
+        header: copy.colName,
+        render: (row) => (
+          <div>
+            <strong>{pickLocalized(lang, row.name, row.nameEn)}</strong>
+            {row.nameEn && row.nameEn !== row.name && (
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                {lang === 'ar' ? row.nameEn : row.name}
+              </div>
+            )}
+          </div>
+        ),
+      },
       {
         key: 'users',
         header: copy.colUsersCount,
@@ -349,9 +372,11 @@ export function RolesManagementPage({
                   onClick={() => {
                     setEditingRole(row);
                     setFormName(row.name);
+                    setFormNameEn(row.nameEn ?? '');
                     setFormPinned(row.isPinned);
                     setFormActive(row.isActive);
                     setNameError('');
+                    setNameEnError('');
                     setMode('edit');
                   }}
                 />
@@ -454,9 +479,11 @@ export function RolesManagementPage({
                 onClick={() => {
                   setEditingRole(null);
                   setFormName('');
+                  setFormNameEn('');
                   setFormPinned(false);
                   setFormActive(true);
                   setNameError('');
+                  setNameEnError('');
                   setMode('create');
                 }}
               >
@@ -519,7 +546,12 @@ export function RolesManagementPage({
           }}
         >
           <div className="form-grid-2">
-            <FormField id="role-name-input" label={copy.roleNameLabel} required error={nameError}>
+            <FormField
+              id="role-name-input"
+              label={lang === 'ar' ? 'اسم الدور (عربي)' : 'Role Name (Arabic)'}
+              required
+              error={nameError}
+            >
               <TextInput
                 ref={nameRef}
                 id="role-name-input"
@@ -532,7 +564,25 @@ export function RolesManagementPage({
               />
             </FormField>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 20 }}>
+            <FormField
+              id="role-name-en-input"
+              label={lang === 'ar' ? 'اسم الدور (إنجليزي)' : 'Role Name (English)'}
+              required
+              error={nameEnError}
+            >
+              <TextInput
+                id="role-name-en-input"
+                ltrCode
+                value={formNameEn}
+                hasError={Boolean(nameEnError)}
+                onChange={(e) => {
+                  setFormNameEn(e.target.value);
+                  setNameEnError('');
+                }}
+              />
+            </FormField>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 6 }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5 }}>
                 <input
                   type="checkbox"

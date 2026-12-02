@@ -17,7 +17,7 @@ public static class PlatformSecurityClaimTypes
     public const string SecurityStamp = "apigov:security_stamp";
 }
 
-public sealed record RoleSummaryInfo(Guid Id, string Name);
+public sealed record RoleSummaryInfo(Guid Id, string Name, string NameEn = "");
 
 public sealed record AuthenticatedActorContext(
     UserEntity User,
@@ -173,7 +173,7 @@ public sealed class ServerAuthorizationService(ApiGovernanceDbContext dbContext)
             join r in dbContext.Roles.AsNoTracking() on ur.RoleId equals r.Id
             where userIds.Contains(ur.UserId) && r.IsActive
             orderby r.Name
-            select new { ur.UserId, r.Id, r.Name })
+            select new { ur.UserId, r.Id, r.Name, r.NameEn })
             .ToListAsync(cancellationToken);
 
         var activeRoleIds = userRoleRows.Select(x => x.Id).Distinct().ToList();
@@ -202,7 +202,7 @@ public sealed class ServerAuthorizationService(ApiGovernanceDbContext dbContext)
         {
             var roles = userRoleRows
                 .Where(x => x.UserId == uid)
-                .Select(x => new RoleSummaryInfo(x.Id, x.Name))
+                .Select(x => new RoleSummaryInfo(x.Id, x.Name, x.NameEn))
                 .ToList();
 
             var effectiveSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

@@ -151,6 +151,14 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                         .HasColumnType("character varying(180)")
                         .HasColumnName("name");
 
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(180)
+                        .HasColumnType("character varying(180)")
+                        .HasDefaultValue("")
+                        .HasColumnName("name_en");
+
                     b.HasKey("Id")
                         .HasName("pk_api_groups");
 
@@ -214,6 +222,14 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
 
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasDefaultValue("")
+                        .HasColumnName("name_en");
+
                     b.HasKey("Id")
                         .HasName("pk_approval_routes");
 
@@ -247,6 +263,14 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)")
                         .HasColumnName("stage_name");
+
+                    b.Property<string>("StageNameEn")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasDefaultValue("")
+                        .HasColumnName("stage_name_en");
 
                     b.HasKey("Id")
                         .HasName("pk_approval_route_stages");
@@ -388,6 +412,14 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)")
                         .HasColumnName("name");
+
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasDefaultValue("")
+                        .HasColumnName("name_en");
 
                     b.HasKey("Id")
                         .HasName("pk_change_policies");
@@ -538,6 +570,14 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                         .HasColumnType("character varying(160)")
                         .HasColumnName("name");
 
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasDefaultValue("")
+                        .HasColumnName("name_en");
+
                     b.Property<Guid>("RouteId")
                         .HasColumnType("uuid")
                         .HasColumnName("route_id");
@@ -575,6 +615,14 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
 
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasDefaultValue("")
+                        .HasColumnName("name_en");
+
                     b.HasKey("Id")
                         .HasName("pk_company_systems");
 
@@ -600,6 +648,14 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)")
                         .HasColumnName("name");
+
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasDefaultValue("")
+                        .HasColumnName("name_en");
 
                     b.HasKey("Id")
                         .HasName("pk_consumer_categories");
@@ -630,6 +686,14 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
+
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasDefaultValue("")
+                        .HasColumnName("name_en");
 
                     b.HasKey("Id")
                         .HasName("pk_consumer_entities");
@@ -679,8 +743,11 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                     b.HasIndex("AssignedBy");
 
                     b.HasIndex("IntegrationId")
+                        .HasDatabaseName("ix_consumer_version_usage_integration_id");
+
+                    b.HasIndex("IntegrationId", "ApiVersionId")
                         .IsUnique()
-                        .HasDatabaseName("ux_consumer_version_usage_active_integration_id")
+                        .HasDatabaseName("ux_consumer_version_usage_active_integration_version")
                         .HasFilter("valid_to IS NULL");
 
                     b.ToTable("consumer_version_usage", null, t =>
@@ -927,6 +994,14 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
 
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasDefaultValue("")
+                        .HasColumnName("name_en");
+
                     b.HasKey("Id")
                         .HasName("pk_external_provider_systems");
 
@@ -1055,6 +1130,14 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
 
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasDefaultValue("")
+                        .HasColumnName("name_en");
+
                     b.HasKey("Id")
                         .HasName("pk_file_requirement_templates");
 
@@ -1082,6 +1165,14 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                         .HasMaxLength(140)
                         .HasColumnType("character varying(140)")
                         .HasColumnName("display_name");
+
+                    b.Property<string>("DisplayNameEn")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(140)
+                        .HasColumnType("character varying(140)")
+                        .HasDefaultValue("")
+                        .HasColumnName("display_name_en");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
@@ -1534,6 +1625,14 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                         .HasColumnType("character varying(120)")
                         .HasColumnName("name");
 
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasDefaultValue("")
+                        .HasColumnName("name_en");
+
                     b.HasKey("Id")
                         .HasName("pk_roles");
 
@@ -1607,6 +1706,14 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("full_name");
+
+                    b.Property<string>("FullNameEn")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasDefaultValue("")
+                        .HasColumnName("full_name_en");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
@@ -1941,6 +2048,14 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                     b.Property<Guid>("RunId")
                         .HasColumnType("uuid")
                         .HasColumnName("run_id");
+
+                    b.Property<string>("StageNameEnSnapshot")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasDefaultValue("")
+                        .HasColumnName("stage_name_en_snapshot");
 
                     b.Property<string>("StageNameSnapshot")
                         .IsRequired()

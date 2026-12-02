@@ -4,6 +4,7 @@ import { RoleSummary, fetchCsrfToken, parseProblemError } from './authApi';
 export interface RoleDetails {
   id: string;
   name: string;
+  nameEn?: string;
   isActive: boolean;
   isPinned: boolean;
   assignedUsersCount: number;
@@ -56,7 +57,7 @@ export async function listRoles(params: {
 }
 
 export async function createRole(
-  payload: { name: string; isPinned: boolean },
+  payload: { name: string; nameEn: string; isPinned: boolean },
   lang: AppLanguage
 ): Promise<RoleDetails> {
   const csrf = await fetchCsrfToken(lang);
@@ -71,6 +72,7 @@ export async function createRole(
     },
     body: JSON.stringify({
       name: payload.name.trim(),
+      nameEn: payload.nameEn.trim(),
       isPinned: payload.isPinned,
     }),
   });
@@ -84,7 +86,7 @@ export async function createRole(
 
 export async function updateRole(
   roleId: string,
-  payload: { name?: string; isActive?: boolean; isPinned?: boolean },
+  payload: { name?: string; nameEn?: string; isActive?: boolean; isPinned?: boolean },
   lang: AppLanguage
 ): Promise<RoleDetails> {
   const csrf = await fetchCsrfToken(lang);

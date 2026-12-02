@@ -15,6 +15,7 @@ export type CompanySystemUsageType = 'NONE' | 'PROVIDER' | 'CONSUMER' | 'BOTH';
 export interface CompanySystemItem {
   id: string;
   name: string;
+  nameEn?: string;
   description?: string | null;
   isActive: boolean;
   computedUsageType: CompanySystemUsageType;
@@ -27,6 +28,7 @@ export interface InternalProviderItem {
   id: string;
   companySystemId: string;
   companySystemName: string;
+  companySystemNameEn?: string;
   companySystemDescription?: string | null;
   companySystemIsActive: boolean;
   isActive: boolean;
@@ -36,6 +38,7 @@ export interface InternalProviderItem {
 export interface ExternalProviderItem {
   id: string;
   name: string;
+  nameEn?: string;
   description?: string | null;
   isActive: boolean;
   documentsCount: number;
@@ -44,6 +47,7 @@ export interface ExternalProviderItem {
 export interface ConsumerCategoryItem {
   id: string;
   name: string;
+  nameEn?: string;
   isActive: boolean;
   consumersCount: number;
 }
@@ -52,8 +56,10 @@ export interface ConsumerItem {
   id: string;
   categoryId: string;
   categoryName: string;
+  categoryNameEn?: string;
   categoryIsActive: boolean;
   name: string;
+  nameEn?: string;
   isActive: boolean;
   documentsCount: number;
   assignedUsersCount: number;
@@ -62,6 +68,7 @@ export interface ConsumerItem {
 export interface ApiGroupItem {
   id: string;
   name: string;
+  nameEn?: string;
   description?: string | null;
   isActive: boolean;
   documentsCount: number;
@@ -80,6 +87,7 @@ export interface FileTypeItem {
   id: string;
   catalogCode: string;
   displayName: string;
+  displayNameEn?: string;
   maxSizeBytes: number;
   wordTemplateObjectId?: string | null;
   isActive: boolean;
@@ -173,13 +181,13 @@ export const listCompanySystems = (params: {
   );
 
 export const createCompanySystem = (
-  payload: { name: string; description?: string | null },
+  payload: { name: string; nameEn: string; description?: string | null },
   lang: AppLanguage
 ) => sendCsrfJson<CompanySystemItem>('POST', '/api/v1/company-systems', payload, lang);
 
 export const updateCompanySystem = (
   systemId: string,
-  payload: { name?: string; description?: string | null; clearDescription?: boolean; isActive?: boolean },
+  payload: { name?: string; nameEn?: string; description?: string | null; clearDescription?: boolean; isActive?: boolean },
   lang: AppLanguage
 ) => sendCsrfJson<CompanySystemItem>('PATCH', `/api/v1/company-systems/${systemId}`, payload, lang);
 
@@ -221,13 +229,13 @@ export const listExternalProviders = (params: {
   );
 
 export const createExternalProvider = (
-  payload: { name: string; description?: string | null },
+  payload: { name: string; nameEn: string; description?: string | null },
   lang: AppLanguage
 ) => sendCsrfJson<ExternalProviderItem>('POST', '/api/v1/external-providers', payload, lang);
 
 export const updateExternalProvider = (
   providerId: string,
-  payload: { name?: string; description?: string | null; clearDescription?: boolean; isActive?: boolean },
+  payload: { name?: string; nameEn?: string; description?: string | null; clearDescription?: boolean; isActive?: boolean },
   lang: AppLanguage
 ) => sendCsrfJson<ExternalProviderItem>('PATCH', `/api/v1/external-providers/${providerId}`, payload, lang);
 
@@ -247,12 +255,12 @@ export const listConsumerCategories = (params: {
     params.lang
   );
 
-export const createConsumerCategory = (name: string, lang: AppLanguage) =>
-  sendCsrfJson<ConsumerCategoryItem>('POST', '/api/v1/consumer-categories', { name }, lang);
+export const createConsumerCategory = (name: string, nameEn: string, lang: AppLanguage) =>
+  sendCsrfJson<ConsumerCategoryItem>('POST', '/api/v1/consumer-categories', { name, nameEn }, lang);
 
 export const updateConsumerCategory = (
   categoryId: string,
-  payload: { name?: string; isActive?: boolean },
+  payload: { name?: string; nameEn?: string; isActive?: boolean },
   lang: AppLanguage
 ) => sendCsrfJson<ConsumerCategoryItem>('PATCH', `/api/v1/consumer-categories/${categoryId}`, payload, lang);
 
@@ -273,13 +281,13 @@ export const listConsumers = (params: {
   );
 
 export const createConsumer = (
-  payload: { categoryId: string; name: string },
+  payload: { categoryId: string; name: string; nameEn: string },
   lang: AppLanguage
 ) => sendCsrfJson<ConsumerItem>('POST', '/api/v1/consumers', payload, lang);
 
 export const updateConsumer = (
   consumerId: string,
-  payload: { categoryId?: string; name?: string; isActive?: boolean },
+  payload: { categoryId?: string; name?: string; nameEn?: string; isActive?: boolean },
   lang: AppLanguage
 ) => sendCsrfJson<ConsumerItem>('PATCH', `/api/v1/consumers/${consumerId}`, payload, lang);
 
@@ -300,13 +308,13 @@ export const listApiGroups = (params: {
   );
 
 export const createApiGroup = (
-  payload: { name: string; description?: string | null },
+  payload: { name: string; nameEn: string; description?: string | null },
   lang: AppLanguage
 ) => sendCsrfJson<ApiGroupItem>('POST', '/api/v1/api-groups', payload, lang);
 
 export const updateApiGroup = (
   groupId: string,
-  payload: { name?: string; description?: string | null; clearDescription?: boolean; isActive?: boolean },
+  payload: { name?: string; nameEn?: string; description?: string | null; clearDescription?: boolean; isActive?: boolean },
   lang: AppLanguage
 ) => sendCsrfJson<ApiGroupItem>('PATCH', `/api/v1/api-groups/${groupId}`, payload, lang);
 
@@ -333,6 +341,7 @@ export const createFileType = (
   payload: {
     catalogCode: string;
     displayName: string;
+    displayNameEn: string;
     maxSizeBytes: number;
     wordTemplateObjectId?: string | null;
     extensions?: string[];
@@ -344,6 +353,7 @@ export const updateFileType = (
   fileTypeId: string,
   payload: {
     displayName?: string;
+    displayNameEn?: string;
     maxSizeBytes?: number;
     wordTemplateObjectId?: string | null;
     clearWordTemplate?: boolean;

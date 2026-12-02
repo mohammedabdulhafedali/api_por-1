@@ -20,7 +20,8 @@ public sealed record FileTypeDto(
     bool SupportsWordTemplate,
     IReadOnlyList<string> Extensions,
     int RequirementRulesCount,
-    string TraceId);
+    string TraceId,
+    string DisplayNameEn = "");
 
 public sealed record CreateFileTypeRequest : IValidatableObject
 {
@@ -32,6 +33,9 @@ public sealed record CreateFileTypeRequest : IValidatableObject
     [MinLength(2, ErrorMessage = "يجب ألا يقل الاسم عن حرفين / DisplayName must be at least 2 characters.")]
     [MaxLength(140)]
     public string DisplayName { get; init; } = string.Empty;
+
+    [MaxLength(140)]
+    public string? DisplayNameEn { get; init; }
 
     [Range(1, 104_857_600, ErrorMessage = "الحد الأقصى للحجم يجب أن يكون بين 1 بايت و100 ميجابايت / MaxSizeBytes must be between 1 and 104857600.")]
     public long MaxSizeBytes { get; init; }
@@ -67,6 +71,9 @@ public sealed record UpdateFileTypeRequest : IValidatableObject
     [MaxLength(140)]
     public string? DisplayName { get; init; }
 
+    [MaxLength(140)]
+    public string? DisplayNameEn { get; init; }
+
     [Range(1, 104_857_600, ErrorMessage = "الحد الأقصى للحجم يجب أن يكون بين 1 بايت و100 ميجابايت / MaxSizeBytes must be between 1 and 104857600.")]
     public long? MaxSizeBytes { get; init; }
 
@@ -87,7 +94,14 @@ public sealed record UpdateFileTypeRequest : IValidatableObject
                 [nameof(DisplayName)]);
         }
 
-        if (DisplayName is null && MaxSizeBytes is null && WordTemplateObjectId is null && !ClearWordTemplate && IsActive is null && Extensions is null)
+        if (DisplayNameEn is not null && DisplayNameEn.Trim().Length < 2)
+        {
+            yield return new ValidationResult(
+                "يجب ألا يقل الاسم الإنجليزي عن حرفين / DisplayNameEn must be at least 2 characters.",
+                [nameof(DisplayNameEn)]);
+        }
+
+        if (DisplayName is null && DisplayNameEn is null && MaxSizeBytes is null && WordTemplateObjectId is null && !ClearWordTemplate && IsActive is null && Extensions is null)
         {
             yield return new ValidationResult(
                 "يجب تحديد حقل واحد على الأقل للتحديث / At least one field is required to update.",

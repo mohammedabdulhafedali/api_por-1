@@ -22,7 +22,8 @@ public sealed record CsrfTokenResponse(
 
 public sealed record RoleSummaryDto(
     Guid Id,
-    string Name);
+    string Name,
+    string NameEn = "");
 
 public sealed record AuthenticatedUserResponse(
     Guid Id,
@@ -34,7 +35,8 @@ public sealed record AuthenticatedUserResponse(
     IReadOnlyList<RoleSummaryDto> Roles,
     IReadOnlyList<string> Permissions,
     string TraceId,
-    string Username = "");
+    string Username = "",
+    string FullNameEn = "");
 
 public sealed record LoginRequest : IValidatableObject
 {
@@ -116,6 +118,9 @@ public sealed record UpdateOwnProfileRequest : IValidatableObject
     [MinLength(2, ErrorMessage = "يجب ألا يقل الاسم عن حرفين / Full name must be at least 2 characters.")]
     [MaxLength(200)]
     public string FullName { get; init; } = string.Empty;
+
+    [MaxLength(200)]
+    public string? FullNameEn { get; init; }
 
     [Required(ErrorMessage = "اسم المستخدم مطلوب / Username is required.")]
     [MinLength(2, ErrorMessage = "اسم المستخدم يجب ألا يقل عن حرفين / Username must be at least 2 characters.")]
