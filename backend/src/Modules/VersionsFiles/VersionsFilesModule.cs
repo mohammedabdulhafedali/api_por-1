@@ -121,7 +121,7 @@ public sealed class VersionsFilesModule : IBackendModule
                 return Results.Ok(archived);
             })
             .WithCsrfValidation()
-            .RequireGeneralPermission("versions.create", "API_VERSION_ARCHIVE_DENIED", "API_VERSION")
+            .RequireGeneralPermission("versions.archive", "API_VERSION_ARCHIVE_DENIED", "API_VERSION")
             .WithName("ArchiveApiVersion")
             .Produces<ApiVersionDto>(StatusCodes.Status200OK);
 
@@ -340,15 +340,18 @@ public sealed class VersionsFilesModule : IBackendModule
         revisionGroup.MapGet("/{revisionId:guid}/files/{fileId:guid}/preview-raw", async (
                 Guid revisionId,
                 Guid fileId,
+                bool? raw,
                 HttpContext httpContext,
                 IVersionsFilesService service,
                 CancellationToken cancellationToken) =>
             {
+                var applyGovernance = raw != true;
                 var (stream, _, contentType, sha256) = await service.StreamCleanRevisionFileInlineAsync(
-                    httpContext.User, revisionId, fileId, cancellationToken);
+                    httpContext.User, revisionId, fileId, applyGovernance, cancellationToken);
                 httpContext.Response.Headers.XContentTypeOptions = "nosniff";
                 httpContext.Response.Headers.CacheControl = "no-store, no-cache";
                 httpContext.Response.Headers["X-File-Sha256"] = sha256;
+                httpContext.Response.Headers["X-Governance-Merged"] = applyGovernance ? "true" : "false";
                 return Results.File(stream, contentType, enableRangeProcessing: false);
             })
             .RequireGeneralPermission("files.view", "REVISION_FILE_PREVIEW_DENIED", "REVISION_FILE")

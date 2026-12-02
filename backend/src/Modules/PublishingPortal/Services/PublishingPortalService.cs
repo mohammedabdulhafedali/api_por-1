@@ -42,6 +42,20 @@ public interface IPublishingPortalService
         string traceId,
         CancellationToken cancellationToken = default);
 
+    Task<ConsumerVersionResponse> ActivateConsumerVersionAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid integrationId,
+        Guid apiVersionId,
+        string traceId,
+        CancellationToken cancellationToken = default);
+
+    Task<ConsumerVersionResponse> DeactivateConsumerVersionAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid integrationId,
+        Guid apiVersionId,
+        string traceId,
+        CancellationToken cancellationToken = default);
+
     Task<PortalIntegrationsResponse> GetPortalIntegrationsAsync(
         ClaimsPrincipal actorPrincipal,
         string traceId,
@@ -103,7 +117,7 @@ public sealed class PublishingPortalService(
         var documentTitle = BuildDocumentTitle(providerName, consumerName, apiGroupName);
 
         var publications = await LoadPublicationsForIntegrationAsync(integrationId, cancellationToken);
-        var activeUsage = await LoadActiveConsumerVersionDtoAsync(integrationId, cancellationToken);
+        var activeUsages = await LoadActiveConsumerVersionDtosAsync(integrationId, cancellationToken);
 
         return new IntegrationPublicationsResponse(
             IntegrationId: integration.Id,
@@ -111,7 +125,8 @@ public sealed class PublishingPortalService(
             DocumentTitle: documentTitle,
             PublicationOption: document.PublicationOption,
             Publications: publications,
-            ActiveConsumerVersion: activeUsage,
+            ActiveConsumerVersion: activeUsages.FirstOrDefault(),
+            ActiveConsumerVersions: activeUsages,
             CanCreatePublication: canCreatePub,
             CanWithdrawPublication: canWithdrawPub,
             CanManageConsumerVersion: canManageUsage,
@@ -413,27 +428,38 @@ public sealed class PublishingPortalService(
                 actorPrincipal, PublishingPermissionCodes.VersionsUsageManage, cancellationToken);
 
         var history = await LoadConsumerVersionHistoryAsync(integrationId, cancellationToken);
-        var active = history.FirstOrDefault(h => h.ValidTo is null);
+        var activeUsages = history.Where(h => h.ValidTo is null).ToList();
+        var publishedVersions = await LoadEligiblePublishedVersionsAsync(integrationId, activeUsages, cancellationToken);
 
         return new ConsumerVersionResponse(
             IntegrationId: integrationId,
-            ActiveUsage: active,
+            ActiveUsage: activeUsages.FirstOrDefault(),
+            ActiveUsages: activeUsages,
+            PublishedVersions: publishedVersions,
             History: history,
             CanManage: canManage,
             TraceId: traceId);
     }
 
-    public async Task<ConsumerVersionResponse> SetConsumerVersionAsync(
+    public Task<ConsumerVersionResponse> SetConsumerVersionAsync(
         ClaimsPrincipal actorPrincipal,
         Guid integrationId,
         SetConsumerVersionRequest request,
+        string traceId,
+        CancellationToken cancellationToken = default)
+        => ActivateConsumerVersionAsync(actorPrincipal, integrationId, request.ApiVersionId, traceId, cancellationToken);
+
+    public async Task<ConsumerVersionResponse> ActivateConsumerVersionAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid integrationId,
+        Guid apiVersionId,
         string traceId,
         CancellationToken cancellationToken = default)
     {
         var actor = await serverAuthorization.RequireGeneralPermissionAsync(
             actorPrincipal,
             PublishingPermissionCodes.VersionsUsageManage,
-            "CONSUMER_VERSION_UPDATE_DENIED",
+            "CONSUMER_VERSION_ACTIVATE_DENIED",
             integrationId,
             "INTEGRATION",
             cancellationToken);
@@ -444,7 +470,7 @@ public sealed class PublishingPortalService(
             actorPrincipal,
             document.Id,
             DocumentPermissionCatalog.VersionUsage,
-            "CONSUMER_VERSION_UPDATE_DENIED",
+            "CONSUMER_VERSION_ACTIVATE_DENIED",
             cancellationToken);
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
@@ -453,13 +479,20 @@ public sealed class PublishingPortalService(
 
         var version = await dbContext.ApiVersions
             .AsNoTracking()
-            .FirstOrDefaultAsync(v => v.Id == request.ApiVersionId && v.IntegrationId == integration.Id, cancellationToken);
+            .FirstOrDefaultAsync(v => v.Id == apiVersionId && v.IntegrationId == integration.Id, cancellationToken);
 
         if (version is null)
         {
             throw ApiContractException.UnprocessableEntity(
                 messageAr: "إصدار API المحدد غير موجود ضمن هذا التكامل.",
                 messageEn: "The selected API version does not belong to this integration.");
+        }
+
+        if (version.IsArchived)
+        {
+            throw ApiContractException.UnprocessableEntity(
+                messageAr: $"لا يمكن تفعيل الإصدار ({version.VersionLabel}) لأنه مؤرشف.",
+                messageEn: $"Cannot activate archived API version '{version.VersionLabel}'.");
         }
 
         var revisionIds = await dbContext.DocumentRevisions
@@ -475,25 +508,23 @@ public sealed class PublishingPortalService(
         if (!hasActivePublication)
         {
             throw ApiContractException.UnprocessableEntity(
-                messageAr: $"لا يمكن اعتماد الإصدار ({version.VersionLabel}) كإصدار قيد الاستخدام حاليًا لأنه لا يملك حزمة منشورة نشطة (PUBLISHED).",
-                messageEn: $"API version '{version.VersionLabel}' cannot be set as active consumer version without an active PUBLISHED publication.");
+                messageAr: $"لا يمكن تفعيل الإصدار ({version.VersionLabel}) كإصدار نشط للمستهلك لأنه لا يملك حزمة منشورة نشطة (PUBLISHED).",
+                messageEn: $"API version '{version.VersionLabel}' cannot be activated without an active PUBLISHED publication.");
         }
 
-        var currentUsage = await dbContext.ConsumerVersionUsage.AsNoTracking()
-            .SingleOrDefaultAsync(u => u.IntegrationId == integration.Id && u.ValidTo == null, cancellationToken);
-        if (currentUsage?.ApiVersionId == version.Id)
+        var existingActive = await dbContext.ConsumerVersionUsage
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                u => u.IntegrationId == integration.Id && u.ApiVersionId == version.Id && u.ValidTo == null,
+                cancellationToken);
+
+        if (existingActive is not null)
         {
             await transaction.CommitAsync(cancellationToken);
             return await GetConsumerVersionAsync(actorPrincipal, integrationId, traceId, cancellationToken);
         }
 
         var now = DateTimeOffset.UtcNow;
-
-        // Close any active row first so partial unique index ux_consumer_version_usage_active_integration_id remains satisfied.
-        await dbContext.ConsumerVersionUsage
-            .Where(u => u.IntegrationId == integration.Id && u.ValidTo == null)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(u => u.ValidTo, now), cancellationToken);
-
         var usage = new ConsumerVersionUsageEntity
         {
             Id = Guid.NewGuid(),
@@ -509,7 +540,7 @@ public sealed class PublishingPortalService(
 
         await serverAuthorization.WriteAuditEventAsync(
             actor.User.Id,
-            "CONSUMER_VERSION_UPDATED",
+            "CONSUMER_VERSION_ACTIVATED",
             "INTEGRATION",
             integration.Id,
             "SUCCESS",
@@ -520,6 +551,75 @@ public sealed class PublishingPortalService(
                 versionLabel = version.VersionLabel,
                 usageId = usage.Id,
                 validFrom = now,
+            },
+            cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+
+        return await GetConsumerVersionAsync(actorPrincipal, integrationId, traceId, cancellationToken);
+    }
+
+    public async Task<ConsumerVersionResponse> DeactivateConsumerVersionAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid integrationId,
+        Guid apiVersionId,
+        string traceId,
+        CancellationToken cancellationToken = default)
+    {
+        var actor = await serverAuthorization.RequireGeneralPermissionAsync(
+            actorPrincipal,
+            PublishingPermissionCodes.VersionsUsageManage,
+            "CONSUMER_VERSION_DEACTIVATE_DENIED",
+            integrationId,
+            "INTEGRATION",
+            cancellationToken);
+
+        var (integration, document) = await LoadIntegrationAndDocumentAsync(integrationId, cancellationToken);
+
+        await documentAuthorization.RequireDocumentPermissionAsync(
+            actorPrincipal,
+            document.Id,
+            DocumentPermissionCatalog.VersionUsage,
+            "CONSUMER_VERSION_DEACTIVATE_DENIED",
+            cancellationToken);
+
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM integrations WHERE id = {integration.Id} FOR UPDATE", cancellationToken);
+
+        var activeUsage = await dbContext.ConsumerVersionUsage
+            .FirstOrDefaultAsync(
+                u => u.IntegrationId == integration.Id && u.ApiVersionId == apiVersionId && u.ValidTo == null,
+                cancellationToken);
+
+        if (activeUsage is null)
+        {
+            throw ApiContractException.NotFound(
+                messageAr: "هذا الإصدار غير مفعّل حاليًا لدى المستهلك.",
+                messageEn: "This API version is not currently active for the consumer.");
+        }
+
+        var version = await dbContext.ApiVersions
+            .AsNoTracking()
+            .FirstOrDefaultAsync(v => v.Id == apiVersionId, cancellationToken);
+
+        var now = DateTimeOffset.UtcNow;
+        activeUsage.ValidTo = now;
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        await serverAuthorization.WriteAuditEventAsync(
+            actor.User.Id,
+            "CONSUMER_VERSION_DEACTIVATED",
+            "INTEGRATION",
+            integration.Id,
+            "SUCCESS",
+            new
+            {
+                integrationId = integration.Id,
+                apiVersionId,
+                versionLabel = version?.VersionLabel ?? "—",
+                usageId = activeUsage.Id,
+                validTo = now,
             },
             cancellationToken);
 
@@ -598,8 +698,11 @@ public sealed class PublishingPortalService(
         var activeUsageRows = await dbContext.ConsumerVersionUsage
             .AsNoTracking()
             .Where(u => integrationIds.Contains(u.IntegrationId) && u.ValidTo == null)
+            .OrderByDescending(u => u.ValidFrom)
             .ToListAsync(cancellationToken);
-        var activeVersionByIntegration = activeUsageRows.ToDictionary(u => u.IntegrationId, u => u.ApiVersionId);
+        var activeUsagesByIntegration = activeUsageRows
+            .GroupBy(u => u.IntegrationId)
+            .ToDictionary(g => g.Key, g => g.ToList());
 
         var docById = consumerDocs.ToDictionary(d => d.Id);
         var items = new List<PortalIntegrationItemDto>();
@@ -622,16 +725,21 @@ public sealed class PublishingPortalService(
                 continue;
             }
 
-            activeVersionByIntegration.TryGetValue(integration.Id, out var activeVerId);
-            var activeVerLabel = activeVerId != Guid.Empty && versionById.TryGetValue(activeVerId, out var activeVer)
-                ? activeVer.VersionLabel
-                : null;
+            var activeUsagesForInt = activeUsagesByIntegration.GetValueOrDefault(integration.Id, []);
+            var activeVerIds = activeUsagesForInt.Select(u => u.ApiVersionId).ToHashSet();
+            var activeVerLabels = activeUsagesForInt
+                .Select(u => versionById.TryGetValue(u.ApiVersionId, out var av) ? av.VersionLabel : null)
+                .Where(lbl => !string.IsNullOrWhiteSpace(lbl))
+                .Select(lbl => lbl!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var activeVerLabel = activeVerLabels.Count > 0 ? string.Join(" · ", activeVerLabels) : null;
 
-            // Prefer the newest active publication on the active consumer version if present, else newest active publication.
+            // Prefer the newest active publication on any active consumer version if present, else newest active publication.
             var selectedPub = integrationPubs.FirstOrDefault(p =>
-                activeVerId != Guid.Empty &&
+                activeVerIds.Count > 0 &&
                 revisionById.TryGetValue(p.RevisionId, out var rev) &&
-                rev.ApiVersionId == activeVerId) ?? integrationPubs[0];
+                activeVerIds.Contains(rev.ApiVersionId)) ?? integrationPubs[0];
 
             var selectedRev = revisionById[selectedPub.RevisionId];
             var selectedVer = versionById[selectedRev.ApiVersionId];
@@ -645,6 +753,7 @@ public sealed class PublishingPortalService(
                 ProviderName: providerName,
                 ApiGroupName: apiGroupName,
                 ActiveConsumerVersionLabel: activeVerLabel,
+                ActiveConsumerVersionLabels: activeVerLabels,
                 LatestPublicationId: selectedPub.Id,
                 LatestPublicationVersionLabel: selectedVer.VersionLabel,
                 LatestPublicationRevisionNumber: selectedRev.RevisionNumber,
@@ -1110,35 +1219,115 @@ public sealed class PublishingPortalService(
                     .ToList());
     }
 
-    private async Task<ConsumerVersionUsageDto?> LoadActiveConsumerVersionDtoAsync(
+    private async Task<IReadOnlyList<ConsumerVersionUsageDto>> LoadActiveConsumerVersionDtosAsync(
         Guid integrationId,
         CancellationToken cancellationToken)
     {
-        var active = await dbContext.ConsumerVersionUsage
+        var actives = await dbContext.ConsumerVersionUsage
             .AsNoTracking()
-            .FirstOrDefaultAsync(u => u.IntegrationId == integrationId && u.ValidTo == null, cancellationToken);
+            .Where(u => u.IntegrationId == integrationId && u.ValidTo == null)
+            .OrderByDescending(u => u.ValidFrom)
+            .ToListAsync(cancellationToken);
 
-        if (active is null)
+        if (actives.Count == 0)
         {
-            return null;
+            return [];
         }
 
-        var version = await dbContext.ApiVersions
-            .AsNoTracking()
-            .FirstOrDefaultAsync(v => v.Id == active.ApiVersionId, cancellationToken);
-        var user = await dbContext.Users
-            .AsNoTracking()
-            .FirstOrDefaultAsync(u => u.Id == active.AssignedBy, cancellationToken);
+        var verIds = actives.Select(a => a.ApiVersionId).Distinct().ToList();
+        var userIds = actives.Select(a => a.AssignedBy).Distinct().ToList();
 
-        return new ConsumerVersionUsageDto(
+        var versions = await dbContext.ApiVersions
+            .AsNoTracking()
+            .Where(v => verIds.Contains(v.Id))
+            .ToDictionaryAsync(v => v.Id, v => v.VersionLabel, cancellationToken);
+
+        var users = await dbContext.Users
+            .AsNoTracking()
+            .Where(u => userIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.FullName, cancellationToken);
+
+        return actives.Select(active => new ConsumerVersionUsageDto(
             Id: active.Id,
             IntegrationId: active.IntegrationId,
             ApiVersionId: active.ApiVersionId,
-            VersionLabel: version?.VersionLabel ?? "—",
+            VersionLabel: versions.GetValueOrDefault(active.ApiVersionId, "—"),
             ValidFrom: active.ValidFrom,
             ValidTo: active.ValidTo,
             AssignedBy: active.AssignedBy,
-            AssignedByName: user?.FullName ?? "—");
+            AssignedByName: users.GetValueOrDefault(active.AssignedBy, "—"))).ToList();
+    }
+
+    private async Task<IReadOnlyList<EligibleConsumerVersionDto>> LoadEligiblePublishedVersionsAsync(
+        Guid integrationId,
+        IReadOnlyList<ConsumerVersionUsageDto> activeUsages,
+        CancellationToken cancellationToken)
+    {
+        var versions = await dbContext.ApiVersions
+            .AsNoTracking()
+            .Where(v => v.IntegrationId == integrationId && !v.IsArchived)
+            .OrderByDescending(v => v.CreatedAt)
+            .ToListAsync(cancellationToken);
+
+        if (versions.Count == 0)
+        {
+            return [];
+        }
+
+        var versionIds = versions.Select(v => v.Id).ToList();
+        var revisions = await dbContext.DocumentRevisions
+            .AsNoTracking()
+            .Where(r => versionIds.Contains(r.ApiVersionId))
+            .ToListAsync(cancellationToken);
+
+        if (revisions.Count == 0)
+        {
+            return [];
+        }
+
+        var revById = revisions.ToDictionary(r => r.Id);
+        var revIds = revisions.Select(r => r.Id).ToList();
+
+        var publishedRows = await dbContext.Publications
+            .AsNoTracking()
+            .Where(p => revIds.Contains(p.RevisionId) && p.State == PublicationStateValues.Published)
+            .OrderByDescending(p => p.PublishedAt)
+            .ToListAsync(cancellationToken);
+
+        if (publishedRows.Count == 0)
+        {
+            return [];
+        }
+
+        var latestPubByVersion = new Dictionary<Guid, (int RevisionNumber, DateTimeOffset PublishedAt)>();
+        foreach (var pub in publishedRows)
+        {
+            if (!revById.TryGetValue(pub.RevisionId, out var rev)) continue;
+            if (!latestPubByVersion.ContainsKey(rev.ApiVersionId))
+            {
+                latestPubByVersion[rev.ApiVersionId] = (rev.RevisionNumber, pub.PublishedAt);
+            }
+        }
+
+        var activeByVerId = activeUsages.ToDictionary(u => u.ApiVersionId);
+
+        return versions
+            .Where(v => latestPubByVersion.ContainsKey(v.Id))
+            .Select(v =>
+            {
+                var pubInfo = latestPubByVersion[v.Id];
+                activeByVerId.TryGetValue(v.Id, out var activeUsage);
+                return new EligibleConsumerVersionDto(
+                    ApiVersionId: v.Id,
+                    VersionLabel: v.VersionLabel,
+                    LatestPublishedRevisionNumber: pubInfo.RevisionNumber,
+                    LatestPublishedAt: pubInfo.PublishedAt,
+                    IsActive: activeUsage is not null,
+                    ActiveUsageId: activeUsage?.Id,
+                    ValidFrom: activeUsage?.ValidFrom,
+                    AssignedByName: activeUsage?.AssignedByName);
+            })
+            .ToList();
     }
 
     private async Task<IReadOnlyList<ConsumerVersionUsageDto>> LoadConsumerVersionHistoryAsync(

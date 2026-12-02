@@ -194,6 +194,8 @@ export const RevisionFilePreviewModal: React.FC<RevisionFilePreviewPanelProps> =
   const [docxPageCount, setDocxPageCount] = useState(0);
   const [docxCurrentPage, setDocxCurrentPage] = useState(1);
   const [docxZoom, setDocxZoom] = useState(100);
+  const [docxMode, setDocxMode] = useState<'governed' | 'raw'>('governed');
+  const [docxModeLoading, setDocxModeLoading] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
   const [activeSheetIdx, setActiveSheetIdx] = useState(0);
@@ -229,6 +231,8 @@ export const RevisionFilePreviewModal: React.FC<RevisionFilePreviewPanelProps> =
       setDocxRenderFailed(false);
       setDocxPageCount(0);
       setDocxCurrentPage(1);
+      setDocxMode('governed');
+      setDocxModeLoading(false);
       setIsExpanded(false);
       setCopied(false);
       setActiveSheetIdx(0);
@@ -250,6 +254,8 @@ export const RevisionFilePreviewModal: React.FC<RevisionFilePreviewPanelProps> =
       setDocxRenderFailed(false);
       setDocxPageCount(0);
       setDocxCurrentPage(1);
+      setDocxMode('governed');
+      setDocxModeLoading(false);
       setCopied(false);
       setActiveSheetIdx(0);
       setPdfBlobUrl((prev) => {
@@ -271,7 +277,7 @@ export const RevisionFilePreviewModal: React.FC<RevisionFilePreviewPanelProps> =
           createdObjectUrl = url;
           setPdfBlobUrl(url);
         } else if (dto.previewKind === 'DOCX') {
-          const buf = await fetchRevisionFileRawBuffer(file.revisionId, file.id, lang);
+          const buf = await fetchRevisionFileRawBuffer(file.revisionId, file.id, lang, false);
           if (cancelled) return;
           setDocxBuffer(buf);
         }
@@ -374,6 +380,22 @@ export const RevisionFilePreviewModal: React.FC<RevisionFilePreviewPanelProps> =
         }
         break;
       }
+    }
+  };
+
+  const handleSwitchDocxMode = async (mode: 'governed' | 'raw') => {
+    if (!file || mode === docxMode || docxModeLoading) return;
+    setDocxModeLoading(true);
+    try {
+      const buf = await fetchRevisionFileRawBuffer(file.revisionId, file.id, lang, mode === 'raw');
+      setDocxMode(mode);
+      setDocxCurrentPage(1);
+      setDocxRenderFailed(false);
+      setDocxBuffer(buf);
+    } catch {
+      // Keep current view if switch fails
+    } finally {
+      setDocxModeLoading(false);
     }
   };
 
@@ -722,6 +744,51 @@ export const RevisionFilePreviewModal: React.FC<RevisionFilePreviewPanelProps> =
                             </button>
                           </div>
                         )}
+                      </div>
+
+                      {/* Governed vs Raw Original Toggle */}
+                      <div
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          borderRadius: 6,
+                          border: '1px solid #475569',
+                          overflow: 'hidden',
+                          background: '#1e293b',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          disabled={docxModeLoading}
+                          onClick={() => handleSwitchDocxMode('governed')}
+                          style={{
+                            padding: '3px 10px',
+                            border: 'none',
+                            cursor: docxModeLoading ? 'wait' : 'pointer',
+                            fontSize: 12,
+                            fontWeight: 600,
+                            background: docxMode === 'governed' ? '#1FA64D' : 'transparent',
+                            color: docxMode === 'governed' ? '#ffffff' : '#cbd5e1',
+                          }}
+                        >
+                          {isAr ? 'النسخة المحدّثة بالحوكمة' : 'Live Governance View'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={docxModeLoading}
+                          onClick={() => handleSwitchDocxMode('raw')}
+                          style={{
+                            padding: '3px 10px',
+                            border: 'none',
+                            cursor: docxModeLoading ? 'wait' : 'pointer',
+                            fontSize: 12,
+                            fontWeight: 600,
+                            background: docxMode === 'raw' ? '#475569' : 'transparent',
+                            color: docxMode === 'raw' ? '#ffffff' : '#cbd5e1',
+                          }}
+                        >
+                          {isAr ? 'الأصل المرفوع' : 'Uploaded Original'}
+                        </button>
                       </div>
 
                       {/* Word Zoom Controls */}

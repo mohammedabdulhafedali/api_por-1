@@ -3,11 +3,13 @@ import { AppLanguage } from '../constants/uiBaseline';
 export interface RoleSummary {
   id: string;
   name: string;
+  nameEn?: string;
 }
 
 export interface AuthenticatedUser {
   id: string;
   fullName: string;
+  fullNameEn?: string;
   username?: string;
   email: string;
   isActive: boolean;
@@ -16,6 +18,17 @@ export interface AuthenticatedUser {
   roles: RoleSummary[];
   permissions: string[];
   traceId?: string;
+}
+
+export function pickLocalized(
+  lang: AppLanguage,
+  ar?: string | null,
+  en?: string | null
+): string {
+  if (lang === 'en') {
+    return (en && en.trim()) || (ar && ar.trim()) || '—';
+  }
+  return (ar && ar.trim()) || (en && en.trim()) || '—';
 }
 
 export interface CsrfTokenPayload {

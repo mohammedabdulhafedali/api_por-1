@@ -122,7 +122,7 @@ public sealed class ApprovalRouteAndChangeConfigService(
         return await dbContext.Roles.AsNoTracking()
             .Where(r => r.IsActive)
             .OrderBy(r => r.Name)
-            .Select(r => new ApprovalRouteRoleOptionDto(r.Id, r.Name, r.IsActive))
+            .Select(r => new ApprovalRouteRoleOptionDto(r.Id, r.Name, r.IsActive, r.NameEn))
             .ToListAsync(cancellationToken);
     }
 
@@ -138,7 +138,7 @@ public sealed class ApprovalRouteAndChangeConfigService(
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim().ToLowerInvariant();
-            query = query.Where(r => r.Name.ToLower().Contains(term));
+            query = query.Where(r => r.Name.ToLower().Contains(term) || r.NameEn.ToLower().Contains(term));
         }
         if (isActive is not null)
         {
@@ -186,6 +186,7 @@ public sealed class ApprovalRouteAndChangeConfigService(
         {
             Id = Guid.NewGuid(),
             Name = trimmedName,
+            NameEn = ResolveEnglishName(trimmedName, request.NameEn),
             // An empty route without stages starts inactive until valid ordered stages are attached (prevents invalid active routes).
             IsActive = validatedStages is { Count: > 0 }
         };
@@ -203,6 +204,7 @@ public sealed class ApprovalRouteAndChangeConfigService(
                     RouteId = route.Id,
                     Position = stage.Position,
                     StageName = stage.StageName,
+                    StageNameEn = stage.StageNameEn,
                     ResponsibleRoleId = stage.ResponsibleRoleId
                 });
             }
@@ -268,6 +270,11 @@ public sealed class ApprovalRouteAndChangeConfigService(
                     messageEn: "Another approval route with this name already exists.");
             }
             route.Name = trimmedName;
+        }
+
+        if (request.NameEn is not null)
+        {
+            route.NameEn = request.NameEn.Trim();
         }
 
         if (request.IsActive == true)
@@ -391,6 +398,7 @@ public sealed class ApprovalRouteAndChangeConfigService(
                 RouteId = routeId,
                 Position = stage.Position,
                 StageName = stage.StageName,
+                StageNameEn = stage.StageNameEn,
                 ResponsibleRoleId = stage.ResponsibleRoleId
             });
         }
@@ -515,7 +523,7 @@ public sealed class ApprovalRouteAndChangeConfigService(
 
         return activeRoutes
             .Where(r => stageCounts.GetValueOrDefault(r.Id, 0) >= 1)
-            .Select(r => new ApprovalRouteOptionDto(r.Id, r.Name, stageCounts[r.Id], r.IsActive))
+            .Select(r => new ApprovalRouteOptionDto(r.Id, r.Name, stageCounts[r.Id], r.IsActive, r.NameEn))
             .ToList();
     }
 
@@ -531,7 +539,7 @@ public sealed class ApprovalRouteAndChangeConfigService(
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim().ToLowerInvariant();
-            query = query.Where(ct => ct.Name.ToLower().Contains(term));
+            query = query.Where(ct => ct.Name.ToLower().Contains(term) || ct.NameEn.ToLower().Contains(term));
         }
         if (isActive is not null)
         {
@@ -575,6 +583,7 @@ public sealed class ApprovalRouteAndChangeConfigService(
         {
             Id = Guid.NewGuid(),
             Name = trimmedName,
+            NameEn = ResolveEnglishName(trimmedName, request.NameEn),
             RouteId = request.RouteId,
             IsActive = true
         };
@@ -621,6 +630,11 @@ public sealed class ApprovalRouteAndChangeConfigService(
                     messageEn: "Another change request type with this name already exists.");
             }
             entity.Name = trimmedName;
+        }
+
+        if (request.NameEn is not null)
+        {
+            entity.NameEn = request.NameEn.Trim();
         }
 
         if (request.RouteId is not null)
@@ -752,7 +766,7 @@ public sealed class ApprovalRouteAndChangeConfigService(
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim().ToLowerInvariant();
-            query = query.Where(cp => cp.Name.ToLower().Contains(term));
+            query = query.Where(cp => cp.Name.ToLower().Contains(term) || cp.NameEn.ToLower().Contains(term));
         }
         if (isActive is not null)
         {
@@ -796,6 +810,7 @@ public sealed class ApprovalRouteAndChangeConfigService(
         {
             Id = Guid.NewGuid(),
             Name = trimmedName,
+            NameEn = ResolveEnglishName(trimmedName, request.NameEn),
             IsActive = true
         };
 
@@ -852,6 +867,11 @@ public sealed class ApprovalRouteAndChangeConfigService(
                     messageEn: "Another change policy with this name already exists.");
             }
             policy.Name = trimmedName;
+        }
+
+        if (request.NameEn is not null)
+        {
+            policy.NameEn = request.NameEn.Trim();
         }
 
         if (request.IsActive == false && policy.IsActive)
@@ -980,7 +1000,7 @@ public sealed class ApprovalRouteAndChangeConfigService(
     // ========================================================================
     // Private Validation & Projection Helpers
     // ========================================================================
-    private sealed record ValidatedStageSpec(int Position, string StageName, Guid ResponsibleRoleId);
+    private sealed record ValidatedStageSpec(int Position, string StageName, string StageNameEn, Guid ResponsibleRoleId);
 
     private async Task<List<ValidatedStageSpec>> ValidateStagesAsync(
         IReadOnlyList<ApprovalRouteStageInput> inputs,
@@ -1037,7 +1057,15 @@ public sealed class ApprovalRouteAndChangeConfigService(
             }
         }
 
-        return sorted.Select(s => new ValidatedStageSpec(s.Position, s.StageName.Trim(), s.ResponsibleRoleId)).ToList();
+        return sorted.Select(s =>
+        {
+            var stName = s.StageName.Trim();
+            return new ValidatedStageSpec(
+                s.Position,
+                stName,
+                ResolveEnglishName(stName, s.StageNameEn),
+                s.ResponsibleRoleId);
+        }).ToList();
     }
 
     private async Task ValidateActiveNonEmptyRouteAsync(Guid routeId, CancellationToken cancellationToken)
@@ -1133,7 +1161,9 @@ public sealed class ApprovalRouteAndChangeConfigService(
                     x.Stage.StageName,
                     x.Role.Id,
                     x.Role.Name,
-                    x.Role.IsActive)).ToList());
+                    x.Role.IsActive,
+                    x.Stage.StageNameEn,
+                    x.Role.NameEn)).ToList());
 
         var ctCounts = await dbContext.ChangeTypes.AsNoTracking()
             .Where(ct => routeIds.Contains(ct.RouteId))
@@ -1169,7 +1199,8 @@ public sealed class ApprovalRouteAndChangeConfigService(
             docCounts.GetValueOrDefault(r.Id, 0),
             runCounts.GetValueOrDefault(r.Id, 0),
             traceId,
-            lockedRouteIds.Contains(r.Id))).ToList();
+            lockedRouteIds.Contains(r.Id),
+            r.NameEn)).ToList();
     }
 
     private async Task<List<ChangeTypeDto>> BuildChangeTypeDtosAsync(
@@ -1220,7 +1251,9 @@ public sealed class ApprovalRouteAndChangeConfigService(
                 ct.IsActive,
                 policyCounts.GetValueOrDefault(ct.Id, 0),
                 crCounts.GetValueOrDefault(ct.Id, 0),
-                traceId);
+                traceId,
+                ct.NameEn,
+                route?.NameEn ?? string.Empty);
         }).ToList();
     }
 
@@ -1254,7 +1287,9 @@ public sealed class ApprovalRouteAndChangeConfigService(
                     x.ChangeType.Name,
                     x.Route.Id,
                     x.Route.Name,
-                    x.ChangeType.IsActive)).ToList());
+                    x.ChangeType.IsActive,
+                    x.ChangeType.NameEn,
+                    x.Route.NameEn)).ToList());
 
         var docCounts = await dbContext.ApiDocuments.AsNoTracking()
             .Where(d => policyIds.Contains(d.ChangePolicyId))
@@ -1268,6 +1303,12 @@ public sealed class ApprovalRouteAndChangeConfigService(
             p.IsActive,
             typesByPolicy.GetValueOrDefault(p.Id, []),
             docCounts.GetValueOrDefault(p.Id, 0),
-            traceId)).ToList();
+            traceId,
+            p.NameEn)).ToList();
     }
+
+    private static string ResolveEnglishName(string primaryName, string? explicitNameEn)
+        => !string.IsNullOrWhiteSpace(explicitNameEn)
+            ? explicitNameEn.Trim()
+            : (!primaryName.Any(ch => ch is >= '\u0600' and <= '\u06FF') ? primaryName : string.Empty);
 }

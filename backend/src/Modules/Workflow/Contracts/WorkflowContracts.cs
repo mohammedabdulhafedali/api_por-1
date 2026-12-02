@@ -110,6 +110,33 @@ public sealed record WorkflowInboxResponse(
     IReadOnlyList<WorkflowInboxItemDto> Items,
     string TraceId);
 
+public sealed record IntegrationWorkflowRunItemDto(
+    Guid RunId,
+    string TargetKind,
+    Guid TargetId,
+    string TargetLabelAr,
+    string TargetLabelEn,
+    string? VersionLabel,
+    int? RevisionNumber,
+    Guid RouteId,
+    string RouteName,
+    string Status,
+    Guid SubmittedBy,
+    string SubmittedByName,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? EndedAt,
+    int CompletedStagesCount,
+    int TotalStagesCount,
+    Guid? ActiveStageId,
+    string? ActiveStageName,
+    string? ActiveStageRoleName,
+    bool CanCurrentUserDecide);
+
+public sealed record IntegrationWorkflowRunsResponse(
+    Guid IntegrationId,
+    IReadOnlyList<IntegrationWorkflowRunItemDto> Items,
+    string TraceId);
+
 public sealed record WorkflowDecisionHistoryEntryDto(
     Guid RunId,
     Guid StageId,

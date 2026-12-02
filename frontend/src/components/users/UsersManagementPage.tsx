@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiProblemError, BlockingDependencyGroup } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup, pickLocalized } from '../../api/authApi';
 import { RoleDetails, listRoles, replaceUserRoles } from '../../api/rolesApi';
 import {
   UserSummary,
@@ -25,7 +25,7 @@ import {
   TextInput,
 } from '../ui';
 
-type PageMode = 'list' | 'create' | 'assign-roles' | 'permissions';
+type PageMode = 'list' | 'create' | 'edit' | 'assign-roles' | 'permissions';
 
 interface ModalState {
   variant: 'success' | 'error' | 'confirm';
@@ -267,6 +267,7 @@ export function UsersManagementPage({
 
   // Standalone create / multi-role assignment form state
   const [formFullName, setFormFullName] = useState('');
+  const [formFullNameEn, setFormFullNameEn] = useState('');
   const [formUsername, setFormUsername] = useState('');
   const [formEmail, setFormEmail] = useState('');
   const [formInitialPassword, setFormInitialPassword] = useState('');
@@ -342,6 +343,7 @@ export function UsersManagementPage({
   const openCreatePage = () => {
     setEditingUser(null);
     setFormFullName('');
+    setFormFullNameEn('');
     setFormUsername('');
     setFormEmail('');
     setFormInitialPassword('');
@@ -352,6 +354,16 @@ export function UsersManagementPage({
     if (canAssignRoles) {
       void loadAvailableRoles();
     }
+  };
+
+  const openEditPage = (user: UserSummary) => {
+    setEditingUser(user);
+    setFormFullName(user.fullName);
+    setFormFullNameEn(user.fullNameEn ?? '');
+    setFormUsername(user.username ?? '');
+    setFormEmail(user.email);
+    setFieldErrors({});
+    setMode('edit');
   };
 
   const openAssignRolesPage = (user: UserSummary) => {
@@ -372,6 +384,9 @@ export function UsersManagementPage({
   const handleSaveCreate = async () => {
     const errs: Record<string, string> = {};
     if (formFullName.trim().length < 2) errs.fullName = copy.requiredNameError;
+    if (formFullNameEn.trim().length < 2) {
+      errs.fullNameEn = lang === 'ar' ? 'يرجى إدخال الاسم الكامل بالإنجليزية (حرفان على الأقل).' : 'English full name is required (at least 2 characters).';
+    }
     if (formUsername.trim().length < 2) errs.username = copy.requiredUsernameError;
     if (!formEmail.trim()) errs.email = copy.requiredEmailError;
     if (!formInitialPassword.trim()) {
@@ -392,6 +407,7 @@ export function UsersManagementPage({
       await createUserAccount(
         {
           fullName: formFullName,
+          fullNameEn: formFullNameEn,
           username: formUsername.trim(),
           email: formEmail,
           consumerEntityId: null,
@@ -406,6 +422,57 @@ export function UsersManagementPage({
         variant: 'success',
         title: copy.createSuccessTitle,
         message: copy.createSuccessMsg,
+      });
+      await loadDirectory();
+      onPermissionsChanged?.();
+    } catch (err) {
+      if (err instanceof ApiProblemError && err.status === 401) {
+        onSessionExpired();
+        return;
+      }
+      const apiErr = err instanceof ApiProblemError ? err : null;
+      setModal({
+        variant: 'error',
+        title: apiErr?.title ?? copy.validationTitle,
+        message: apiErr?.message ?? copy.validationMessage,
+      });
+    }
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingUser) return;
+    const errs: Record<string, string> = {};
+    if (formFullName.trim().length < 2) errs.fullName = copy.requiredNameError;
+    if (formFullNameEn.trim().length < 2) {
+      errs.fullNameEn = lang === 'ar' ? 'يرجى إدخال الاسم الكامل بالإنجليزية (حرفان على الأقل).' : 'English full name is required (at least 2 characters).';
+    }
+    if (formUsername.trim().length < 2) errs.username = copy.requiredUsernameError;
+
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs);
+      setModal({
+        variant: 'error',
+        title: copy.validationTitle,
+        message: copy.validationMessage,
+      });
+      return;
+    }
+
+    try {
+      await updateUserAccount(
+        editingUser.id,
+        {
+          fullName: formFullName.trim(),
+          fullNameEn: formFullNameEn.trim(),
+          username: formUsername.trim(),
+        },
+        lang
+      );
+      setMode('list');
+      setModal({
+        variant: 'success',
+        title: copy.editSuccessTitle,
+        message: copy.editSuccessMsg,
       });
       await loadDirectory();
       onPermissionsChanged?.();
@@ -519,7 +586,16 @@ export function UsersManagementPage({
       {
         key: 'fullName',
         header: copy.colName,
-        render: (row) => <strong>{row.fullName}</strong>,
+        render: (row) => (
+          <div>
+            <strong>{pickLocalized(lang, row.fullName, row.fullNameEn)}</strong>
+            {row.fullNameEn && row.fullNameEn !== row.fullName && (
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                {lang === 'ar' ? row.fullNameEn : row.fullName}
+              </div>
+            )}
+          </div>
+        ),
       },
       {
         key: 'username',
@@ -539,7 +615,7 @@ export function UsersManagementPage({
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {row.roles.map((r) => (
                 <StatusBadge key={r.id} variant="neutral">
-                  {r.name}
+                  {pickLocalized(lang, r.name, r.nameEn)}
                 </StatusBadge>
               ))}
             </div>
@@ -565,13 +641,20 @@ export function UsersManagementPage({
         render: (row) => (
           <div className="row-actions">
             {canEdit && (
-              <RowActionButton
-                icon="power"
-                label={row.isActive ? copy.deactivateBtn : copy.activateBtn}
-                variant={row.isActive ? 'warning' : 'success'}
-                disabled={row.id === currentUserId && row.isActive}
-                onClick={() => handleToggleActive(row)}
-              />
+              <>
+                <RowActionButton
+                  icon="edit"
+                  label={copy.editBtn}
+                  onClick={() => openEditPage(row)}
+                />
+                <RowActionButton
+                  icon="power"
+                  label={row.isActive ? copy.deactivateBtn : copy.activateBtn}
+                  variant={row.isActive ? 'warning' : 'success'}
+                  disabled={row.id === currentUserId && row.isActive}
+                  onClick={() => handleToggleActive(row)}
+                />
+              </>
             )}
             {canAssignRoles && (
               <RowActionButton
@@ -720,16 +803,17 @@ export function UsersManagementPage({
         />
       ) : (
         <StandaloneFormPage
-          modeBadgeLabel={mode === 'create' ? copy.createBadge : copy.assignRolesBadge}
-          formTitle={mode === 'create' ? copy.createTitle : copy.assignRolesTitle}
-          formSubtitle={mode === 'create' ? copy.createSubtitle : copy.assignRolesSubtitle}
+          modeBadgeLabel={mode === 'create' ? copy.createBadge : mode === 'edit' ? copy.editBadge : copy.assignRolesBadge}
+          formTitle={mode === 'create' ? copy.createTitle : mode === 'edit' ? copy.editTitle : copy.assignRolesTitle}
+          formSubtitle={mode === 'create' ? copy.createSubtitle : mode === 'edit' ? copy.editSubtitle : copy.assignRolesSubtitle}
           backButtonLabel={copy.backBtn}
-          submitButtonLabel={mode === 'create' ? copy.saveCreateBtn : copy.saveRolesBtn}
+          submitButtonLabel={mode === 'create' ? copy.saveCreateBtn : mode === 'edit' ? copy.saveEditBtn : copy.saveRolesBtn}
           cancelButtonLabel={copy.cancelBtn}
           onBack={() => setMode('list')}
           onCancel={() => setMode('list')}
           onSubmit={() => {
             if (mode === 'create') void handleSaveCreate();
+            else if (mode === 'edit') void handleSaveEdit();
             else void handleSaveAssignRoles();
           }}
         >
@@ -806,7 +890,7 @@ export function UsersManagementPage({
               <div className="form-grid-2">
                 <FormField
                   id="user-fullname-input"
-                  label={copy.fullNameLabel}
+                  label={lang === 'ar' ? 'الاسم الكامل (عربي)' : 'Full Name (Arabic)'}
                   required
                   error={fieldErrors.fullName}
                 >
@@ -823,9 +907,27 @@ export function UsersManagementPage({
                 </FormField>
 
                 <FormField
+                  id="user-fullname-en-input"
+                  label={lang === 'ar' ? 'الاسم الكامل (إنجليزي)' : 'Full Name (English)'}
+                  required
+                  error={fieldErrors.fullNameEn}
+                >
+                  <TextInput
+                    id="user-fullname-en-input"
+                    ltrCode
+                    value={formFullNameEn}
+                    hasError={Boolean(fieldErrors.fullNameEn)}
+                    onChange={(e) => {
+                      setFormFullNameEn(e.target.value);
+                      setFieldErrors((prev) => ({ ...prev, fullNameEn: '' }));
+                    }}
+                  />
+                </FormField>
+
+                <FormField
                   id="user-username-input"
                   label={copy.usernameLabel}
-                  required={mode === 'create'}
+                  required
                   error={fieldErrors.username}
                 >
                   <TextInput
@@ -841,45 +943,49 @@ export function UsersManagementPage({
                   />
                 </FormField>
 
-                <FormField
-                  id="user-initial-password-input"
-                  label={lang === 'ar' ? 'كلمة المرور الأولية' : 'Initial Password'}
-                  required
-                  error={fieldErrors.initialPassword}
-                  hint={lang === 'ar' ? '15 خانة على الأقل تشمل حروفًا كبيرة وصغيرة وأرقامًا ورموزًا.' : 'Minimum 15 characters with upper, lower, digit, and symbol.'}
-                >
-                  <TextInput
-                    id="user-initial-password-input"
-                    type="password"
-                    ltrCode
-                    value={formInitialPassword}
-                    hasError={Boolean(fieldErrors.initialPassword)}
-                    onChange={(e) => {
-                      setFormInitialPassword(e.target.value);
-                      setFieldErrors((prev) => ({ ...prev, initialPassword: '' }));
-                    }}
-                  />
-                </FormField>
+                {mode === 'create' && (
+                  <>
+                    <FormField
+                      id="user-initial-password-input"
+                      label={lang === 'ar' ? 'كلمة المرور الأولية' : 'Initial Password'}
+                      required
+                      error={fieldErrors.initialPassword}
+                      hint={lang === 'ar' ? '15 خانة على الأقل تشمل حروفًا كبيرة وصغيرة وأرقامًا ورموزًا.' : 'Minimum 15 characters with upper, lower, digit, and symbol.'}
+                    >
+                      <TextInput
+                        id="user-initial-password-input"
+                        type="password"
+                        ltrCode
+                        value={formInitialPassword}
+                        hasError={Boolean(fieldErrors.initialPassword)}
+                        onChange={(e) => {
+                          setFormInitialPassword(e.target.value);
+                          setFieldErrors((prev) => ({ ...prev, initialPassword: '' }));
+                        }}
+                      />
+                    </FormField>
 
-                <FormField
-                  id="user-email-input"
-                  label={copy.emailLabel}
-                  required
-                  error={fieldErrors.email}
-                >
-                  <TextInput
-                    ref={emailInputRef}
-                    id="user-email-input"
-                    type="email"
-                    ltrCode
-                    value={formEmail}
-                    hasError={Boolean(fieldErrors.email)}
-                    onChange={(e) => {
-                      setFormEmail(e.target.value);
-                      setFieldErrors((prev) => ({ ...prev, email: '' }));
-                    }}
-                  />
-                </FormField>
+                    <FormField
+                      id="user-email-input"
+                      label={copy.emailLabel}
+                      required
+                      error={fieldErrors.email}
+                    >
+                      <TextInput
+                        ref={emailInputRef}
+                        id="user-email-input"
+                        type="email"
+                        ltrCode
+                        value={formEmail}
+                        hasError={Boolean(fieldErrors.email)}
+                        onChange={(e) => {
+                          setFormEmail(e.target.value);
+                          setFieldErrors((prev) => ({ ...prev, email: '' }));
+                        }}
+                      />
+                    </FormField>
+                  </>
+                )}
               </div>
 
               {mode === 'create' && canAssignRoles && (

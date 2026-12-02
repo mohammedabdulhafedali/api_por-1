@@ -27,7 +27,8 @@ public sealed record RequirementFileTypeOptionDto(
     string DisplayName,
     IReadOnlyList<string> Extensions,
     long MaxSizeBytes,
-    bool IsActive);
+    bool IsActive,
+    string DisplayNameEn = "");
 
 public sealed record RequirementRuleInput : IValidatableObject
 {
@@ -114,7 +115,8 @@ public sealed record FileRequirementRuleDto(
     string RequirementMode,
     int MinCount,
     int MaxCount,
-    string? ConditionSpecJson);
+    string? ConditionSpecJson,
+    string FileTypeNameEn = "");
 
 public sealed record FileRequirementTemplateDto(
     Guid Id,
@@ -124,7 +126,8 @@ public sealed record FileRequirementTemplateDto(
     int DocumentsCount,
     int SnapshotCount,
     DateTimeOffset? LatestSnapshotAt,
-    string TraceId);
+    string TraceId,
+    string NameEn = "");
 
 public sealed record RequirementTemplateSnapshotDto(
     Guid AuditEventId,
@@ -143,6 +146,9 @@ public sealed record CreateRequirementTemplateRequest : IValidatableObject
     [MinLength(2, ErrorMessage = "اسم القالب لا يقل عن حرفين / Name must be at least 2 characters.")]
     [MaxLength(200)]
     public string Name { get; init; } = string.Empty;
+
+    [MaxLength(200)]
+    public string? NameEn { get; init; }
 
     [Required]
     public IReadOnlyList<RequirementRuleInput> Rules { get; init; } = [];
@@ -174,6 +180,9 @@ public sealed record UpdateRequirementTemplateRequest : IValidatableObject
     [MaxLength(200)]
     public string? Name { get; init; }
 
+    [MaxLength(200)]
+    public string? NameEn { get; init; }
+
     public bool? IsActive { get; init; }
 
     public IReadOnlyList<RequirementRuleInput>? Rules { get; init; }
@@ -183,6 +192,11 @@ public sealed record UpdateRequirementTemplateRequest : IValidatableObject
         if (Name is not null && Name.Trim().Length < 2)
         {
             yield return new ValidationResult("اسم القالب لا يقل عن حرفين.", [nameof(Name)]);
+        }
+
+        if (NameEn is not null && NameEn.Trim().Length < 2)
+        {
+            yield return new ValidationResult("الاسم الإنجليزي للقالب لا يقل عن حرفين.", [nameof(NameEn)]);
         }
 
         if (Rules is not null && Rules.Count == 0)
@@ -199,7 +213,7 @@ public sealed record UpdateRequirementTemplateRequest : IValidatableObject
             }
         }
 
-        if (Name is null && IsActive is null && Rules is null)
+        if (Name is null && NameEn is null && IsActive is null && Rules is null)
         {
             yield return new ValidationResult(
                 "يجب تحديد حقل واحد على الأقل للتحديث.",
@@ -244,7 +258,8 @@ internal static class GovernanceValidationHelpers
 public sealed record ApprovalRouteRoleOptionDto(
     Guid Id,
     string Name,
-    bool IsActive);
+    bool IsActive,
+    string NameEn = "");
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ApprovalRouteStageInput : IValidatableObject
@@ -256,6 +271,9 @@ public sealed record ApprovalRouteStageInput : IValidatableObject
     [MinLength(2, ErrorMessage = "اسم المرحلة لا يقل عن حرفين / StageName must be at least 2 characters.")]
     [MaxLength(160)]
     public string StageName { get; init; } = string.Empty;
+
+    [MaxLength(160)]
+    public string? StageNameEn { get; init; }
 
     [Required]
     public Guid ResponsibleRoleId { get; init; }
@@ -272,6 +290,11 @@ public sealed record ApprovalRouteStageInput : IValidatableObject
             yield return new ValidationResult("اسم المرحلة مطلوب (حرفان على الأقل).", [nameof(StageName)]);
         }
 
+        if (StageNameEn is not null && StageNameEn.Trim().Length < 2)
+        {
+            yield return new ValidationResult("الاسم الإنجليزي للمرحلة لا يقل عن حرفين.", [nameof(StageNameEn)]);
+        }
+
         if (ResponsibleRoleId == Guid.Empty)
         {
             yield return new ValidationResult("الدور المسؤول عن المرحلة مطلوب.", [nameof(ResponsibleRoleId)]);
@@ -285,7 +308,9 @@ public sealed record ApprovalRouteStageDto(
     string StageName,
     Guid ResponsibleRoleId,
     string ResponsibleRoleName,
-    bool ResponsibleRoleIsActive);
+    bool ResponsibleRoleIsActive,
+    string StageNameEn = "",
+    string ResponsibleRoleNameEn = "");
 
 public sealed record ApprovalRouteDto(
     Guid Id,
@@ -296,7 +321,8 @@ public sealed record ApprovalRouteDto(
     int DocumentsCount,
     int ActiveWorkflowRunsCount,
     string TraceId,
-    bool IsLockedByWorkflow = false);
+    bool IsLockedByWorkflow = false,
+    string NameEn = "");
 
 public sealed record CreateApprovalRouteRequest : IValidatableObject
 {
@@ -304,6 +330,9 @@ public sealed record CreateApprovalRouteRequest : IValidatableObject
     [MinLength(2, ErrorMessage = "اسم مسار الاعتماد لا يقل عن حرفين.")]
     [MaxLength(200)]
     public string Name { get; init; } = string.Empty;
+
+    [MaxLength(200)]
+    public string? NameEn { get; init; }
 
     public IReadOnlyList<ApprovalRouteStageInput>? Stages { get; init; }
 
@@ -329,6 +358,9 @@ public sealed record UpdateApprovalRouteRequest : IValidatableObject
     [MaxLength(200)]
     public string? Name { get; init; }
 
+    [MaxLength(200)]
+    public string? NameEn { get; init; }
+
     public bool? IsActive { get; init; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
@@ -338,7 +370,12 @@ public sealed record UpdateApprovalRouteRequest : IValidatableObject
             yield return new ValidationResult("اسم المسار لا يقل عن حرفين.", [nameof(Name)]);
         }
 
-        if (Name is null && IsActive is null)
+        if (NameEn is not null && NameEn.Trim().Length < 2)
+        {
+            yield return new ValidationResult("الاسم الإنجليزي للمسار لا يقل عن حرفين.", [nameof(NameEn)]);
+        }
+
+        if (Name is null && NameEn is null && IsActive is null)
         {
             yield return new ValidationResult("يجب تحديد حقل واحد على الأقل للتحديث.", [nameof(Name)]);
         }
@@ -374,7 +411,8 @@ public sealed record ApprovalRouteOptionDto(
     Guid Id,
     string Name,
     int StageCount,
-    bool IsActive);
+    bool IsActive,
+    string NameEn = "");
 
 public sealed record ChangeTypeDto(
     Guid Id,
@@ -386,7 +424,9 @@ public sealed record ChangeTypeDto(
     bool IsActive,
     int PoliciesCount,
     int ChangeRequestsCount,
-    string TraceId);
+    string TraceId,
+    string NameEn = "",
+    string RouteNameEn = "");
 
 public sealed record CreateChangeTypeRequest : IValidatableObject
 {
@@ -394,6 +434,9 @@ public sealed record CreateChangeTypeRequest : IValidatableObject
     [MinLength(2, ErrorMessage = "اسم نوع التغيير لا يقل عن حرفين.")]
     [MaxLength(160)]
     public string Name { get; init; } = string.Empty;
+
+    [MaxLength(160)]
+    public string? NameEn { get; init; }
 
     [Required]
     public Guid RouteId { get; init; }
@@ -417,6 +460,9 @@ public sealed record UpdateChangeTypeRequest : IValidatableObject
     [MaxLength(160)]
     public string? Name { get; init; }
 
+    [MaxLength(160)]
+    public string? NameEn { get; init; }
+
     public Guid? RouteId { get; init; }
 
     public bool? IsActive { get; init; }
@@ -428,12 +474,17 @@ public sealed record UpdateChangeTypeRequest : IValidatableObject
             yield return new ValidationResult("اسم نوع التغيير لا يقل عن حرفين.", [nameof(Name)]);
         }
 
+        if (NameEn is not null && NameEn.Trim().Length < 2)
+        {
+            yield return new ValidationResult("الاسم الإنجليزي لنوع التغيير لا يقل عن حرفين.", [nameof(NameEn)]);
+        }
+
         if (RouteId is not null && RouteId.Value == Guid.Empty)
         {
             yield return new ValidationResult("مسار الاعتماد غير صالح.", [nameof(RouteId)]);
         }
 
-        if (Name is null && RouteId is null && IsActive is null)
+        if (Name is null && NameEn is null && RouteId is null && IsActive is null)
         {
             yield return new ValidationResult("يجب تحديد حقل واحد على الأقل للتحديث.", [nameof(Name)]);
         }
@@ -445,7 +496,9 @@ public sealed record ChangePolicyTypeSummaryDto(
     string ChangeTypeName,
     Guid RouteId,
     string RouteName,
-    bool ChangeTypeIsActive);
+    bool ChangeTypeIsActive,
+    string ChangeTypeNameEn = "",
+    string RouteNameEn = "");
 
 public sealed record ChangePolicyDto(
     Guid Id,
@@ -453,7 +506,8 @@ public sealed record ChangePolicyDto(
     bool IsActive,
     IReadOnlyList<ChangePolicyTypeSummaryDto> ChangeTypes,
     int DocumentsCount,
-    string TraceId);
+    string TraceId,
+    string NameEn = "");
 
 public sealed record CreateChangePolicyRequest : IValidatableObject
 {
@@ -461,6 +515,9 @@ public sealed record CreateChangePolicyRequest : IValidatableObject
     [MinLength(2, ErrorMessage = "اسم سياسة التغيير لا يقل عن حرفين.")]
     [MaxLength(160)]
     public string Name { get; init; } = string.Empty;
+
+    [MaxLength(160)]
+    public string? NameEn { get; init; }
 
     [Required]
     public IReadOnlyList<Guid> ChangeTypeIds { get; init; } = [];
@@ -486,6 +543,9 @@ public sealed record UpdateChangePolicyRequest : IValidatableObject
     [MaxLength(160)]
     public string? Name { get; init; }
 
+    [MaxLength(160)]
+    public string? NameEn { get; init; }
+
     public bool? IsActive { get; init; }
 
     public IReadOnlyList<Guid>? ChangeTypeIds { get; init; }
@@ -497,6 +557,11 @@ public sealed record UpdateChangePolicyRequest : IValidatableObject
             yield return new ValidationResult("اسم سياسة التغيير لا يقل عن حرفين.", [nameof(Name)]);
         }
 
+        if (NameEn is not null && NameEn.Trim().Length < 2)
+        {
+            yield return new ValidationResult("الاسم الإنجليزي لسياسة التغيير لا يقل عن حرفين.", [nameof(NameEn)]);
+        }
+
         if (ChangeTypeIds is not null && ChangeTypeIds.Count == 0)
         {
             yield return new ValidationResult(
@@ -504,7 +569,7 @@ public sealed record UpdateChangePolicyRequest : IValidatableObject
                 [nameof(ChangeTypeIds)]);
         }
 
-        if (Name is null && IsActive is null && ChangeTypeIds is null)
+        if (Name is null && NameEn is null && IsActive is null && ChangeTypeIds is null)
         {
             yield return new ValidationResult("يجب تحديد حقل واحد على الأقل للتحديث.", [nameof(Name)]);
         }

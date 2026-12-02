@@ -39,6 +39,7 @@ public static class DocumentPermissionCatalog
     public const string FilesRescan = "doc.files.rescan";
     public const string WordGenerate = "doc.files.word_generate";
     public const string VersionCreate = "doc.versions.create";
+    public const string VersionArchive = "doc.versions.archive";
     public const string VersionUsage = "doc.versions.usage";
     public const string RevisionCreate = "doc.revisions.create";
     public const string RevisionSubmit = "doc.revisions.submit";
@@ -58,7 +59,7 @@ public static class DocumentPermissionCatalog
         [FilesView] = View, [FilesDownload] = View,
         [FilesUpload] = FilesManage, [FilesDelete] = FilesManage,
         [FilesRescan] = FilesManage, [WordGenerate] = FilesManage,
-        [VersionCreate] = VersionManage, [VersionUsage] = Publish,
+        [VersionCreate] = VersionManage, [VersionArchive] = VersionManage, [VersionUsage] = Publish,
         [RevisionCreate] = Edit, [RevisionSubmit] = Edit,
         [ReviewApprove] = Review, [ReviewReturn] = Review, [ReviewReject] = Review,
         [PublicationCreate] = Publish, [PublicationWithdraw] = Publish,
@@ -85,6 +86,7 @@ public static class DocumentPermissionCatalog
         new(FilesRescan, "files.rescan", "إعادة الفحص", "Rescan files"),
         new(WordGenerate, "files.word_generate", "إنشاء مشتق Word", "Generate Word derivative"),
         new(VersionCreate, "versions.create", "إنشاء إصدار", "Create version"),
+        new(VersionArchive, "versions.archive", "أرشفة إصدار", "Archive version"),
         new(VersionUsage, "versions.usage", "تعيين الإصدار المستخدم", "Set consumer version"),
         new(RevisionCreate, "revisions.create", "إنشاء مراجعة", "Create revision"),
         new(RevisionSubmit, "revisions.submit", "تقديم للمراجعة", "Submit revision"),
@@ -171,6 +173,8 @@ public sealed class DocumentAuthorizationService(
         var map = existingRows.ToDictionary(p => p.Code, StringComparer.OrdinalIgnoreCase);
         var addedAny = false;
 
+        var addedVersionArchive = !map.ContainsKey(DocumentPermissionCatalog.VersionArchive);
+
         foreach (var meta in DocumentPermissionCatalog.All)
         {
             if (!map.ContainsKey(meta.Code))
@@ -191,6 +195,53 @@ public sealed class DocumentAuthorizationService(
         if (addedAny)
         {
             await dbContext.SaveChangesAsync(cancellationToken);
+
+            if (addedVersionArchive &&
+                map.TryGetValue(DocumentPermissionCatalog.VersionArchive, out var archivePerm))
+            {
+                var sourcePermIds = new List<Guid>();
+                if (map.TryGetValue(DocumentPermissionCatalog.VersionManage, out var vmPerm)) sourcePermIds.Add(vmPerm.Id);
+                if (map.TryGetValue(DocumentPermissionCatalog.VersionCreate, out var vcPerm)) sourcePermIds.Add(vcPerm.Id);
+
+                if (sourcePermIds.Count > 0)
+                {
+                    var roleSourceRows = await dbContext.DocumentRolePermissions.AsNoTracking()
+                        .Where(r => sourcePermIds.Contains(r.PermissionId))
+                        .ToListAsync(cancellationToken);
+
+                    foreach (var grp in roleSourceRows.GroupBy(r => new { r.DocumentId, r.RoleId }))
+                    {
+                        var preferred = grp.FirstOrDefault(r => map.TryGetValue(DocumentPermissionCatalog.VersionManage, out var p) && r.PermissionId == p.Id) ?? grp.First();
+                        dbContext.DocumentRolePermissions.Add(new DocumentRolePermissionEntity
+                        {
+                            Id = Guid.NewGuid(),
+                            DocumentId = grp.Key.DocumentId,
+                            RoleId = grp.Key.RoleId,
+                            PermissionId = archivePerm.Id,
+                            Decision = preferred.Decision
+                        });
+                    }
+
+                    var userSourceRows = await dbContext.DocumentUserPermissions.AsNoTracking()
+                        .Where(u => sourcePermIds.Contains(u.PermissionId))
+                        .ToListAsync(cancellationToken);
+
+                    foreach (var grp in userSourceRows.GroupBy(u => new { u.DocumentId, u.UserId }))
+                    {
+                        var preferred = grp.FirstOrDefault(u => map.TryGetValue(DocumentPermissionCatalog.VersionManage, out var p) && u.PermissionId == p.Id) ?? grp.First();
+                        dbContext.DocumentUserPermissions.Add(new DocumentUserPermissionEntity
+                        {
+                            Id = Guid.NewGuid(),
+                            DocumentId = grp.Key.DocumentId,
+                            UserId = grp.Key.UserId,
+                            PermissionId = archivePerm.Id,
+                            Decision = preferred.Decision
+                        });
+                    }
+
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                }
+            }
         }
 
         return map;

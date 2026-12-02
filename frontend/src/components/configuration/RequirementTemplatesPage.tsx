@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiProblemError, BlockingDependencyGroup } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup, pickLocalized } from '../../api/authApi';
 import {
   FileRequirementTemplateItem,
   RequirementFileTypeOption,
@@ -236,8 +236,10 @@ export function RequirementTemplatesPage({
   const [fileTypeOptions, setFileTypeOptions] = useState<RequirementFileTypeOption[]>([]);
   const [editingTemplate, setEditingTemplate] = useState<FileRequirementTemplateItem | null>(null);
   const [templateName, setTemplateName] = useState('');
+  const [templateNameEn, setTemplateNameEn] = useState('');
   const [ruleRows, setRuleRows] = useState<RuleDraftRow[]>([]);
   const [nameError, setNameError] = useState<string | undefined>();
+  const [nameEnError, setNameEnError] = useState<string | undefined>();
   const [rulesError, setRulesError] = useState<string | undefined>();
   const nameInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -317,8 +319,10 @@ export function RequirementTemplatesPage({
   const openCreate = () => {
     setEditingTemplate(null);
     setTemplateName('');
+    setTemplateNameEn('');
     setRuleRows([makeBlankRule(0)]);
     setNameError(undefined);
+    setNameEnError(undefined);
     setRulesError(undefined);
     setMode('create');
   };
@@ -326,6 +330,7 @@ export function RequirementTemplatesPage({
   const openEdit = (tpl: FileRequirementTemplateItem) => {
     setEditingTemplate(tpl);
     setTemplateName(tpl.name);
+    setTemplateNameEn(tpl.nameEn ?? '');
     setRuleRows(
       tpl.rules.map((r, idx) => ({
         key: `rule-edit-${idx}-${r.fileTypeId}`,
@@ -337,6 +342,7 @@ export function RequirementTemplatesPage({
       }))
     );
     setNameError(undefined);
+    setNameEnError(undefined);
     setRulesError(undefined);
     setMode('edit');
   };
@@ -368,15 +374,27 @@ export function RequirementTemplatesPage({
 
   const handleSubmitForm = async () => {
     setNameError(undefined);
+    setNameEnError(undefined);
     setRulesError(undefined);
 
     const trimmedName = templateName.trim();
+    const trimmedNameEn = templateNameEn.trim();
     if (trimmedName.length < 2) {
       setNameError(c.validationName);
       setModal({
         variant: 'error',
         title: c.validationName,
         message: c.validationName,
+      });
+      return;
+    }
+    if (trimmedNameEn.length < 2) {
+      const msgEn = lang === 'ar' ? 'يرجى إدخال اسم القالب بالإنجليزية (حرفان على الأقل).' : 'English template name is required (at least 2 characters).';
+      setNameEnError(msgEn);
+      setModal({
+        variant: 'error',
+        title: msgEn,
+        message: msgEn,
       });
       return;
     }
@@ -421,12 +439,12 @@ export function RequirementTemplatesPage({
     setSubmitting(true);
     try {
       if (mode === 'create') {
-        await createRequirementTemplate({ name: trimmedName, rules: parsedRules }, lang);
+        await createRequirementTemplate({ name: trimmedName, nameEn: trimmedNameEn, rules: parsedRules }, lang);
         setModal({ variant: 'success', title: c.createdTitle, message: c.createdMsg });
       } else if (editingTemplate) {
         await updateRequirementTemplate(
           editingTemplate.id,
-          { name: trimmedName, rules: parsedRules },
+          { name: trimmedName, nameEn: trimmedNameEn, rules: parsedRules },
           lang
         );
         setModal({ variant: 'success', title: c.updatedTitle, message: c.updatedMsg });
@@ -501,7 +519,16 @@ export function RequirementTemplatesPage({
     {
       key: 'name',
       header: c.colName,
-      render: (row) => <strong>{row.name}</strong>,
+      render: (row) => (
+        <div>
+          <strong>{pickLocalized(lang, row.name, row.nameEn)}</strong>
+          {row.nameEn && row.nameEn !== row.name && (
+            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+              {lang === 'ar' ? row.nameEn : row.name}
+            </div>
+          )}
+        </div>
+      ),
     },
     {
       key: 'rules',
@@ -519,7 +546,7 @@ export function RequirementTemplatesPage({
                     : 'warning'
               }
             >
-              {`${r.fileTypeName}: ${formatModeLabel(r.requirementMode)} (${r.minCount}–${r.maxCount})`}
+              {`${pickLocalized(lang, r.fileTypeName, r.fileTypeNameEn)}: ${formatModeLabel(r.requirementMode)} (${r.minCount}–${r.maxCount})`}
             </StatusBadge>
           ))}
         </div>
@@ -594,10 +621,10 @@ export function RequirementTemplatesPage({
           {fileTypeOptions.length === 0 && (
             <p className="form-error-text">{c.noActiveFileTypesNotice}</p>
           )}
-          <div style={{ maxWidth: 540 }}>
+          <div className="form-grid-2">
             <FormField
               id="req-template-name"
-              label={c.nameLabel}
+              label={lang === 'ar' ? 'اسم القالب (عربي)' : 'Template Name (Arabic)'}
               required
               error={nameError}
             >
@@ -607,6 +634,21 @@ export function RequirementTemplatesPage({
                 value={templateName}
                 hasError={Boolean(nameError)}
                 onChange={(e) => setTemplateName(e.target.value)}
+              />
+            </FormField>
+
+            <FormField
+              id="req-template-name-en"
+              label={lang === 'ar' ? 'اسم القالب (إنجليزي)' : 'Template Name (English)'}
+              required
+              error={nameEnError}
+            >
+              <TextInput
+                id="req-template-name-en"
+                ltrCode
+                value={templateNameEn}
+                hasError={Boolean(nameEnError)}
+                onChange={(e) => setTemplateNameEn(e.target.value)}
               />
             </FormField>
           </div>
@@ -649,7 +691,7 @@ export function RequirementTemplatesPage({
                           { value: '', label: c.selectFileType },
                           ...fileTypeOptions.map((ft) => ({
                             value: ft.id,
-                            label: `${ft.displayName} (${ft.extensions.join(', ')})`,
+                            label: `${pickLocalized(lang, ft.displayName, ft.displayNameEn)} (${ft.extensions.join(', ')})`,
                           })),
                         ]}
                       />

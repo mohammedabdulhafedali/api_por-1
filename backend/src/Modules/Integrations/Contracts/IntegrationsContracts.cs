@@ -5,7 +5,8 @@ namespace ApiGovernance.Modules.Integrations.Contracts;
 public sealed record IntegrationPartyOptionDto(
     Guid Id,
     string FullName,
-    string Email);
+    string Email,
+    string FullNameEn = "");
 
 public sealed record EligibleIntegrationDocumentDto(
     Guid DocumentId,
@@ -16,7 +17,11 @@ public sealed record EligibleIntegrationDocumentDto(
     string ConsumerName,
     Guid ApiGroupId,
     string ApiGroupName,
-    string State);
+    string State,
+    string DerivedTitleEn = "",
+    string ProviderNameEn = "",
+    string ConsumerNameEn = "",
+    string ApiGroupNameEn = "");
 
 public sealed record IntegrationDeveloperDto(
     Guid UserId,
@@ -27,7 +32,8 @@ public sealed record IntegrationDeveloperDto(
     bool HasDocVersionManage,
     bool HasDocFilesManage,
     bool HasDocChange,
-    bool HasDocAssign);
+    bool HasDocAssign,
+    string FullNameEn = "");
 
 public sealed record IntegrationDto(
     Guid Id,
@@ -52,7 +58,15 @@ public sealed record IntegrationDto(
     bool IsCurrentUserAssignedDeveloper,
     IReadOnlyList<IntegrationDeveloperDto> AssignedDevelopers,
     IReadOnlyList<string> MyDocumentPermissions,
-    string TraceId);
+    string TraceId,
+    string DerivedTitleEn = "",
+    string ProviderNameEn = "",
+    string ConsumerNameEn = "",
+    string ApiGroupNameEn = "",
+    string RequirementTemplateNameEn = "",
+    string ApprovalRouteNameEn = "",
+    string ChangePolicyNameEn = "",
+    string CreatedByNameEn = "");
 
 public sealed record IntegrationRequirementRuleSummaryDto(
     Guid FileTypeId,
@@ -61,19 +75,24 @@ public sealed record IntegrationRequirementRuleSummaryDto(
     IReadOnlyList<string> Extensions,
     string RequirementMode,
     int MinCount,
-    int MaxCount);
+    int MaxCount,
+    string FileTypeNameEn = "");
 
 public sealed record IntegrationApprovalStageSummaryDto(
     int Position,
     string StageName,
     Guid ResponsibleRoleId,
-    string ResponsibleRoleName);
+    string ResponsibleRoleName,
+    string StageNameEn = "",
+    string ResponsibleRoleNameEn = "");
 
 public sealed record IntegrationChangeTypeSummaryDto(
     Guid ChangeTypeId,
     string ChangeTypeName,
     Guid RouteId,
-    string RouteName);
+    string RouteName,
+    string ChangeTypeNameEn = "",
+    string RouteNameEn = "");
 
 public sealed record IntegrationAuditEventSummaryDto(
     Guid Id,
@@ -82,7 +101,8 @@ public sealed record IntegrationAuditEventSummaryDto(
     string Result,
     Guid? ActorUserId,
     string ActorName,
-    DateTimeOffset RecordedAt);
+    DateTimeOffset RecordedAt,
+    string ActorNameEn = "");
 
 public sealed record IntegrationDetailsDto(
     IntegrationDto Summary,
@@ -94,7 +114,8 @@ public sealed record IntegrationDetailsDto(
     int ChangeRequestsCount,
     int PublicationsCount,
     IReadOnlyList<IntegrationAuditEventSummaryDto> RecentAuditEvents,
-    string TraceId);
+    string TraceId,
+    int WorkflowRunsCount = 0);
 
 public sealed record IntegrationDevelopersResponse(
     Guid IntegrationId,

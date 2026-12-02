@@ -4,6 +4,7 @@ import { RoleSummary, fetchCsrfToken, parseProblemError } from './authApi';
 export interface UserSummary {
   id: string;
   fullName: string;
+  fullNameEn?: string;
   username?: string;
   email: string;
   isActive: boolean;
@@ -27,6 +28,7 @@ export interface PagedUsersResult {
 
 export interface CreateUserPayload {
   fullName: string;
+  fullNameEn: string;
   username?: string;
   email: string;
   consumerEntityId?: string | null;
@@ -37,6 +39,7 @@ export interface CreateUserPayload {
 
 export interface UpdateUserPayload {
   fullName?: string;
+  fullNameEn?: string;
   username?: string;
   isActive?: boolean;
 }
@@ -87,6 +90,7 @@ export async function createUserAccount(
     },
     body: JSON.stringify({
       fullName: payload.fullName.trim(),
+      fullNameEn: payload.fullNameEn.trim(),
       username: payload.username?.trim() || undefined,
       email: payload.email.trim(),
       consumerEntityId: payload.consumerEntityId?.trim() || null,

@@ -130,67 +130,99 @@ public sealed partial class GovernanceCertificateService(
             deniedAuditOperation,
             cancellationToken);
 
-        // Resolve provider, consumer, API group
+        // 1. Resolve bilingual provider, consumer, API group
         var providerName = "—";
+        var providerNameEn = "—";
         if (document.ProviderInternalSystemId.HasValue)
         {
-            providerName = await dbContext.CompanySystems
+            var pSys = await dbContext.CompanySystems
                 .AsNoTracking()
                 .Where(cs => cs.Id == document.ProviderInternalSystemId.Value)
-                .Select(cs => cs.Name)
+                .Select(cs => new { cs.Name, cs.NameEn })
                 .FirstOrDefaultAsync(cancellationToken)
                 ?? await (
                     from ips in dbContext.InternalProviderSystems.AsNoTracking()
                     join cs in dbContext.CompanySystems.AsNoTracking() on ips.CompanySystemId equals cs.Id
                     where ips.Id == document.ProviderInternalSystemId.Value
-                    select cs.Name
-                ).FirstOrDefaultAsync(cancellationToken)
-                ?? "—";
+                    select new { cs.Name, cs.NameEn }
+                ).FirstOrDefaultAsync(cancellationToken);
+
+            if (pSys is not null)
+            {
+                providerName = pSys.Name;
+                providerNameEn = PickEn(pSys.NameEn, pSys.Name);
+            }
         }
         else if (document.ProviderExternalSystemId.HasValue)
         {
-            providerName = await dbContext.ExternalProviderSystems
+            var extSys = await dbContext.ExternalProviderSystems
                 .AsNoTracking()
                 .Where(e => e.Id == document.ProviderExternalSystemId.Value)
-                .Select(e => e.Name)
-                .FirstOrDefaultAsync(cancellationToken) ?? "—";
+                .Select(e => new { e.Name, e.NameEn })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (extSys is not null)
+            {
+                providerName = extSys.Name;
+                providerNameEn = PickEn(extSys.NameEn, extSys.Name);
+            }
         }
 
         var consumerName = "—";
+        var consumerNameEn = "—";
         if (document.ConsumerCompanySystemId.HasValue)
         {
-            consumerName = await dbContext.CompanySystems
+            var cSys = await dbContext.CompanySystems
                 .AsNoTracking()
                 .Where(c => c.Id == document.ConsumerCompanySystemId.Value)
-                .Select(c => c.Name)
-                .FirstOrDefaultAsync(cancellationToken) ?? "—";
+                .Select(c => new { c.Name, c.NameEn })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (cSys is not null)
+            {
+                consumerName = cSys.Name;
+                consumerNameEn = PickEn(cSys.NameEn, cSys.Name);
+            }
         }
         else if (document.ConsumerEntityId.HasValue)
         {
-            consumerName = await dbContext.ConsumerEntities
+            var cEnt = await dbContext.ConsumerEntities
                 .AsNoTracking()
                 .Where(c => c.Id == document.ConsumerEntityId.Value)
-                .Select(c => c.Name)
-                .FirstOrDefaultAsync(cancellationToken) ?? "—";
+                .Select(c => new { c.Name, c.NameEn })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (cEnt is not null)
+            {
+                consumerName = cEnt.Name;
+                consumerNameEn = PickEn(cEnt.NameEn, cEnt.Name);
+            }
         }
 
-        var apiGroupName = await dbContext.ApiGroups
+        var apiGroup = await dbContext.ApiGroups
             .AsNoTracking()
             .Where(g => g.Id == document.ApiGroupId)
-            .Select(g => g.Name)
-            .FirstOrDefaultAsync(cancellationToken) ?? "—";
+            .Select(g => new { g.Name, g.NameEn })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var apiGroupName = apiGroup?.Name ?? "—";
+        var apiGroupNameEn = apiGroup is not null ? PickEn(apiGroup.NameEn, apiGroup.Name) : "—";
 
         var apiDisplayName = $"{apiGroupName} ({providerName} → {consumerName})";
+        var apiDisplayNameEn = $"{apiGroupNameEn} ({providerNameEn} → {consumerNameEn})";
 
         // Owner (revision creator)
         var owner = await dbContext.Users
             .AsNoTracking()
             .Where(u => u.Id == revision.CreatedBy)
-            .Select(u => new { u.FullName, u.Email })
+            .Select(u => new { u.FullName, u.FullNameEn, u.Email })
             .FirstOrDefaultAsync(cancellationToken);
 
-        // 2. Deliverables (No ScanStatus, No Sha256)
-        var deliverables = await (
+        var ownerName = owner?.FullName ?? "—";
+        var ownerNameEn = owner is not null ? PickEn(owner.FullNameEn, owner.FullName) : "—";
+
+        // 2. Deliverables & Dynamic Required Delivery Package
+        var rawRevisionFiles = await (
             from rf in dbContext.RevisionFiles.AsNoTracking()
             join ft in dbContext.FileTypes.AsNoTracking() on rf.FileTypeId equals ft.Id
             join fo in dbContext.FileObjects.AsNoTracking() on rf.ObjectId equals fo.Id
@@ -198,15 +230,107 @@ public sealed partial class GovernanceCertificateService(
             from uploader in uJoin.DefaultIfEmpty()
             where rf.RevisionId == revisionId
             orderby rf.UploadedAt ascending
-            select new GovernanceDeliverableItemDto(
+            select new
+            {
+                rf.FileTypeId,
+                ft.CatalogCode,
                 ft.DisplayName,
+                ft.DisplayNameEn,
                 rf.OriginalName,
                 fo.SizeBytes,
-                uploader != null ? uploader.FullName : "—",
-                rf.UploadedAt)
+                fo.ScanStatus,
+                UploaderName = uploader != null ? uploader.FullName : "—",
+                UploaderNameEn = uploader != null ? (string.IsNullOrWhiteSpace(uploader.FullNameEn) ? uploader.FullName : uploader.FullNameEn) : "—",
+                rf.UploadedAt
+            }
         ).ToListAsync(cancellationToken);
 
-        // 3. Review & Approval Matrix (live WorkflowRun stages or configured route stages if still draft)
+        var deliverables = rawRevisionFiles
+            .Select(f => new GovernanceDeliverableItemDto(
+                f.DisplayName,
+                f.OriginalName,
+                f.SizeBytes,
+                f.UploaderName,
+                f.UploadedAt,
+                PickEn(f.DisplayNameEn, f.DisplayName),
+                f.UploaderNameEn,
+                f.ScanStatus,
+                f.CatalogCode))
+            .ToList();
+
+        // Build RequiredDeliveryPackage dynamically from RevisionFileRequirements (fallback: template rules) + uploaded files
+        var revReqRules = await (
+            from req in dbContext.RevisionFileRequirements.AsNoTracking()
+            join ft in dbContext.FileTypes.AsNoTracking() on req.FileTypeId equals ft.Id
+            where req.RevisionId == revisionId
+            orderby req.RequirementMode ascending, ft.CatalogCode ascending
+            select new
+            {
+                req.FileTypeId,
+                ft.CatalogCode,
+                ft.DisplayName,
+                ft.DisplayNameEn,
+                req.RequirementMode,
+                req.MinCount,
+                req.MaxCount
+            }
+        ).ToListAsync(cancellationToken);
+
+        if (revReqRules.Count == 0)
+        {
+            revReqRules = await (
+                from rule in dbContext.FileRequirementRules.AsNoTracking()
+                join ft in dbContext.FileTypes.AsNoTracking() on rule.FileTypeId equals ft.Id
+                where rule.TemplateId == document.RequirementTemplateId
+                orderby rule.RequirementMode ascending, ft.CatalogCode ascending
+                select new
+                {
+                    rule.FileTypeId,
+                    ft.CatalogCode,
+                    ft.DisplayName,
+                    ft.DisplayNameEn,
+                    rule.RequirementMode,
+                    rule.MinCount,
+                    rule.MaxCount
+                }
+            ).ToListAsync(cancellationToken);
+        }
+
+        var filesByType = rawRevisionFiles
+            .GroupBy(x => x.FileTypeId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        var requiredDeliveryPackage = new List<GovernanceDeliveryPackageRowDto>();
+        var coveredTypeIds = new HashSet<Guid>();
+
+        foreach (var req in revReqRules)
+        {
+            coveredTypeIds.Add(req.FileTypeId);
+            var matchedFiles = filesByType.GetValueOrDefault(req.FileTypeId) ?? [];
+            requiredDeliveryPackage.Add(BuildDeliveryPackageRow(
+                req.CatalogCode,
+                req.DisplayName,
+                PickEn(req.DisplayNameEn, req.DisplayName),
+                req.RequirementMode,
+                req.MinCount,
+                req.MaxCount,
+                matchedFiles.Select(m => (m.OriginalName, m.ScanStatus)).ToList()));
+        }
+
+        foreach (var extraGroup in rawRevisionFiles.Where(f => !coveredTypeIds.Contains(f.FileTypeId)).GroupBy(f => f.FileTypeId))
+        {
+            var first = extraGroup.First();
+            requiredDeliveryPackage.Add(BuildDeliveryPackageRow(
+                first.CatalogCode,
+                first.DisplayName,
+                PickEn(first.DisplayNameEn, first.DisplayName),
+                "ADDITIONAL",
+                0,
+                extraGroup.Count(),
+                extraGroup.Select(m => (m.OriginalName, m.ScanStatus)).ToList()));
+        }
+
+        // 3. Review & Approval Matrix
         var latestRun = await dbContext.WorkflowRuns
             .AsNoTracking()
             .Where(w => w.RevisionId == revisionId)
@@ -229,7 +353,9 @@ public sealed partial class GovernanceCertificateService(
                     st.Id,
                     st.Position,
                     st.StageNameSnapshot,
+                    st.StageNameEnSnapshot,
                     RoleName = r != null ? r.Name : "—",
+                    RoleNameEn = r != null ? r.NameEn : string.Empty,
                     st.Status
                 }
             ).ToListAsync(cancellationToken);
@@ -248,6 +374,7 @@ public sealed partial class GovernanceCertificateService(
                     dec.Notes,
                     dec.DecidedAt,
                     ActorName = actor != null ? actor.FullName : null,
+                    ActorNameEn = actor != null ? actor.FullNameEn : null,
                     ActorEmail = actor != null ? actor.Email : null
                 }
             ).ToListAsync(cancellationToken);
@@ -264,6 +391,10 @@ public sealed partial class GovernanceCertificateService(
                     lastReviewedAt = dec.DecidedAt;
                 }
 
+                var approverEn = dec?.ActorName is not null
+                    ? PickEn(dec.ActorNameEn, dec.ActorName)
+                    : null;
+
                 approvalMatrix.Add(new GovernanceApprovalStageDto(
                     st.Position,
                     st.StageNameSnapshot,
@@ -272,7 +403,10 @@ public sealed partial class GovernanceCertificateService(
                     dec?.ActorEmail,
                     dec?.Decision ?? st.Status,
                     dec?.DecidedAt,
-                    dec?.Notes));
+                    dec?.Notes,
+                    PickEn(st.StageNameEnSnapshot, st.StageNameSnapshot),
+                    PickEn(st.RoleNameEn, st.RoleName),
+                    approverEn));
             }
         }
         else
@@ -283,18 +417,31 @@ public sealed partial class GovernanceCertificateService(
                 from r in rJoin.DefaultIfEmpty()
                 where st.RouteId == document.ApprovalRouteId
                 orderby st.Position ascending
-                select new GovernanceApprovalStageDto(
+                select new
+                {
                     st.Position,
                     st.StageName,
-                    r != null ? r.Name : "—",
+                    st.StageNameEn,
+                    RoleName = r != null ? r.Name : "—",
+                    RoleNameEn = r != null ? r.NameEn : string.Empty
+                }
+            ).ToListAsync(cancellationToken);
+
+            foreach (var st in routeStages)
+            {
+                approvalMatrix.Add(new GovernanceApprovalStageDto(
+                    st.Position,
+                    st.StageName,
+                    st.RoleName,
                     null,
                     null,
                     "PENDING",
                     null,
-                    null)
-            ).ToListAsync(cancellationToken);
-
-            approvalMatrix.AddRange(routeStages);
+                    null,
+                    PickEn(st.StageNameEn, st.StageName),
+                    PickEn(st.RoleNameEn, st.RoleName),
+                    null));
+            }
         }
 
         // 4. Publication Details
@@ -309,6 +456,7 @@ public sealed partial class GovernanceCertificateService(
                 p.State,
                 p.PublishedAt,
                 PublisherName = publisher != null ? publisher.FullName : null,
+                PublisherNameEn = publisher != null ? publisher.FullNameEn : null,
                 PublisherEmail = publisher != null ? publisher.Email : null
             }
         ).FirstOrDefaultAsync(cancellationToken);
@@ -322,13 +470,18 @@ public sealed partial class GovernanceCertificateService(
         var isPublished = latestPub is not null &&
             string.Equals(latestPub.State, "PUBLISHED", StringComparison.OrdinalIgnoreCase);
 
+        var publisherNameEn = latestPub?.PublisherName is not null
+            ? PickEn(latestPub.PublisherNameEn, latestPub.PublisherName)
+            : null;
+
         var publicationDetails = new GovernancePublicationDetailsDto(
             IsPublished: isPublished,
             PublicationState: latestPub?.State ?? "NOT_PUBLISHED",
             PublisherName: latestPub?.PublisherName,
             PublisherEmail: latestPub?.PublisherEmail,
             PublishedAt: latestPub?.PublishedAt,
-            IsActiveConsumerVersion: isActiveConsumerVersion);
+            IsActiveConsumerVersion: isActiveConsumerVersion,
+            PublisherNameEn: publisherNameEn);
 
         var effectiveStatus = latestPub is not null &&
             (string.Equals(latestPub.State, "PUBLISHED", StringComparison.OrdinalIgnoreCase) ||
@@ -359,14 +512,16 @@ public sealed partial class GovernanceCertificateService(
                 cr.ConsumerImpact,
                 cr.Status,
                 ChangeTypeName = changeType != null ? changeType.Name : "—",
+                ChangeTypeNameEn = changeType != null ? changeType.NameEn : string.Empty,
                 RequestedByName = requester != null ? requester.FullName : "—",
+                RequestedByNameEn = requester != null ? requester.FullNameEn : string.Empty,
                 SourceRevisionNumber = sourceRev != null ? (int?)sourceRev.RevisionNumber : null,
                 ApiVersionLabel = sourceVer != null ? sourceVer.VersionLabel : version.VersionLabel
             }
         ).ToListAsync(cancellationToken);
 
         var crIds = rawChangeRequests.Select(c => c.Id).ToList();
-        var crApproverMap = new Dictionary<Guid, string>();
+        var crApproverMap = new Dictionary<Guid, (string NameAr, string NameEn)>();
         if (crIds.Count > 0)
         {
             var crApprovals = await (
@@ -380,26 +535,35 @@ public sealed partial class GovernanceCertificateService(
                 {
                     ChangeRequestId = run.ChangeRequestId!.Value,
                     ApproverName = u.FullName,
+                    ApproverNameEn = u.FullNameEn,
                     dec.DecidedAt
                 }
             ).ToListAsync(cancellationToken);
 
             foreach (var group in crApprovals.GroupBy(x => x.ChangeRequestId))
             {
-                crApproverMap[group.Key] = group.First().ApproverName;
+                var first = group.First();
+                crApproverMap[group.Key] = (first.ApproverName, PickEn(first.ApproverNameEn, first.ApproverName));
             }
         }
 
-        var changeLog = rawChangeRequests.Select(cr => new GovernanceChangeLogItemDto(
-            cr.SourceRevisionNumber,
-            cr.ApiVersionLabel,
-            cr.CreatedAt,
-            cr.ChangeTypeName,
-            cr.Reason,
-            cr.ConsumerImpact,
-            cr.Status,
-            cr.RequestedByName,
-            crApproverMap.GetValueOrDefault(cr.Id))).ToList();
+        var changeLog = rawChangeRequests.Select(cr =>
+        {
+            var hasApprover = crApproverMap.TryGetValue(cr.Id, out var approver);
+            return new GovernanceChangeLogItemDto(
+                cr.SourceRevisionNumber,
+                cr.ApiVersionLabel,
+                cr.CreatedAt,
+                cr.ChangeTypeName,
+                cr.Reason,
+                cr.ConsumerImpact,
+                cr.Status,
+                cr.RequestedByName,
+                hasApprover ? approver.NameAr : null,
+                PickEn(cr.ChangeTypeNameEn, cr.ChangeTypeName),
+                PickEn(cr.RequestedByNameEn, cr.RequestedByName),
+                hasApprover ? approver.NameEn : null);
+        }).ToList();
 
         var docControl = new GovernanceDocumentControlDto(
             ProviderName: providerName,
@@ -410,9 +574,14 @@ public sealed partial class GovernanceCertificateService(
             RevisionNumber: revision.RevisionNumber,
             DocumentStatus: effectiveStatus,
             StatusDate: statusDate,
-            OwnerName: owner?.FullName ?? "—",
+            OwnerName: ownerName,
             OwnerEmail: owner?.Email ?? string.Empty,
-            LastReviewedAt: lastReviewedAt);
+            LastReviewedAt: lastReviewedAt,
+            ProviderNameEn: providerNameEn,
+            ApiNameEn: apiDisplayNameEn,
+            ConsumerNameEn: consumerNameEn,
+            ApiGroupNameEn: apiGroupNameEn,
+            OwnerNameEn: ownerNameEn);
 
         var certificate = new GovernanceCertificateDto(
             RevisionId: revision.Id,
@@ -424,10 +593,123 @@ public sealed partial class GovernanceCertificateService(
             Deliverables: deliverables,
             ApprovalMatrix: approvalMatrix,
             PublicationDetails: publicationDetails,
-            ChangeLog: changeLog);
+            ChangeLog: changeLog,
+            ApiNameEn: apiDisplayNameEn,
+            RequiredDeliveryPackage: requiredDeliveryPackage);
 
         return (access.Actor.Id, certificate);
     }
+
+    private static GovernanceDeliveryPackageRowDto BuildDeliveryPackageRow(
+        string catalogCode,
+        string deliverableAr,
+        string deliverableEn,
+        string requirementMode,
+        int minCount,
+        int maxCount,
+        IReadOnlyList<(string FileName, string ScanStatus)> uploadedFiles)
+    {
+        var normMode = (requirementMode ?? string.Empty).Trim().ToUpperInvariant();
+        var modeAr = normMode switch
+        {
+            "REQUIRED" => $"إلزامي (الحد الأدنى: {minCount})",
+            "OPTIONAL" => "اختياري",
+            "CONDITIONAL" => "مشروط بحسب انطباق الواجهة",
+            _ => "ملف إضافي مرفوع"
+        };
+        var modeEn = normMode switch
+        {
+            "REQUIRED" => $"Mandatory (Min: {minCount})",
+            "OPTIONAL" => "Optional",
+            "CONDITIONAL" => "Conditional",
+            _ => "Additional deliverable"
+        };
+
+        var (descAr, descEn) = (catalogCode ?? string.Empty).Trim().ToUpperInvariant() switch
+        {
+            "WORD_DOC" => (
+                "دليل التكامل التوثيقي الشامل بجميع الحقول والمسارات والأمثلة الآمنة.",
+                "All applicable fields, actual endpoints and tested safe examples."),
+            "OPENAPI_SPEC" => (
+                "مواصفة OpenAPI 3.x مطابقة للنشر الفعلي شاملة المخططات والمصادقة والأخطاء.",
+                "OpenAPI 3.x contract; schemas, auth, examples and errors match deployment."),
+            "POSTMAN_COLLECTION" => (
+                "مجموعة طلبات Postman ومتغيرات البيئة بدون أسرار مضمّنة.",
+                "Postman collection & environment variables; no embedded secrets."),
+            "JSON_SCHEMA" => (
+                "مخططات JSON وقاموس الحقول وقواعد التحقق.",
+                "JSON schema definitions, field types and validation rules."),
+            "PDF_DOC" => (
+                "نسخة PDF المرجعية المعتمدة لوثيقة المواصفة.",
+                "Formal PDF specification package document."),
+            "EXCEL_SHEET" => (
+                "قاموس البيانات وجداول ربط وتحويل الحقول.",
+                "Data dictionary and field transformation mappings workbook."),
+            "MARKDOWN_DOC" => (
+                "ملف التوثيق الفني بصيغة Markdown.",
+                "Technical Markdown documentation and release notes."),
+            "ARCHIVE_ZIP" => (
+                "حزمة التسليم المجمّعة بصيغة ZIP.",
+                "Bundled delivery archive package (.zip)."),
+            _ => (
+                "مخرج توثيقي ضمن حزمة المراجعة.",
+                "Governed documentation deliverable in revision package.")
+        };
+
+        var applicabilityAr = $"{modeAr} — {descAr}";
+        var applicabilityEn = $"{modeEn} — {descEn}";
+
+        string refAr;
+        string refEn;
+
+        if (uploadedFiles.Count > 0)
+        {
+            var isWordGuide = string.Equals(catalogCode, "WORD_DOC", StringComparison.OrdinalIgnoreCase);
+            var refsEn = uploadedFiles.Select(f =>
+            {
+                var statusNote = string.Equals(f.ScanStatus, "CLEAN", StringComparison.OrdinalIgnoreCase)
+                    ? "Verified CLEAN"
+                    : f.ScanStatus;
+                return isWordGuide
+                    ? $"Included in this document — {f.FileName} ({statusNote})"
+                    : $"{f.FileName} ({statusNote})";
+            });
+            var refsAr = uploadedFiles.Select(f =>
+            {
+                var statusNote = string.Equals(f.ScanStatus, "CLEAN", StringComparison.OrdinalIgnoreCase)
+                    ? "مفحوص وسليم CLEAN"
+                    : f.ScanStatus;
+                return isWordGuide
+                    ? $"مضمّن في هذا المستند — {f.FileName} ({statusNote})"
+                    : $"{f.FileName} ({statusNote})";
+            });
+
+            refEn = string.Join("; ", refsEn);
+            refAr = string.Join("؛ ", refsAr);
+        }
+        else
+        {
+            (refAr, refEn) = normMode switch
+            {
+                "OPTIONAL" => ("غير مرفوع (اختياري)", "Not uploaded — Optional deliverable."),
+                "CONDITIONAL" => ("غير منطبق / غير مرفوع (مشروط)", "N/A or not uploaded (Conditional)."),
+                _ => ("بانتظار رفع الملف واستكمال الفحص", "Pending file upload and verification.")
+            };
+        }
+
+        return new GovernanceDeliveryPackageRowDto(
+            CatalogCode: catalogCode ?? string.Empty,
+            DeliverableAr: deliverableAr,
+            DeliverableEn: deliverableEn,
+            RequirementMode: normMode,
+            ApplicabilityAr: applicabilityAr,
+            ApplicabilityEn: applicabilityEn,
+            FileReferenceAr: refAr,
+            FileReferenceEn: refEn);
+    }
+
+    private static string PickEn(string? valueEn, string fallbackAr) =>
+        !string.IsNullOrWhiteSpace(valueEn) ? valueEn.Trim() : fallbackAr;
 
     [GeneratedRegex(@"[^A-Za-z0-9._-]+")]
     private static partial Regex SafeFileTokenRegex();

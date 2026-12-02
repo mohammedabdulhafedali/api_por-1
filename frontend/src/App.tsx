@@ -3,6 +3,7 @@ import {
   AuthenticatedUser,
   fetchCurrentIdentity,
   logoutCurrentSession,
+  pickLocalized,
 } from './api/authApi';
 import { ChangePasswordView } from './components/auth/ChangePasswordView';
 import { LoginPage } from './components/auth/LoginPage';
@@ -572,21 +573,15 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
                 </span>
                 <span className="user-profile-text-col">
                   <span className="user-profile-primary-line">
-                    {sessionUser.fullName === 'System Administrator' && lang === 'ar'
-                      ? 'محمد المقطري (مدير النظام)'
-                      : `${sessionUser.fullName}${
-                          sessionUser.roles[0]?.name
-                            ? ` (${sessionUser.roles[0].name.split('/')[0].trim()})`
-                            : ''
-                        }`}
+                    {`${pickLocalized(lang, sessionUser.fullName, sessionUser.fullNameEn)}${
+                      sessionUser.roles[0]
+                        ? ` (${pickLocalized(lang, sessionUser.roles[0].name, sessionUser.roles[0].nameEn).split('/')[0].trim()})`
+                        : ''
+                    }`}
                   </span>
                   <span className="user-profile-role-line">
-                    {sessionUser.roles[0]?.name
-                      ? sessionUser.roles[0].name.includes('مدير النظام')
-                        ? lang === 'ar'
-                          ? 'مدير النظام الشامل'
-                          : 'System Administrator'
-                        : sessionUser.roles[0].name
+                    {sessionUser.roles[0]
+                      ? pickLocalized(lang, sessionUser.roles[0].name, sessionUser.roles[0].nameEn)
                       : lang === 'ar'
                         ? 'مستخدم المنصة'
                         : 'Platform User'}
@@ -811,6 +806,14 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
               setSessionUser(null);
             }}
             onNavigateToScreen={navigateByNavId}
+            onOpenIntegration={(integrationId) => {
+              setPendingNotificationTarget({
+                resourceKind: 'INTEGRATION',
+                resourceId: integrationId,
+                nonce: Date.now(),
+              });
+              navigateByNavId('UI-22');
+            }}
           />
         ) : workspaceMode !== 'catalog' ? (
           <StandaloneFormPage

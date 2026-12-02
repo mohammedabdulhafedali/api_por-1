@@ -2373,6 +2373,17 @@ textarea:focus-visible {
   font-weight: 600;
 }
 
+.ref-entity-chip-btn {
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+}
+
+.ref-entity-chip-btn:hover {
+  border-color: var(--primary-btn);
+  background: var(--bg-accent-soft);
+  transform: translateY(-1px);
+}
+
 /* ==========================================================================
    Stage 04 • Clean Table Panel & Embedded (+) Add Button (S04-T02)
    ========================================================================== */

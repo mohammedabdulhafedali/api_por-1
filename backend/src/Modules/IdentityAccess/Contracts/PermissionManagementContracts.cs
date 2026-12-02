@@ -109,6 +109,7 @@ public static class PlatformPermissionCatalog
         new("create", "إضافة", "Create"),
         new("edit", "تعديل", "Edit"),
         new("delete", "حذف", "Delete"),
+        new("archive", "أرشفة", "Archive"),
         new("manage", "تعديل", "Edit"),
         new("assign", "إسناد الأدوار", "Assign Roles"),
         new("reset_password", "إعادة تعيين كلمة المرور", "Reset Password"),
@@ -146,15 +147,17 @@ public static class PlatformPermissionCatalog
         new("UI-GROUPS", "documents", "وثائق API", "API Documents", "مجموعة واجهات API", "API Interface Groups", "/api/v1/api-groups", ["view", "create", "edit", "delete"]),
         new("UI-21", "documents", "وثائق API", "API Documents", "وثائق API", "API Documents", "/api/v1/api-documents", ["view", "create", "edit", "delete", "assign"]),
 
-        // 6. Integrations
+        // 6. Integrations (Main Screen Only)
         new("UI-22", "integrations", "التكاملات", "Integrations", "التكاملات", "Integrations", "/api/v1/integrations", ["view", "create", "delete", "assign"]),
-        new("UI-12", "integrations", "التكاملات", "Integrations", "إصدارات API", "API Versions", "/api/v1/integrations/{integrationId}/versions", ["view", "create"]),
-        new("UI-12-USAGE", "integrations", "التكاملات", "Integrations", "تعيين الإصدار المستخدم", "Consumer Version Usage", "/api/v1/integrations/{integrationId}/consumer-version", ["view", "manage"]),
-        new("UI-10-REV", "integrations", "التكاملات", "Integrations", "مراجعات حزمة التوثيق", "Document Revisions", "/api/v1/versions/{versionId}/revisions", ["view", "create", "submit"]),
-        new("UI-10-FILES", "integrations", "التكاملات", "Integrations", "ملفات المراجعة", "Revision Files", "/api/v1/revisions/{revisionId}/files", ["view", "create", "delete", "download"]),
-        new("UI-13", "integrations", "التكاملات", "Integrations", "طلبات التغيير", "Change Requests", "/api/v1/change-requests", ["view", "create", "edit", "submit"]),
-        new("UI-11", "integrations", "التكاملات", "Integrations", "المراجعات والاعتمادات", "Approval Workflows", "/api/v1/workflows", ["view", "decide"]),
-        new("UI-14", "integrations", "التكاملات", "Integrations", "النشر وإيقاف النشر", "Publications", "/api/v1/publications", ["view", "create", "withdraw"])
+
+        // 7. Integration Details (Tabs shown inside Integration Details view)
+        new("UI-10-FILES", "integration_details", "بيانات التكامل", "Integration Details", "الملفات", "Files", "/api/v1/revisions/{revisionId}/files", ["view", "create", "delete", "download"]),
+        new("UI-10-REV", "integration_details", "بيانات التكامل", "Integration Details", "نسخ التوثيق", "Documentation Revisions", "/api/v1/versions/{versionId}/revisions", ["view", "create", "submit"]),
+        new("UI-12", "integration_details", "بيانات التكامل", "Integration Details", "الإصدارات", "Versions", "/api/v1/integrations/{integrationId}/versions", ["view", "create", "archive"]),
+        new("UI-13", "integration_details", "بيانات التكامل", "Integration Details", "طلبات التغيير", "Change Requests", "/api/v1/change-requests", ["view", "create", "edit", "submit"]),
+        new("UI-11", "integration_details", "بيانات التكامل", "Integration Details", "المراجعات والاعتمادات", "Approval Workflows", "/api/v1/workflows", ["view", "decide"]),
+        new("UI-14", "integration_details", "بيانات التكامل", "Integration Details", "حزم النشر", "Publication Packages", "/api/v1/publications", ["view", "create", "withdraw"]),
+        new("UI-12-USAGE", "integration_details", "بيانات التكامل", "Integration Details", "تعيين الإصدار النشط", "Active Consumer Version", "/api/v1/integrations/{integrationId}/consumer-version", ["view", "manage"])
     ];
 
     public static readonly IReadOnlyList<PermissionCatalogMetadataEntry> CanonicalEntries =
@@ -249,38 +252,40 @@ public static class PlatformPermissionCatalog
         new("documents.permissions.view", "documents.permissions", "view", "UI-21A", "administration", "view"),
         new("documents.permissions.manage", "documents.permissions", "manage", "UI-21A", "administration", "edit"),
 
-        // Integrations, Versions, Files, Workflows & Publishing
+        // Integrations (Main Screen)
         new("integrations.view", "integrations", "view", "UI-22", "integrations", "view"),
         new("integrations.create", "integrations", "create", "UI-22", "integrations", "create"),
         new("integrations.delete", "integrations", "delete", "UI-22", "integrations", "delete"),
         new("integrations.assign_developer", "integrations", "assign_developer", "UI-22", "integrations", "assign"),
 
-        new("versions.view", "versions", "view", "UI-12", "integrations", "view"),
-        new("versions.create", "versions", "create", "UI-12", "integrations", "create"),
+        // Integration Details (Tabs inside Integration view)
+        new("files.view", "files", "view", "UI-10-FILES", "integration_details", "view"),
+        new("files.upload", "files", "upload", "UI-10-FILES", "integration_details", "create"),
+        new("files.delete", "files", "delete", "UI-10-FILES", "integration_details", "delete"),
+        new("files.download", "files", "download", "UI-10-FILES", "integration_details", "download"),
 
-        new("versions.usage.view", "versions.usage", "view", "UI-12-USAGE", "integrations", "view"),
-        new("versions.usage.manage", "versions.usage", "manage", "UI-12-USAGE", "integrations", "manage"),
+        new("revisions.view", "revisions", "view", "UI-10-REV", "integration_details", "view"),
+        new("revisions.create", "revisions", "create", "UI-10-REV", "integration_details", "create"),
+        new("revisions.submit", "revisions", "submit", "UI-10-REV", "integration_details", "submit"),
 
-        new("revisions.view", "revisions", "view", "UI-10-REV", "integrations", "view"),
-        new("revisions.create", "revisions", "create", "UI-10-REV", "integrations", "create"),
-        new("revisions.submit", "revisions", "submit", "UI-10-REV", "integrations", "submit"),
+        new("versions.view", "versions", "view", "UI-12", "integration_details", "view"),
+        new("versions.create", "versions", "create", "UI-12", "integration_details", "create"),
+        new("versions.archive", "versions", "archive", "UI-12", "integration_details", "archive"),
 
-        new("files.view", "files", "view", "UI-10-FILES", "integrations", "view"),
-        new("files.upload", "files", "upload", "UI-10-FILES", "integrations", "create"),
-        new("files.delete", "files", "delete", "UI-10-FILES", "integrations", "delete"),
-        new("files.download", "files", "download", "UI-10-FILES", "integrations", "download"),
+        new("changes.view", "changes", "view", "UI-13", "integration_details", "view"),
+        new("changes.create", "changes", "create", "UI-13", "integration_details", "create"),
+        new("changes.edit", "changes", "edit", "UI-13", "integration_details", "edit"),
+        new("changes.submit", "changes", "submit", "UI-13", "integration_details", "submit"),
 
-        new("changes.view", "changes", "view", "UI-13", "integrations", "view"),
-        new("changes.create", "changes", "create", "UI-13", "integrations", "create"),
-        new("changes.edit", "changes", "edit", "UI-13", "integrations", "edit"),
-        new("changes.submit", "changes", "submit", "UI-13", "integrations", "submit"),
+        new("workflows.view", "workflows", "view", "UI-11", "integration_details", "view"),
+        new("workflows.decide", "workflows", "decide", "UI-11", "integration_details", "decide"),
 
-        new("workflows.view", "workflows", "view", "UI-11", "integrations", "view"),
-        new("workflows.decide", "workflows", "decide", "UI-11", "integrations", "decide"),
+        new("publications.view", "publications", "view", "UI-14", "integration_details", "view"),
+        new("publications.create", "publications", "create", "UI-14", "integration_details", "create"),
+        new("publications.withdraw", "publications", "withdraw", "UI-14", "integration_details", "withdraw"),
 
-        new("publications.view", "publications", "view", "UI-14", "integrations", "view"),
-        new("publications.create", "publications", "create", "UI-14", "integrations", "create"),
-        new("publications.withdraw", "publications", "withdraw", "UI-14", "integrations", "withdraw")
+        new("versions.usage.view", "versions.usage", "view", "UI-12-USAGE", "integration_details", "view"),
+        new("versions.usage.manage", "versions.usage", "manage", "UI-12-USAGE", "integration_details", "manage")
     ];
 
     public static readonly IReadOnlyDictionary<string, string> SplitPermissionToLegacyParent =
@@ -315,7 +320,8 @@ public static class PlatformPermissionCatalog
             ["company_systems.delete"] = "company_systems.edit",
             ["providers.delete"] = "providers.edit",
             ["users.delete"] = UserPermissionCodes.UsersEdit,
-            ["integrations.delete"] = "integrations.create"
+            ["integrations.delete"] = "integrations.create",
+            ["versions.archive"] = "versions.create"
         };
 
     private static readonly Dictionary<string, PermissionCatalogMetadataEntry> ByCode =

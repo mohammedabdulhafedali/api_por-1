@@ -356,7 +356,7 @@ public sealed class PermissionManagementIntegrationTests
             await using var verifyScope = factory.Services.CreateAsyncScope();
             var verifyDb = verifyScope.ServiceProvider.GetRequiredService<ApiGovernanceDbContext>();
 
-            var finalDictCount = await verifyDb.Permissions.CountAsync();
+            var finalDictCount = await verifyDb.Permissions.CountAsync(p => p.Resource != ApiGovernance.Shared.Security.DocumentPermissionCatalog.ResourceName);
             Assert.Equal(initialDictCount, finalDictCount);
 
             var operations = await verifyDb.AuditEvents

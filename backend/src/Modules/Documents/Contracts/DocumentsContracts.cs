@@ -28,7 +28,7 @@ public static class DocumentStates
     public static string Normalize(string value) => value.Trim().ToUpperInvariant();
 }
 
-public sealed record LookupOptionDto(Guid Id, string Name, string? Subtitle = null);
+public sealed record LookupOptionDto(Guid Id, string Name, string? Subtitle = null, string NameEn = "", string? SubtitleEn = null);
 
 public sealed record DocumentLookupsResponse(
     IReadOnlyList<LookupOptionDto> InternalProviders,
@@ -46,7 +46,8 @@ public sealed record AssignedDeveloperDto(
     Guid UserId,
     string FullName,
     string Email,
-    bool IsActive);
+    bool IsActive,
+    string FullNameEn = "");
 
 public sealed record ApiDocumentDto(
     Guid Id,
@@ -77,7 +78,15 @@ public sealed record ApiDocumentDto(
     string? IntegrationReferenceCode,
     IReadOnlyList<AssignedDeveloperDto> AssignedDevelopers,
     IReadOnlyList<string> MyDocumentPermissions,
-    string TraceId);
+    string TraceId,
+    string DerivedTitleEn = "",
+    string ProviderNameEn = "",
+    string ConsumerNameEn = "",
+    string ApiGroupNameEn = "",
+    string RequirementTemplateNameEn = "",
+    string ApprovalRouteNameEn = "",
+    string ChangePolicyNameEn = "",
+    string CreatedByNameEn = "");
 
 public sealed record CreateApiDocumentRequest : IValidatableObject
 {

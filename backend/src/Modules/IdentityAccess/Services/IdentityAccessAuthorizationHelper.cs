@@ -40,7 +40,7 @@ public sealed class IdentityAccessAuthorizationHelper(IServerAuthorizationServic
             CancellationToken cancellationToken = default)
     {
         var (roles, perms) = await serverAuthorization.ResolveRolesAndEffectivePermissionsAsync(userId, cancellationToken);
-        return (roles.Select(r => new RoleSummaryDto(r.Id, r.Name)).ToList(), perms);
+        return (roles.Select(r => new RoleSummaryDto(r.Id, r.Name, r.NameEn)).ToList(), perms);
     }
 
     public async Task<Dictionary<Guid, (IReadOnlyList<RoleSummaryDto> Roles, IReadOnlyList<string> Permissions)>>
@@ -51,7 +51,7 @@ public sealed class IdentityAccessAuthorizationHelper(IServerAuthorizationServic
         var batch = await serverAuthorization.ResolveRolesAndEffectivePermissionsBatchAsync(userIds, cancellationToken);
         return batch.ToDictionary(
             kv => kv.Key,
-            kv => ((IReadOnlyList<RoleSummaryDto>)kv.Value.Roles.Select(r => new RoleSummaryDto(r.Id, r.Name)).ToList(), kv.Value.Permissions));
+            kv => ((IReadOnlyList<RoleSummaryDto>)kv.Value.Roles.Select(r => new RoleSummaryDto(r.Id, r.Name, r.NameEn)).ToList(), kv.Value.Permissions));
     }
 
     public Task WriteAuditEventAsync(

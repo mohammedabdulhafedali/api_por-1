@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ApiProblemError, BlockingDependencyGroup } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup, pickLocalized } from '../../api/authApi';
 import {
   ApprovalRouteItem,
   ApprovalRouteRoleOption,
@@ -39,6 +39,7 @@ type PageMode = 'list' | 'create' | 'edit' | 'stages';
 interface StageDraftRow {
   key: string;
   stageName: string;
+  stageNameEn: string;
   responsibleRoleId: string;
 }
 
@@ -94,7 +95,8 @@ const COPY = {
     saveEditBtn: 'حفظ التعديلات',
     saveStagesBtn: 'حفظ المراحل',
     cancelBtn: 'إلغاء',
-    routeNameLabel: 'اسم مسار الاعتماد',
+    routeNameLabel: 'اسم مسار الاعتماد (عربي)',
+    routeNameEnLabel: 'اسم مسار الاعتماد (إنجليزي)',
     stagesSectionTitle: 'مراحل مسار الاعتماد',
     addStageBtn: 'إضافة مرحلة',
     moveUpBtn: 'أعلى ↑',
@@ -104,12 +106,15 @@ const COPY = {
     stageKindLabel: 'النوع',
     stageKindParallel: 'مراجعة متوازية',
     stageKindFinal: 'الاعتماد النهائي',
-    stageNameLabel: 'اسم المرحلة',
+    stageNameLabel: 'اسم المرحلة (عربي + إنجليزي)',
+    stageNameArPlaceholder: 'اسم المرحلة بالعربي',
+    stageNameEnPlaceholder: 'Stage Name in English',
     responsibleRoleLabel: 'الدور المسؤول',
     selectRole: '-- اختر الدور المسؤول --',
     noRolesNotice: 'لا توجد أدوار نشطة؛ يرجى تعريف الأدوار أولًا.',
-    validationRouteName: 'اسم مسار الاعتماد مطلوب (حرفان على الأقل).',
-    validationStages: 'يجب إضافة مرحلة واحدة على الأقل باسم صحيح ودور مسؤول نشط دون تكرار اسم المرحلة.',
+    validationRouteName: 'اسم مسار الاعتماد بالعربية مطلوب (حرفان على الأقل).',
+    validationRouteNameEn: 'اسم مسار الاعتماد بالإنجليزية مطلوب (حرفان على الأقل).',
+    validationStages: 'يجب إضافة مرحلة واحدة على الأقل باسم عربي وإنجليزي صحيحين ودور مسؤول نشط دون تكرار اسم المرحلة.',
     createdTitle: 'تم إنشاء مسار الاعتماد',
     createdMsg: 'تم إنشاء مسار الاعتماد وحفظ مراحله المرتبة بنجاح.',
     updatedTitle: 'تم تحديث مسار الاعتماد',
@@ -163,7 +168,8 @@ const COPY = {
     saveEditBtn: 'Save Changes',
     saveStagesBtn: 'Save Stages',
     cancelBtn: 'Cancel',
-    routeNameLabel: 'Route Name',
+    routeNameLabel: 'Route Name (Arabic)',
+    routeNameEnLabel: 'Route Name (English)',
     stagesSectionTitle: 'Approval Route Stages',
     addStageBtn: 'Add Stage',
     moveUpBtn: 'Up ↑',
@@ -173,12 +179,15 @@ const COPY = {
     stageKindLabel: 'Type',
     stageKindParallel: 'Parallel Review',
     stageKindFinal: 'Final Approval',
-    stageNameLabel: 'Stage Name',
+    stageNameLabel: 'Stage Name (Arabic & English)',
+    stageNameArPlaceholder: 'Arabic Stage Name',
+    stageNameEnPlaceholder: 'English Stage Name',
     responsibleRoleLabel: 'Responsible Role',
     selectRole: '-- Select Responsible Role --',
     noRolesNotice: 'No active roles available; please create roles first.',
-    validationRouteName: 'Route name is required (at least 2 characters).',
-    validationStages: 'Add at least one unique stage with valid name and active responsible role.',
+    validationRouteName: 'Arabic route name is required (at least 2 characters).',
+    validationRouteNameEn: 'English route name is required (at least 2 characters).',
+    validationStages: 'Add at least one unique stage with valid Arabic & English names and an active responsible role.',
     createdTitle: 'Approval Route Created',
     createdMsg: 'Approval route and ordered stages saved successfully.',
     updatedTitle: 'Approval Route Updated',
@@ -220,8 +229,10 @@ export function ApprovalRoutesPage({
   const [roleOptions, setRoleOptions] = useState<ApprovalRouteRoleOption[]>([]);
   const [selectedRoute, setSelectedRoute] = useState<ApprovalRouteItem | null>(null);
   const [routeName, setRouteName] = useState('');
+  const [routeNameEn, setRouteNameEn] = useState('');
   const [stageRows, setStageRows] = useState<StageDraftRow[]>([]);
   const [routeNameError, setRouteNameError] = useState<string | undefined>();
+  const [routeNameEnError, setRouteNameEnError] = useState<string | undefined>();
   const [stagesError, setStagesError] = useState<string | undefined>();
 
   const handleApiError = useCallback(
@@ -288,14 +299,17 @@ export function ApprovalRoutesPage({
   const openCreate = () => {
     setSelectedRoute(null);
     setRouteName('');
+    setRouteNameEn('');
     setStageRows([
       {
         key: `stage-init-${Date.now()}`,
         stageName: '',
+        stageNameEn: '',
         responsibleRoleId: roleOptions[0]?.id ?? '',
       },
     ]);
     setRouteNameError(undefined);
+    setRouteNameEnError(undefined);
     setStagesError(undefined);
     setMode('create');
   };
@@ -303,7 +317,9 @@ export function ApprovalRoutesPage({
   const openEditRouteName = (route: ApprovalRouteItem) => {
     setSelectedRoute(route);
     setRouteName(route.name);
+    setRouteNameEn(route.nameEn ?? '');
     setRouteNameError(undefined);
+    setRouteNameEnError(undefined);
     setStagesError(undefined);
     setMode('edit');
   };
@@ -311,6 +327,7 @@ export function ApprovalRoutesPage({
   const openManageStages = (route: ApprovalRouteItem) => {
     setSelectedRoute(route);
     setRouteName(route.name);
+    setRouteNameEn(route.nameEn ?? '');
     setStageRows(
       route.stages.length > 0
         ? route.stages
@@ -319,17 +336,20 @@ export function ApprovalRoutesPage({
             .map((s, idx) => ({
               key: `stage-${s.id}-${idx}`,
               stageName: s.stageName,
+              stageNameEn: s.stageNameEn ?? '',
               responsibleRoleId: s.responsibleRoleId,
             }))
         : [
             {
               key: `stage-new-${Date.now()}`,
               stageName: '',
+              stageNameEn: '',
               responsibleRoleId: roleOptions[0]?.id ?? '',
             },
           ]
     );
     setRouteNameError(undefined);
+    setRouteNameEnError(undefined);
     setStagesError(undefined);
     setMode('stages');
   };
@@ -340,6 +360,7 @@ export function ApprovalRoutesPage({
       {
         key: `stage-${Date.now()}-${prev.length}`,
         stageName: '',
+        stageNameEn: '',
         responsibleRoleId: roleOptions[0]?.id ?? '',
       },
     ]);
@@ -368,8 +389,9 @@ export function ApprovalRoutesPage({
     for (let i = 0; i < stageRows.length; i++) {
       const row = stageRows[i];
       const name = row.stageName.trim();
+      const nameEn = row.stageNameEn.trim();
       const key = name.toLowerCase();
-      if (name.length < 2 || !row.responsibleRoleId || seenNames.has(key)) {
+      if (name.length < 2 || nameEn.length < 2 || !row.responsibleRoleId || seenNames.has(key)) {
         setStagesError(c.validationStages);
         return null;
       }
@@ -377,6 +399,7 @@ export function ApprovalRoutesPage({
       payload.push({
         position: i + 1,
         stageName: name,
+        stageNameEn: nameEn,
         responsibleRoleId: row.responsibleRoleId,
       });
     }
@@ -385,14 +408,22 @@ export function ApprovalRoutesPage({
 
   const handleSubmit = async () => {
     setRouteNameError(undefined);
+    setRouteNameEnError(undefined);
     setStagesError(undefined);
 
     if (mode === 'create' || mode === 'edit') {
       const trimmedName = routeName.trim();
+      const trimmedNameEn = routeNameEn.trim();
+      let hasErr = false;
       if (trimmedName.length < 2) {
         setRouteNameError(c.validationRouteName);
-        return;
+        hasErr = true;
       }
+      if (trimmedNameEn.length < 2) {
+        setRouteNameEnError(c.validationRouteNameEn);
+        hasErr = true;
+      }
+      if (hasErr) return;
 
       if (mode === 'create') {
         const stages = validateAndBuildStages();
@@ -400,7 +431,7 @@ export function ApprovalRoutesPage({
 
         setSubmitting(true);
         try {
-          await createApprovalRoute({ name: trimmedName, stages }, lang);
+          await createApprovalRoute({ name: trimmedName, nameEn: trimmedNameEn, stages }, lang);
           setModal({ variant: 'success', title: c.createdTitle, message: c.createdMsg });
           setMode('list');
           await loadRoutes();
@@ -412,7 +443,7 @@ export function ApprovalRoutesPage({
       } else if (selectedRoute) {
         setSubmitting(true);
         try {
-          await updateApprovalRoute(selectedRoute.id, { name: trimmedName }, lang);
+          await updateApprovalRoute(selectedRoute.id, { name: trimmedName, nameEn: trimmedNameEn }, lang);
           setModal({ variant: 'success', title: c.updatedTitle, message: c.updatedMsg });
           setMode('list');
           await loadRoutes();
@@ -493,7 +524,16 @@ export function ApprovalRoutesPage({
     {
       key: 'name',
       header: c.colName,
-      render: (row) => <strong>{row.name}</strong>,
+      render: (row) => (
+        <div>
+          <strong>{pickLocalized(lang, row.name, row.nameEn)}</strong>
+          {row.nameEn && (
+            <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+              {lang === 'ar' ? row.nameEn : row.name}
+            </div>
+          )}
+        </div>
+      ),
     },
     {
       key: 'stages',
@@ -506,7 +546,7 @@ export function ApprovalRoutesPage({
             {row.stages.map((s, idx) => (
               <span key={s.id} style={{ display: 'inline-flex', alignItems: 'center' }}>
                 <span className="step">
-                  {`${s.position}. ${s.stageName} (${s.responsibleRoleName})`}
+                  {`${s.position}. ${pickLocalized(lang, s.stageName, s.stageNameEn)} (${pickLocalized(lang, s.responsibleRoleName, s.responsibleRoleNameEn)})`}
                 </span>
                 {idx < row.stages.length - 1 && <span className="arrow">‹</span>}
               </span>
@@ -596,7 +636,7 @@ export function ApprovalRoutesPage({
               ? c.createTitle
               : mode === 'edit'
                 ? c.editTitle
-                : `${c.stagesTitle}: ${selectedRoute?.name ?? ''}`
+                : `${c.stagesTitle}: ${selectedRoute ? pickLocalized(lang, selectedRoute.name, selectedRoute.nameEn) : ''}`
           }
           formSubtitle={c.formSub}
           backButtonLabel={c.backBtn}
@@ -617,7 +657,7 @@ export function ApprovalRoutesPage({
           )}
 
           {(mode === 'create' || mode === 'edit') && (
-            <div style={{ maxWidth: 540 }}>
+            <div className="form-grid-2">
               <FormField
                 id="approval-route-name"
                 label={c.routeNameLabel}
@@ -629,6 +669,22 @@ export function ApprovalRoutesPage({
                   value={routeName}
                   hasError={Boolean(routeNameError)}
                   onChange={(e) => setRouteName(e.target.value)}
+                />
+              </FormField>
+
+              <FormField
+                id="approval-route-name-en"
+                label={c.routeNameEnLabel}
+                required
+                error={routeNameEnError}
+              >
+                <TextInput
+                  id="approval-route-name-en"
+                  ltrCode
+                  placeholder="e.g. Standard Technical Approval Route"
+                  value={routeNameEn}
+                  hasError={Boolean(routeNameEnError)}
+                  onChange={(e) => setRouteNameEn(e.target.value)}
                 />
               </FormField>
             </div>
@@ -671,20 +727,38 @@ export function ApprovalRoutesPage({
                         </StatusBadge>
                       </div>
 
-                      <TextInput
-                        id={`stage-name-${idx}`}
-                        value={row.stageName}
-                        placeholder={c.stageNameLabel}
-                        aria-label={c.stageNameLabel}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          setStageRows((prev) =>
-                            prev.map((item) =>
-                              item.key === row.key ? { ...item, stageName: value } : item
-                            )
-                          );
-                        }}
-                      />
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                        <TextInput
+                          id={`stage-name-${idx}`}
+                          value={row.stageName}
+                          placeholder={c.stageNameArPlaceholder}
+                          aria-label={c.stageNameArPlaceholder}
+                          onChange={(e) => {
+                            const value = e.target.value;
+                            setStageRows((prev) =>
+                              prev.map((item) =>
+                                item.key === row.key ? { ...item, stageName: value } : item
+                              )
+                            );
+                          }}
+                        />
+
+                        <TextInput
+                          id={`stage-name-en-${idx}`}
+                          ltrCode
+                          value={row.stageNameEn}
+                          placeholder={c.stageNameEnPlaceholder}
+                          aria-label={c.stageNameEnPlaceholder}
+                          onChange={(e) => {
+                            const value = e.target.value;
+                            setStageRows((prev) =>
+                              prev.map((item) =>
+                                item.key === row.key ? { ...item, stageNameEn: value } : item
+                              )
+                            );
+                          }}
+                        />
+                      </div>
 
                       <SelectInput
                         id={`stage-role-${idx}`}
@@ -700,7 +774,10 @@ export function ApprovalRoutesPage({
                         }}
                         options={[
                           { value: '', label: c.selectRole },
-                          ...roleOptions.map((r) => ({ value: r.id, label: r.name })),
+                          ...roleOptions.map((r) => ({
+                            value: r.id,
+                            label: pickLocalized(lang, r.name, r.nameEn),
+                          })),
                         ]}
                       />
 

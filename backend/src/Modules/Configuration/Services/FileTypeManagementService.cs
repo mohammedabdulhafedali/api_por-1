@@ -67,6 +67,7 @@ public sealed class FileTypeManagementService(
             var term = search.Trim().ToLowerInvariant();
             query = query.Where(ft =>
                 ft.DisplayName.ToLower().Contains(term) ||
+                ft.DisplayNameEn.ToLower().Contains(term) ||
                 ft.CatalogCode.ToLower().Contains(term));
         }
         if (isActive is not null)
@@ -116,7 +117,8 @@ public sealed class FileTypeManagementService(
                 supportsWord,
                 extByFileType.GetValueOrDefault(ft.Id, []),
                 ruleCounts.GetValueOrDefault(ft.Id, 0),
-                traceId);
+                traceId,
+                ft.DisplayNameEn);
         }).ToList();
 
         return new PagedResult<FileTypeDto>(items, normalizedPage, safePageSize, totalCount, totalPages);
@@ -153,6 +155,9 @@ public sealed class FileTypeManagementService(
             Id = Guid.NewGuid(),
             CatalogCode = catalogEntry.CatalogCode,
             DisplayName = request.DisplayName.Trim(),
+            DisplayNameEn = !string.IsNullOrWhiteSpace(request.DisplayNameEn)
+                ? request.DisplayNameEn.Trim()
+                : catalogEntry.DefaultNameEn,
             MaxSizeBytes = request.MaxSizeBytes,
             WordTemplateObjectId = catalogEntry.SupportsWordTemplate ? request.WordTemplateObjectId : null,
             IsActive = true
@@ -194,7 +199,8 @@ public sealed class FileTypeManagementService(
             catalogEntry.SupportsWordTemplate,
             resolvedExtensions,
             0,
-            traceId);
+            traceId,
+            entity.DisplayNameEn);
     }
 
     public async Task<FileTypeDto> UpdateFileTypeAsync(
@@ -223,6 +229,11 @@ public sealed class FileTypeManagementService(
         if (request.DisplayName is not null)
         {
             entity.DisplayName = request.DisplayName.Trim();
+        }
+
+        if (request.DisplayNameEn is not null)
+        {
+            entity.DisplayNameEn = request.DisplayNameEn.Trim();
         }
 
         if (request.MaxSizeBytes is not null)
@@ -331,7 +342,8 @@ public sealed class FileTypeManagementService(
             catalogEntry.SupportsWordTemplate,
             finalExtensions,
             ruleCount,
-            traceId);
+            traceId,
+            entity.DisplayNameEn);
     }
 
     public async Task DeleteFileTypeAsync(

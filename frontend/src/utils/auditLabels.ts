@@ -124,6 +124,8 @@ const OPERATION_LABELS: Record<string, { ar: string; en: string }> = {
   REVISION_PUBLISHED: { ar: 'نشر المراجعة في البوابة', en: 'Revision Published' },
   PUBLICATION_WITHDRAWN: { ar: 'سحب النشر', en: 'Publication Withdrawn' },
   CONSUMER_VERSION_UPDATED: { ar: 'تحديث الإصدار المعتمد للمستهلك', en: 'Consumer Active Version Updated' },
+  CONSUMER_VERSION_ACTIVATED: { ar: 'تفعيل إصدار نشط للمستهلك', en: 'Consumer Active Version Activated' },
+  CONSUMER_VERSION_DEACTIVATED: { ar: 'إيقاف تفعيل إصدار نشط للمستهلك', en: 'Consumer Active Version Deactivated' },
   PORTAL_INTEGRATIONS_VIEWED: { ar: 'استعراض بوابة المستهلك', en: 'Consumer Portal Viewed' },
   PORTAL_FILE_DOWNLOADED: { ar: 'تنزيل ملف من بوابة المستهلك', en: 'Portal File Downloaded' },
   CHANGE_REQUEST_CREATED: { ar: 'إنشاء طلب تغيير', en: 'Change Request Created' },

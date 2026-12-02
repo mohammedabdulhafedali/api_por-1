@@ -1,4 +1,4 @@
-import { ReactNode, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
 import { AppLanguage, AppTheme, NavGroupSpec, NavItemSpec } from '../../constants/uiBaseline';
 
 const ICON_PATHS: Record<string, ReactNode> = {
@@ -293,6 +293,28 @@ export function AppLayoutShell({
 }: AppLayoutShellProps) {
   const [isPinned, setIsPinned] = useState<boolean>(true);
   const [isMiniRail, setIsMiniRail] = useState<boolean>(false);
+  const [langMenuOpen, setLangMenuOpen] = useState<boolean>(false);
+  const langDropdownRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!langMenuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (langDropdownRef.current && !langDropdownRef.current.contains(event.target as Node)) {
+        setLangMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setLangMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [langMenuOpen]);
 
   const visibleStandaloneItems = standaloneNavItems;
 
@@ -526,18 +548,68 @@ export function AppLayoutShell({
                 <span className="sr-only">{theme === 'light' ? themeDarkLabel : themeLightLabel}</span>
               </button>
 
-              <button
-                type="button"
-                className="ref-lang-dropdown-btn"
-                aria-label={langToggleAriaLabel}
-                onClick={() => onChangeLanguage(lang === 'ar' ? 'en' : 'ar')}
-              >
-                <span className="ref-lang-globe">
-                  <ReferenceIcon name="globe" size={15} />
-                </span>
-                <span>{lang === 'ar' ? 'العربية' : 'English'}</span>
-                <span className="ref-lang-caret">⌄</span>
-              </button>
+              <div className="user-profile-dropdown-wrap" ref={langDropdownRef}>
+                <button
+                  type="button"
+                  className="ref-lang-dropdown-btn"
+                  aria-label={langToggleAriaLabel}
+                  aria-haspopup="menu"
+                  aria-expanded={langMenuOpen}
+                  onClick={() => setLangMenuOpen((prev) => !prev)}
+                >
+                  <span className="ref-lang-globe">
+                    <ReferenceIcon name="globe" size={15} />
+                  </span>
+                  <span>{lang === 'ar' ? 'العربية' : 'English'}</span>
+                  <span className="ref-lang-caret">⌄</span>
+                </button>
+
+                {langMenuOpen && (
+                  <div
+                    className="user-profile-dropdown-menu"
+                    role="menu"
+                    aria-label={langToggleAriaLabel}
+                    style={{ minWidth: 150 }}
+                  >
+                    <button
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={lang === 'ar'}
+                      className="user-profile-menu-item"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                      }}
+                      onClick={() => {
+                        setLangMenuOpen(false);
+                        onChangeLanguage('ar');
+                      }}
+                    >
+                      <span>العربية</span>
+                      {lang === 'ar' && <span aria-hidden="true">✓</span>}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={lang === 'en'}
+                      className="user-profile-menu-item"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                      }}
+                      onClick={() => {
+                        setLangMenuOpen(false);
+                        onChangeLanguage('en');
+                      }}
+                    >
+                      <span>English</span>
+                      {lang === 'en' && <span aria-hidden="true">✓</span>}
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
             {userActions}
           </div>

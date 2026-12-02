@@ -77,7 +77,7 @@ public sealed class RoleManagementService(
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim().ToLowerInvariant();
-            query = query.Where(r => r.Name.ToLower().Contains(term));
+            query = query.Where(r => r.Name.ToLower().Contains(term) || r.NameEn.ToLower().Contains(term));
         }
 
         if (isActive is not null)
@@ -118,7 +118,8 @@ public sealed class RoleManagementService(
             IsPinned: r.IsPinned,
             AssignedUsersCount: userCounts.GetValueOrDefault(r.Id, 0),
             GrantedPermissionsCount: permCounts.GetValueOrDefault(r.Id, 0),
-            TraceId: traceId)).ToList();
+            TraceId: traceId,
+            NameEn: r.NameEn)).ToList();
 
         return new PagedRolesResponse(
             Items: items,
@@ -154,11 +155,16 @@ public sealed class RoleManagementService(
                 messageEn: "A role with this name already exists.");
         }
 
+        var resolvedNameEn = !string.IsNullOrWhiteSpace(request.NameEn)
+            ? request.NameEn.Trim()
+            : (!trimmedName.Any(ch => ch is >= '\u0600' and <= '\u06FF') ? trimmedName : string.Empty);
+
         // New role strictly starts with 0 permissions (A14 / no hardcoded role-name privileges)
         var role = new RoleEntity
         {
             Id = Guid.NewGuid(),
             Name = trimmedName,
+            NameEn = resolvedNameEn,
             IsActive = true,
             IsPinned = request.IsPinned
         };
@@ -172,7 +178,7 @@ public sealed class RoleManagementService(
             resourceKind: "ROLE",
             resourceId: role.Id,
             result: "SUCCESS",
-            summary: new { role.Name, role.IsPinned, grantedPermissions = 0 },
+            summary: new { role.Name, role.NameEn, role.IsPinned, grantedPermissions = 0 },
             cancellationToken);
 
         return new RoleDetailsDto(
@@ -182,7 +188,8 @@ public sealed class RoleManagementService(
             IsPinned: role.IsPinned,
             AssignedUsersCount: 0,
             GrantedPermissionsCount: 0,
-            TraceId: traceId);
+            TraceId: traceId,
+            NameEn: role.NameEn);
     }
 
     public async Task<RoleDetailsDto> UpdateRoleAsync(
@@ -233,6 +240,11 @@ public sealed class RoleManagementService(
             role.Name = trimmedName;
         }
 
+        if (request.NameEn is not null)
+        {
+            role.NameEn = request.NameEn.Trim();
+        }
+
         var deactivating = role.IsActive && !nextActive;
         var activating = !role.IsActive && nextActive;
         if (deactivating)
@@ -270,7 +282,8 @@ public sealed class RoleManagementService(
             IsPinned: role.IsPinned,
             AssignedUsersCount: userCount,
             GrantedPermissionsCount: permCount,
-            TraceId: traceId);
+            TraceId: traceId,
+            NameEn: role.NameEn);
     }
 
     public async Task DeleteRoleAsync(
@@ -453,7 +466,7 @@ public sealed class RoleManagementService(
 
         var summaryRoles = validatedRoles
             .OrderBy(r => r.Name)
-            .Select(r => new RoleSummaryDto(r.Id, r.Name))
+            .Select(r => new RoleSummaryDto(r.Id, r.Name, r.NameEn))
             .ToList();
 
         return new ReplaceUserRolesResponse(

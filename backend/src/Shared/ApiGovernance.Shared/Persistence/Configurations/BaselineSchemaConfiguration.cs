@@ -36,6 +36,7 @@ public static class BaselineSchemaConfiguration
             b.HasKey(x => x.Id).HasName("pk_users");
             b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
             b.Property(x => x.FullName).HasColumnName("full_name").HasMaxLength(200).IsRequired();
+            b.Property(x => x.FullNameEn).HasColumnName("full_name_en").HasMaxLength(200).IsRequired().HasDefaultValue(string.Empty);
             b.Property(x => x.Username).HasColumnName("username").HasMaxLength(100).IsRequired();
             b.Property(x => x.NormalizedUsername).HasColumnName("normalized_username").HasMaxLength(100).IsRequired();
             b.Property(x => x.Email).HasColumnName("email").HasMaxLength(320).IsRequired();
@@ -70,6 +71,7 @@ public static class BaselineSchemaConfiguration
             b.HasKey(x => x.Id).HasName("pk_roles");
             b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
             b.Property(x => x.Name).HasColumnName("name").HasMaxLength(120).IsRequired();
+            b.Property(x => x.NameEn).HasColumnName("name_en").HasMaxLength(120).IsRequired().HasDefaultValue(string.Empty);
             b.Property(x => x.IsActive).HasColumnName("is_active").IsRequired();
             b.Property(x => x.IsPinned).HasColumnName("is_pinned").IsRequired();
 
@@ -178,6 +180,7 @@ public static class BaselineSchemaConfiguration
             b.HasKey(x => x.Id).HasName("pk_company_systems");
             b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
             b.Property(x => x.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
+            b.Property(x => x.NameEn).HasColumnName("name_en").HasMaxLength(200).IsRequired().HasDefaultValue(string.Empty);
             b.Property(x => x.Description).HasColumnName("description");
             b.Property(x => x.IsActive).HasColumnName("is_active").IsRequired();
 
@@ -209,6 +212,7 @@ public static class BaselineSchemaConfiguration
             b.HasKey(x => x.Id).HasName("pk_external_provider_systems");
             b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
             b.Property(x => x.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
+            b.Property(x => x.NameEn).HasColumnName("name_en").HasMaxLength(200).IsRequired().HasDefaultValue(string.Empty);
             b.Property(x => x.Description).HasColumnName("description");
             b.Property(x => x.IsActive).HasColumnName("is_active").IsRequired();
 
@@ -222,6 +226,7 @@ public static class BaselineSchemaConfiguration
             b.HasKey(x => x.Id).HasName("pk_consumer_categories");
             b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
             b.Property(x => x.Name).HasColumnName("name").HasMaxLength(160).IsRequired();
+            b.Property(x => x.NameEn).HasColumnName("name_en").HasMaxLength(160).IsRequired().HasDefaultValue(string.Empty);
             b.Property(x => x.IsActive).HasColumnName("is_active").IsRequired();
 
             b.HasIndex(x => x.Name).IsUnique().HasDatabaseName("ux_consumer_categories_name");
@@ -235,6 +240,7 @@ public static class BaselineSchemaConfiguration
             b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
             b.Property(x => x.CategoryId).HasColumnName("category_id").IsRequired();
             b.Property(x => x.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
+            b.Property(x => x.NameEn).HasColumnName("name_en").HasMaxLength(200).IsRequired().HasDefaultValue(string.Empty);
             b.Property(x => x.IsActive).HasColumnName("is_active").IsRequired();
 
             b.HasIndex(x => x.Name).IsUnique().HasDatabaseName("ux_consumer_entities_name");
@@ -254,6 +260,7 @@ public static class BaselineSchemaConfiguration
             b.HasKey(x => x.Id).HasName("pk_api_groups");
             b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
             b.Property(x => x.Name).HasColumnName("name").HasMaxLength(180).IsRequired();
+            b.Property(x => x.NameEn).HasColumnName("name_en").HasMaxLength(180).IsRequired().HasDefaultValue(string.Empty);
             b.Property(x => x.Description).HasColumnName("description");
             b.Property(x => x.IsActive).HasColumnName("is_active").IsRequired();
 
@@ -274,6 +281,7 @@ public static class BaselineSchemaConfiguration
             b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
             b.Property(x => x.CatalogCode).HasColumnName("catalog_code").HasMaxLength(80).IsRequired();
             b.Property(x => x.DisplayName).HasColumnName("display_name").HasMaxLength(140).IsRequired();
+            b.Property(x => x.DisplayNameEn).HasColumnName("display_name_en").HasMaxLength(140).IsRequired().HasDefaultValue(string.Empty);
             b.Property(x => x.MaxSizeBytes).HasColumnName("max_size_bytes").IsRequired();
             b.Property(x => x.WordTemplateObjectId).HasColumnName("word_template_object_id");
             b.Property(x => x.IsActive).HasColumnName("is_active").IsRequired();
@@ -313,6 +321,7 @@ public static class BaselineSchemaConfiguration
             b.HasKey(x => x.Id).HasName("pk_file_requirement_templates");
             b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
             b.Property(x => x.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
+            b.Property(x => x.NameEn).HasColumnName("name_en").HasMaxLength(200).IsRequired().HasDefaultValue(string.Empty);
             b.Property(x => x.IsActive).HasColumnName("is_active").IsRequired();
 
             b.HasIndex(x => x.Name).IsUnique().HasDatabaseName("ux_file_requirement_templates_name");
@@ -357,6 +366,7 @@ public static class BaselineSchemaConfiguration
             b.HasKey(x => x.Id).HasName("pk_approval_routes");
             b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
             b.Property(x => x.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
+            b.Property(x => x.NameEn).HasColumnName("name_en").HasMaxLength(200).IsRequired().HasDefaultValue(string.Empty);
             b.Property(x => x.IsActive).HasColumnName("is_active").IsRequired();
 
             b.HasIndex(x => x.Name).IsUnique().HasDatabaseName("ux_approval_routes_name");
@@ -374,6 +384,7 @@ public static class BaselineSchemaConfiguration
             b.Property(x => x.RouteId).HasColumnName("route_id").IsRequired();
             b.Property(x => x.Position).HasColumnName("position").IsRequired();
             b.Property(x => x.StageName).HasColumnName("stage_name").HasMaxLength(160).IsRequired();
+            b.Property(x => x.StageNameEn).HasColumnName("stage_name_en").HasMaxLength(160).IsRequired().HasDefaultValue(string.Empty);
             b.Property(x => x.ResponsibleRoleId).HasColumnName("responsible_role_id").IsRequired();
 
             b.HasIndex(x => new { x.RouteId, x.Position }).IsUnique().HasDatabaseName("ux_approval_route_stages_route_id_position");
@@ -399,6 +410,7 @@ public static class BaselineSchemaConfiguration
             b.HasKey(x => x.Id).HasName("pk_change_types");
             b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
             b.Property(x => x.Name).HasColumnName("name").HasMaxLength(160).IsRequired();
+            b.Property(x => x.NameEn).HasColumnName("name_en").HasMaxLength(160).IsRequired().HasDefaultValue(string.Empty);
             b.Property(x => x.RouteId).HasColumnName("route_id").IsRequired();
             b.Property(x => x.IsActive).HasColumnName("is_active").IsRequired();
 
@@ -419,6 +431,7 @@ public static class BaselineSchemaConfiguration
             b.HasKey(x => x.Id).HasName("pk_change_policies");
             b.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
             b.Property(x => x.Name).HasColumnName("name").HasMaxLength(160).IsRequired();
+            b.Property(x => x.NameEn).HasColumnName("name_en").HasMaxLength(160).IsRequired().HasDefaultValue(string.Empty);
             b.Property(x => x.IsActive).HasColumnName("is_active").IsRequired();
 
             b.HasIndex(x => x.Name).IsUnique().HasDatabaseName("ux_change_policies_name");
@@ -1038,6 +1051,7 @@ public static class BaselineSchemaConfiguration
             b.Property(x => x.RunId).HasColumnName("run_id").IsRequired();
             b.Property(x => x.Position).HasColumnName("position").IsRequired();
             b.Property(x => x.StageNameSnapshot).HasColumnName("stage_name_snapshot").HasMaxLength(160).IsRequired();
+            b.Property(x => x.StageNameEnSnapshot).HasColumnName("stage_name_en_snapshot").HasMaxLength(160).IsRequired().HasDefaultValue(string.Empty);
             b.Property(x => x.ResponsibleRoleIdSnapshot).HasColumnName("responsible_role_id_snapshot").IsRequired();
             b.Property(x => x.Status).HasColumnName("status").HasMaxLength(24).IsRequired();
 
@@ -1139,7 +1153,7 @@ public static class BaselineSchemaConfiguration
                 .HasConstraintName("fk_publication_files_revision_files_revision_file_id");
         });
 
-        // 40. consumer_version_usage (DB-15: conditional unique index on integration_id WHERE valid_to IS NULL)
+        // 40. consumer_version_usage (conditional unique index on (integration_id, api_version_id) WHERE valid_to IS NULL)
         modelBuilder.Entity<ConsumerVersionUsageEntity>(b =>
         {
             b.ToTable("consumer_version_usage", t =>
@@ -1154,10 +1168,12 @@ public static class BaselineSchemaConfiguration
             b.Property(x => x.ValidTo).HasColumnName("valid_to");
             b.Property(x => x.AssignedBy).HasColumnName("assigned_by").IsRequired();
 
-            b.HasIndex(x => x.IntegrationId)
+            b.HasIndex(x => x.IntegrationId).HasDatabaseName("ix_consumer_version_usage_integration_id");
+
+            b.HasIndex(x => new { x.IntegrationId, x.ApiVersionId })
                 .IsUnique()
                 .HasFilter("valid_to IS NULL")
-                .HasDatabaseName("ux_consumer_version_usage_active_integration_id");
+                .HasDatabaseName("ux_consumer_version_usage_active_integration_version");
 
             b.HasIndex(x => x.ApiVersionId).HasDatabaseName("ix_consumer_version_usage_api_version_id");
 

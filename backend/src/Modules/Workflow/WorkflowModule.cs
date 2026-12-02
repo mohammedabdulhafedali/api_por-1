@@ -38,6 +38,23 @@ public sealed class WorkflowModule : IBackendModule
             .WithTags("Approval Workflows (W01-W04)")
             .RequireAuthorization();
 
+        endpoints.MapGroup("/integrations")
+            .WithTags("Approval Workflows (W01-W04)")
+            .RequireAuthorization()
+            .MapGet("/{integrationId:guid}/workflows", async (
+                Guid integrationId,
+                HttpContext httpContext,
+                IWorkflowEngineService service,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await service.GetIntegrationWorkflowRunsAsync(
+                    httpContext.User, integrationId, httpContext.TraceIdentifier, cancellationToken);
+                return Results.Ok(result);
+            })
+            .RequireGeneralPermission("workflows.view", "WORKFLOW_LIST_DENIED", "INTEGRATION")
+            .WithName("GetIntegrationWorkflowRuns")
+            .Produces<IntegrationWorkflowRunsResponse>(StatusCodes.Status200OK);
+
         group.MapGet("/{runId:guid}/attachment-types", async (Guid runId, HttpContext context,
                 IWorkflowEngineService service, CancellationToken ct) =>
             Results.Ok(await service.GetAttachmentTypesAsync(context.User, runId, ct)))

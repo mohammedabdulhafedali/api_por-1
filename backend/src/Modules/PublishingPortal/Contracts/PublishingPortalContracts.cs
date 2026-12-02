@@ -53,6 +53,16 @@ public sealed record ConsumerVersionUsageDto(
     Guid AssignedBy,
     string AssignedByName);
 
+public sealed record EligibleConsumerVersionDto(
+    Guid ApiVersionId,
+    string VersionLabel,
+    int LatestPublishedRevisionNumber,
+    DateTimeOffset LatestPublishedAt,
+    bool IsActive,
+    Guid? ActiveUsageId,
+    DateTimeOffset? ValidFrom,
+    string? AssignedByName);
+
 public sealed record IntegrationPublicationsResponse(
     Guid IntegrationId,
     Guid DocumentId,
@@ -60,6 +70,7 @@ public sealed record IntegrationPublicationsResponse(
     string PublicationOption,
     IReadOnlyList<PublicationDto> Publications,
     ConsumerVersionUsageDto? ActiveConsumerVersion,
+    IReadOnlyList<ConsumerVersionUsageDto> ActiveConsumerVersions,
     bool CanCreatePublication,
     bool CanWithdrawPublication,
     bool CanManageConsumerVersion,
@@ -68,6 +79,8 @@ public sealed record IntegrationPublicationsResponse(
 public sealed record ConsumerVersionResponse(
     Guid IntegrationId,
     ConsumerVersionUsageDto? ActiveUsage,
+    IReadOnlyList<ConsumerVersionUsageDto> ActiveUsages,
+    IReadOnlyList<EligibleConsumerVersionDto> PublishedVersions,
     IReadOnlyList<ConsumerVersionUsageDto> History,
     bool CanManage,
     string TraceId);
@@ -112,6 +125,7 @@ public sealed record PortalIntegrationItemDto(
     string ProviderName,
     string ApiGroupName,
     string? ActiveConsumerVersionLabel,
+    IReadOnlyList<string> ActiveConsumerVersionLabels,
     Guid LatestPublicationId,
     string LatestPublicationVersionLabel,
     int LatestPublicationRevisionNumber,

@@ -37,6 +37,7 @@ const SIDEBAR_GROUP_META: Record<string, { order: number; ar: string; en: string
   administration: { order: 4, ar: 'الإدارة', en: 'Administration' },
   documents: { order: 5, ar: 'وثائق API', en: 'API Documents' },
   integrations: { order: 6, ar: 'التكاملات', en: 'Integrations' },
+  integration_details: { order: 7, ar: 'بيانات التكامل', en: 'Integration Details' },
 };
 
 const SIDEBAR_SCREEN_TITLES: Record<string, { ar: string; en: string; groupId?: string }> = {
@@ -48,6 +49,14 @@ const SIDEBAR_SCREEN_TITLES: Record<string, { ar: string; en: string; groupId?: 
   'UI-25-PERMS': { ar: 'صلاحيات النظام', en: 'System Permissions', groupId: 'administration' },
   'UI-21A': { ar: 'صلاحيات الوثائق', en: 'Document Permissions', groupId: 'administration' },
   'UI-GROUPS': { ar: 'مجموعة واجهات API', en: 'API Interface Groups', groupId: 'documents' },
+  'UI-22': { ar: 'التكاملات', en: 'Integrations', groupId: 'integrations' },
+  'UI-10-FILES': { ar: 'الملفات', en: 'Files', groupId: 'integration_details' },
+  'UI-10-REV': { ar: 'نسخ التوثيق', en: 'Documentation Revisions', groupId: 'integration_details' },
+  'UI-12': { ar: 'الإصدارات', en: 'Versions', groupId: 'integration_details' },
+  'UI-13': { ar: 'طلبات التغيير', en: 'Change Requests', groupId: 'integration_details' },
+  'UI-11': { ar: 'المراجعات والاعتمادات', en: 'Approval Workflows', groupId: 'integration_details' },
+  'UI-14': { ar: 'حزم النشر', en: 'Publication Packages', groupId: 'integration_details' },
+  'UI-12-USAGE': { ar: 'تعيين الإصدار النشط', en: 'Active Consumer Version', groupId: 'integration_details' },
 };
 
 const RETIRED_SYSTEM_PERMISSION_CODES = new Set([

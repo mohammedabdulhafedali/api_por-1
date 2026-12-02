@@ -21,6 +21,7 @@ export const DOCUMENT_GROUPS = [
     en: 'Versions, Revisions & Changes',
     codes: [
       'doc.versions.create',
+      'doc.versions.archive',
       'doc.versions.usage',
       'doc.revisions.create',
       'doc.revisions.submit',
@@ -82,7 +83,7 @@ export const DOCUMENT_SCREEN_GROUPS = [
     section: 'integrations',
     ar: 'الإصدارات',
     en: 'Versions',
-    codes: ['doc.versions.create'],
+    codes: ['doc.versions.create', 'doc.versions.archive'],
   },
   {
     id: 'changes',

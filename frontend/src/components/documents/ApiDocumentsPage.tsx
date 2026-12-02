@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ApiProblemError, BlockingDependencyGroup } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup, pickLocalized } from '../../api/authApi';
 import {
   ApiDocumentItem,
   DocumentConsumerKind,
@@ -366,10 +366,12 @@ export function ApiDocumentsPage({
       consumerKind === 'COMPANY_SYSTEM'
         ? lookups?.consumerCompanySystems ?? []
         : lookups?.consumerEntities ?? [];
-    const provName = provList.find((p) => p.id === providerId)?.name ?? '—';
-    const consName = consList.find((x) => x.id === consumerId)?.name ?? '—';
-    return `${provName} ← ${consName}`;
-  }, [consumerId, consumerKind, lookups, providerId, providerKind]);
+    const provObj = provList.find((p) => p.id === providerId);
+    const consObj = consList.find((x) => x.id === consumerId);
+    const provName = provObj ? pickLocalized(lang, provObj.name, provObj.nameEn) : '—';
+    const consName = consObj ? pickLocalized(lang, consObj.name, consObj.nameEn) : '—';
+    return lang === 'ar' ? `${provName} ← ${consName}` : `${provName} → ${consName}`;
+  }, [consumerId, consumerKind, lang, lookups, providerId, providerKind]);
 
   const handleSubmitForm = async () => {
     setFormError(null);
@@ -475,12 +477,21 @@ export function ApiDocumentsPage({
     {
       key: 'title',
       header: c.colTitle,
-      render: (row) => <b>{row.derivedTitle}</b>,
+      render: (row) => (
+        <div>
+          <b>{pickLocalized(lang, row.derivedTitle, row.derivedTitleEn)}</b>
+          {row.derivedTitleEn && row.derivedTitleEn !== row.derivedTitle && (
+            <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+              {lang === 'ar' ? row.derivedTitleEn : row.derivedTitle}
+            </div>
+          )}
+        </div>
+      ),
     },
     {
       key: 'group',
       header: c.colGroup,
-      render: (row) => <span>{row.apiGroupName}</span>,
+      render: (row) => <span>{pickLocalized(lang, row.apiGroupName, row.apiGroupNameEn)}</span>,
     },
     {
       key: 'integration',
@@ -537,7 +548,7 @@ export function ApiDocumentsPage({
           <div className="card-header-row">
             <div>
               <h2 className="card-title heading-font">
-                {selectedDoc.derivedTitle}
+                {pickLocalized(lang, selectedDoc.derivedTitle, selectedDoc.derivedTitleEn)}
               </h2>
             </div>
             <BackIconButton label={c.backBtn} onClick={() => setMode('list')} />
@@ -546,27 +557,27 @@ export function ApiDocumentsPage({
           <div className="slot-grid-3">
             <div className="slot-stat-box">
               <div className="slot-stat-label">{c.providerLabel}</div>
-              <div className="slot-stat-value">{selectedDoc.providerName}</div>
+              <div className="slot-stat-value">{pickLocalized(lang, selectedDoc.providerName, selectedDoc.providerNameEn)}</div>
             </div>
             <div className="slot-stat-box">
               <div className="slot-stat-label">{c.consumerLabel}</div>
-              <div className="slot-stat-value">{selectedDoc.consumerName}</div>
+              <div className="slot-stat-value">{pickLocalized(lang, selectedDoc.consumerName, selectedDoc.consumerNameEn)}</div>
             </div>
             <div className="slot-stat-box">
               <div className="slot-stat-label">{c.apiGroupLabel}</div>
-              <div className="slot-stat-value">{selectedDoc.apiGroupName}</div>
+              <div className="slot-stat-value">{pickLocalized(lang, selectedDoc.apiGroupName, selectedDoc.apiGroupNameEn)}</div>
             </div>
             <div className="slot-stat-box">
               <div className="slot-stat-label">{c.reqTemplateLabel}</div>
-              <div className="slot-stat-value">{selectedDoc.requirementTemplateName}</div>
+              <div className="slot-stat-value">{pickLocalized(lang, selectedDoc.requirementTemplateName, selectedDoc.requirementTemplateNameEn)}</div>
             </div>
             <div className="slot-stat-box">
               <div className="slot-stat-label">{c.approvalRouteLabel}</div>
-              <div className="slot-stat-value">{selectedDoc.approvalRouteName}</div>
+              <div className="slot-stat-value">{pickLocalized(lang, selectedDoc.approvalRouteName, selectedDoc.approvalRouteNameEn)}</div>
             </div>
             <div className="slot-stat-box">
               <div className="slot-stat-label">{c.changePolicyLabel}</div>
-              <div className="slot-stat-value">{selectedDoc.changePolicyName}</div>
+              <div className="slot-stat-value">{pickLocalized(lang, selectedDoc.changePolicyName, selectedDoc.changePolicyNameEn)}</div>
             </div>
           </div>
         </section>
@@ -632,7 +643,7 @@ export function ApiDocumentsPage({
                   ...(providerKind === 'INTERNAL'
                     ? lookups?.internalProviders ?? []
                     : lookups?.externalProviders ?? []
-                  ).map((o) => ({ value: o.id, label: o.name })),
+                  ).map((o) => ({ value: o.id, label: pickLocalized(lang, o.name, o.nameEn) })),
                 ]}
               />
             </FormField>
@@ -669,7 +680,7 @@ export function ApiDocumentsPage({
                   ...(consumerKind === 'COMPANY_SYSTEM'
                     ? lookups?.consumerCompanySystems ?? []
                     : lookups?.consumerEntities ?? []
-                  ).map((o) => ({ value: o.id, label: o.name })),
+                  ).map((o) => ({ value: o.id, label: pickLocalized(lang, o.name, o.nameEn) })),
                 ]}
               />
             </FormField>
@@ -682,7 +693,7 @@ export function ApiDocumentsPage({
                 onChange={(e) => setApiGroupId(e.target.value)}
                 options={[
                   { value: '', label: c.selectPrompt },
-                  ...(lookups?.apiGroups ?? []).map((o) => ({ value: o.id, label: o.name })),
+                  ...(lookups?.apiGroups ?? []).map((o) => ({ value: o.id, label: pickLocalized(lang, o.name, o.nameEn) })),
                 ]}
               />
             </FormField>
@@ -694,7 +705,7 @@ export function ApiDocumentsPage({
                 onChange={(e) => setReqTemplateId(e.target.value)}
                 options={[
                   { value: '', label: c.selectPrompt },
-                  ...(lookups?.requirementTemplates ?? []).map((o) => ({ value: o.id, label: o.name })),
+                  ...(lookups?.requirementTemplates ?? []).map((o) => ({ value: o.id, label: pickLocalized(lang, o.name, o.nameEn) })),
                 ]}
               />
             </FormField>
@@ -706,7 +717,7 @@ export function ApiDocumentsPage({
                 onChange={(e) => setApprovalRouteId(e.target.value)}
                 options={[
                   { value: '', label: c.selectPrompt },
-                  ...(lookups?.approvalRoutes ?? []).map((o) => ({ value: o.id, label: o.name })),
+                  ...(lookups?.approvalRoutes ?? []).map((o) => ({ value: o.id, label: pickLocalized(lang, o.name, o.nameEn) })),
                 ]}
               />
             </FormField>
@@ -718,7 +729,7 @@ export function ApiDocumentsPage({
                 onChange={(e) => setChangePolicyId(e.target.value)}
                 options={[
                   { value: '', label: c.selectPrompt },
-                  ...(lookups?.changePolicies ?? []).map((o) => ({ value: o.id, label: o.name })),
+                  ...(lookups?.changePolicies ?? []).map((o) => ({ value: o.id, label: pickLocalized(lang, o.name, o.nameEn) })),
                 ]}
               />
             </FormField>

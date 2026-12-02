@@ -9,7 +9,8 @@ public sealed record RoleDetailsDto(
     bool IsPinned,
     int AssignedUsersCount,
     int GrantedPermissionsCount,
-    string TraceId);
+    string TraceId,
+    string NameEn = "");
 
 public sealed record PagedRolesResponse(
     IReadOnlyList<RoleDetailsDto> Items,
@@ -25,6 +26,9 @@ public sealed record CreateRoleRequest : IValidatableObject
     [MinLength(2, ErrorMessage = "يجب ألا يقل اسم الدور عن حرفين / Role name must be at least 2 characters.")]
     [MaxLength(120)]
     public string Name { get; init; } = string.Empty;
+
+    [MaxLength(120)]
+    public string? NameEn { get; init; }
 
     public bool IsPinned { get; init; }
 
@@ -44,6 +48,9 @@ public sealed record UpdateRoleRequest : IValidatableObject
     [MaxLength(120)]
     public string? Name { get; init; }
 
+    [MaxLength(120)]
+    public string? NameEn { get; init; }
+
     public bool? IsActive { get; init; }
 
     public bool? IsPinned { get; init; }
@@ -57,7 +64,14 @@ public sealed record UpdateRoleRequest : IValidatableObject
                 [nameof(Name)]);
         }
 
-        if (Name is null && IsActive is null && IsPinned is null)
+        if (NameEn is not null && NameEn.Trim().Length < 2)
+        {
+            yield return new ValidationResult(
+                "يجب ألا يقل الاسم الإنجليزي للدور عن حرفين / English role name must be at least 2 characters.",
+                [nameof(NameEn)]);
+        }
+
+        if (Name is null && NameEn is null && IsActive is null && IsPinned is null)
         {
             yield return new ValidationResult(
                 "يجب تحديد حقل واحد على الأقل لتعديل الدور / At least one field is required to update a role.",

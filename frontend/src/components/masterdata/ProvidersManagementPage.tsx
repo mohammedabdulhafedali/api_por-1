@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiProblemError, BlockingDependencyGroup } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup, pickLocalized } from '../../api/authApi';
 import {
   CompanySystemItem,
   ExternalProviderItem,
@@ -200,9 +200,11 @@ export function ProvidersManagementPage({
   const [selectedSystemId, setSelectedSystemId] = useState('');
   const [editingExt, setEditingExt] = useState<ExternalProviderItem | null>(null);
   const [extName, setExtName] = useState('');
+  const [extNameEn, setExtNameEn] = useState('');
   const [extDesc, setExtDesc] = useState('');
   const [extActive, setExtActive] = useState(true);
   const [fieldError, setFieldError] = useState('');
+  const [nameEnError, setNameEnError] = useState('');
   const [modal, setModal] = useState<ModalState | null>(null);
   const nameRef = useRef<HTMLInputElement | null>(null);
 
@@ -268,8 +270,10 @@ export function ProvidersManagementPage({
 
   const openCreatePage = async () => {
     setFieldError('');
+    setNameEnError('');
     setEditingExt(null);
     setExtName('');
+    setExtNameEn('');
     setExtDesc('');
     setExtActive(true);
     setSelectedSystemId('');
@@ -313,8 +317,16 @@ export function ProvidersManagementPage({
         handleApiError(err);
       }
     } else {
+      let invalid = false;
       if (extName.trim().length < 2) {
         setFieldError(copy.requiredNameError);
+        invalid = true;
+      }
+      if (extNameEn.trim().length < 2) {
+        setNameEnError(lang === 'ar' ? 'يرجى إدخال الاسم بالإنجليزية (حرفان على الأقل).' : 'English name is required (at least 2 characters).');
+        invalid = true;
+      }
+      if (invalid) {
         setModal({
           variant: 'error',
           title: copy.validationTitle,
@@ -325,7 +337,7 @@ export function ProvidersManagementPage({
       try {
         if (mode === 'create') {
           await createExternalProvider(
-            { name: extName.trim(), description: extDesc.trim() || null },
+            { name: extName.trim(), nameEn: extNameEn.trim(), description: extDesc.trim() || null },
             lang
           );
         } else if (editingExt) {
@@ -333,6 +345,7 @@ export function ProvidersManagementPage({
             editingExt.id,
             {
               name: extName.trim(),
+              nameEn: extNameEn.trim(),
               description: extDesc.trim() || null,
               clearDescription: !extDesc.trim() && Boolean(editingExt.description),
               isActive: extActive,
@@ -356,7 +369,20 @@ export function ProvidersManagementPage({
 
   const internalColumns: DataTableColumn<InternalProviderItem>[] = useMemo(
     () => [
-      { key: 'name', header: copy.colName, render: (row) => <strong>{row.companySystemName}</strong> },
+      {
+        key: 'name',
+        header: copy.colName,
+        render: (row) => (
+          <div>
+            <strong>{pickLocalized(lang, row.companySystemName, row.companySystemNameEn)}</strong>
+            {row.companySystemNameEn && row.companySystemNameEn !== row.companySystemName && (
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                {lang === 'ar' ? row.companySystemNameEn : row.companySystemName}
+              </div>
+            )}
+          </div>
+        ),
+      },
       {
         key: 'desc',
         header: copy.colDesc,
@@ -446,7 +472,20 @@ export function ProvidersManagementPage({
 
   const externalColumns: DataTableColumn<ExternalProviderItem>[] = useMemo(
     () => [
-      { key: 'name', header: copy.colName, render: (row) => <strong>{row.name}</strong> },
+      {
+        key: 'name',
+        header: copy.colName,
+        render: (row) => (
+          <div>
+            <strong>{pickLocalized(lang, row.name, row.nameEn)}</strong>
+            {row.nameEn && row.nameEn !== row.name && (
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                {lang === 'ar' ? row.nameEn : row.name}
+              </div>
+            )}
+          </div>
+        ),
+      },
       {
         key: 'desc',
         header: copy.colDesc,
@@ -475,9 +514,11 @@ export function ProvidersManagementPage({
                     onClick={() => {
                       setEditingExt(row);
                       setExtName(row.name);
+                      setExtNameEn(row.nameEn ?? '');
                       setExtDesc(row.description ?? '');
                       setExtActive(row.isActive);
                       setFieldError('');
+                      setNameEnError('');
                       setMode('edit');
                     }}
                   />
@@ -673,7 +714,12 @@ export function ProvidersManagementPage({
           ) : (
             <>
               <div className="form-grid-2">
-                <FormField id="external-provider-name" label={copy.nameLabel} required error={fieldError}>
+                <FormField
+                  id="external-provider-name"
+                  label={lang === 'ar' ? 'اسم المزوّد الخارجي (عربي)' : 'External Provider Name (Arabic)'}
+                  required
+                  error={fieldError}
+                >
                   <TextInput
                     ref={nameRef}
                     id="external-provider-name"
@@ -682,6 +728,24 @@ export function ProvidersManagementPage({
                     onChange={(e) => {
                       setExtName(e.target.value);
                       setFieldError('');
+                    }}
+                  />
+                </FormField>
+
+                <FormField
+                  id="external-provider-name-en"
+                  label={lang === 'ar' ? 'اسم المزوّد الخارجي (إنجليزي)' : 'External Provider Name (English)'}
+                  required
+                  error={nameEnError}
+                >
+                  <TextInput
+                    id="external-provider-name-en"
+                    ltrCode
+                    value={extNameEn}
+                    hasError={Boolean(nameEnError)}
+                    onChange={(e) => {
+                      setExtNameEn(e.target.value);
+                      setNameEnError('');
                     }}
                   />
                 </FormField>

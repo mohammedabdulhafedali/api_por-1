@@ -11,7 +11,9 @@ export type DocumentAclDecision = 'GRANT' | 'REVOKE';
 export interface DocumentLookupOption {
   id: string;
   name: string;
+  nameEn?: string;
   subtitle?: string | null;
+  subtitleEn?: string | null;
 }
 
 export interface DocumentLookups {
@@ -29,6 +31,7 @@ export interface DocumentLookups {
 export interface AssignedDeveloperItem {
   userId: string;
   fullName: string;
+  fullNameEn?: string;
   email: string;
   isActive: boolean;
 }
@@ -44,26 +47,34 @@ export interface IntegrationDeveloperItem extends AssignedDeveloperItem {
 export interface ApiDocumentItem {
   id: string;
   derivedTitle: string;
+  derivedTitleEn?: string;
   providerKind: DocumentProviderKind;
   providerInternalSystemId?: string | null;
   providerExternalSystemId?: string | null;
   providerName: string;
+  providerNameEn?: string;
   consumerKind: DocumentConsumerKind;
   consumerCompanySystemId?: string | null;
   consumerEntityId?: string | null;
   consumerName: string;
+  consumerNameEn?: string;
   apiGroupId: string;
   apiGroupName: string;
+  apiGroupNameEn?: string;
   requirementTemplateId: string;
   requirementTemplateName: string;
+  requirementTemplateNameEn?: string;
   approvalRouteId: string;
   approvalRouteName: string;
+  approvalRouteNameEn?: string;
   changePolicyId: string;
   changePolicyName: string;
+  changePolicyNameEn?: string;
   publicationOption: DocumentPublicationOption;
   state: DocumentState;
   createdBy: string;
   createdByName: string;
+  createdByNameEn?: string;
   createdAt: string;
   hasIntegration: boolean;
   integrationId?: string | null;
@@ -144,12 +155,16 @@ export interface DocumentAccessMatrixResponse {
 export interface EligibleIntegrationDocument {
   documentId: string;
   derivedTitle: string;
+  derivedTitleEn?: string;
   providerKind: DocumentProviderKind;
   providerName: string;
+  providerNameEn?: string;
   consumerKind: DocumentConsumerKind;
   consumerName: string;
+  consumerNameEn?: string;
   apiGroupId: string;
   apiGroupName: string;
+  apiGroupNameEn?: string;
   state: DocumentState;
 }
 
@@ -158,19 +173,27 @@ export interface IntegrationItem {
   documentId: string;
   referenceCode: string;
   derivedTitle: string;
+  derivedTitleEn?: string;
   providerKind: DocumentProviderKind;
   providerName: string;
+  providerNameEn?: string;
   consumerKind: DocumentConsumerKind;
   consumerName: string;
+  consumerNameEn?: string;
   apiGroupId: string;
   apiGroupName: string;
+  apiGroupNameEn?: string;
   requirementTemplateName: string;
+  requirementTemplateNameEn?: string;
   approvalRouteName: string;
+  approvalRouteNameEn?: string;
   changePolicyName: string;
+  changePolicyNameEn?: string;
   publicationOption?: string;
   documentState: string;
   createdBy: string;
   createdByName: string;
+  createdByNameEn?: string;
   createdAt: string;
   versionsCount: number;
   isCurrentUserAssignedDeveloper?: boolean;
@@ -181,6 +204,7 @@ export interface IntegrationItem {
 export interface IntegrationRequirementRuleSummary {
   fileTypeId: string;
   fileTypeName: string;
+  fileTypeNameEn?: string;
   catalogCode: string;
   extensions: string[];
   requirementMode: string;
@@ -191,15 +215,19 @@ export interface IntegrationRequirementRuleSummary {
 export interface IntegrationApprovalStageSummary {
   position: number;
   stageName: string;
+  stageNameEn?: string;
   responsibleRoleId: string;
   responsibleRoleName: string;
+  responsibleRoleNameEn?: string;
 }
 
 export interface IntegrationChangeTypeSummary {
   changeTypeId: string;
   changeTypeName: string;
+  changeTypeNameEn?: string;
   routeId: string;
   routeName: string;
+  routeNameEn?: string;
 }
 
 export interface IntegrationAuditEventSummary {
@@ -209,6 +237,7 @@ export interface IntegrationAuditEventSummary {
   result: string;
   actorUserId?: string | null;
   actorName: string;
+  actorNameEn?: string;
   recordedAt: string;
 }
 
@@ -221,6 +250,7 @@ export interface IntegrationDetailsResponse {
   revisionsCount: number;
   changeRequestsCount: number;
   publicationsCount: number;
+  workflowRunsCount?: number;
   recentAuditEvents: IntegrationAuditEventSummary[];
 }
 

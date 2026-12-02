@@ -103,24 +103,30 @@ public sealed class IntegrationManagementService(
 
         return authorizedDocs.Select(d =>
         {
-            var providerName = d.ProviderInternalSystemId.HasValue
-                ? compMap.GetValueOrDefault(d.ProviderInternalSystemId.Value, string.Empty)
-                : extMap.GetValueOrDefault(d.ProviderExternalSystemId!.Value, string.Empty);
+            (string Ar, string En) prov = d.ProviderInternalSystemId.HasValue
+                ? compMap.GetValueOrDefault(d.ProviderInternalSystemId.Value, (Ar: string.Empty, En: string.Empty))
+                : extMap.GetValueOrDefault(d.ProviderExternalSystemId!.Value, (Ar: string.Empty, En: string.Empty));
 
-            var consumerName = d.ConsumerCompanySystemId.HasValue
-                ? compMap.GetValueOrDefault(d.ConsumerCompanySystemId.Value, string.Empty)
-                : consMap.GetValueOrDefault(d.ConsumerEntityId!.Value, string.Empty);
+            (string Ar, string En) cons = d.ConsumerCompanySystemId.HasValue
+                ? compMap.GetValueOrDefault(d.ConsumerCompanySystemId.Value, (Ar: string.Empty, En: string.Empty))
+                : consMap.GetValueOrDefault(d.ConsumerEntityId!.Value, (Ar: string.Empty, En: string.Empty));
+
+            (string Ar, string En) grp = groupMap.GetValueOrDefault(d.ApiGroupId, (Ar: string.Empty, En: string.Empty));
 
             return new EligibleIntegrationDocumentDto(
                 d.Id,
-                $"{providerName} ← {consumerName}",
+                $"{prov.Ar} ← {cons.Ar}",
                 d.ProviderInternalSystemId.HasValue ? "INTERNAL" : "EXTERNAL",
-                providerName,
+                prov.Ar,
                 d.ConsumerCompanySystemId.HasValue ? "COMPANY_SYSTEM" : "CONSUMER_ENTITY",
-                consumerName,
+                cons.Ar,
                 d.ApiGroupId,
-                groupMap.GetValueOrDefault(d.ApiGroupId, string.Empty),
-                d.State);
+                grp.Ar,
+                d.State,
+                $"{prov.En} → {cons.En}",
+                prov.En,
+                cons.En,
+                grp.En);
         }).ToList();
     }
 
@@ -130,7 +136,7 @@ public sealed class IntegrationManagementService(
         return await dbContext.Users.AsNoTracking()
             .Where(u => u.IsActive)
             .OrderBy(u => u.FullName)
-            .Select(u => new IntegrationPartyOptionDto(u.Id, u.FullName, u.Email))
+            .Select(u => new IntegrationPartyOptionDto(u.Id, u.FullName, u.Email, u.FullNameEn))
             .ToListAsync(cancellationToken);
     }
 
@@ -179,9 +185,13 @@ public sealed class IntegrationManagementService(
             dtos = dtos.Where(i =>
                 i.ReferenceCode.ToLowerInvariant().Contains(term) ||
                 i.DerivedTitle.ToLowerInvariant().Contains(term) ||
+                i.DerivedTitleEn.ToLowerInvariant().Contains(term) ||
                 i.ApiGroupName.ToLowerInvariant().Contains(term) ||
+                i.ApiGroupNameEn.ToLowerInvariant().Contains(term) ||
                 i.ProviderName.ToLowerInvariant().Contains(term) ||
-                i.ConsumerName.ToLowerInvariant().Contains(term)).ToList();
+                i.ProviderNameEn.ToLowerInvariant().Contains(term) ||
+                i.ConsumerName.ToLowerInvariant().Contains(term) ||
+                i.ConsumerNameEn.ToLowerInvariant().Contains(term)).ToList();
         }
 
         var totalCount = dtos.Count;
@@ -234,7 +244,7 @@ public sealed class IntegrationManagementService(
             join ft in dbContext.FileTypes.AsNoTracking() on r.FileTypeId equals ft.Id
             where r.TemplateId == doc.RequirementTemplateId
             orderby ft.DisplayName
-            select new { r.FileTypeId, ft.DisplayName, ft.CatalogCode, r.RequirementMode, r.MinCount, r.MaxCount })
+            select new { r.FileTypeId, ft.DisplayName, ft.DisplayNameEn, ft.CatalogCode, r.RequirementMode, r.MinCount, r.MaxCount })
             .ToListAsync(cancellationToken);
 
         var ftIds = reqRuleRows.Select(x => x.FileTypeId).Distinct().ToList();
@@ -254,7 +264,8 @@ public sealed class IntegrationManagementService(
             extMapByFt.GetValueOrDefault(x.FileTypeId, []),
             x.RequirementMode,
             x.MinCount,
-            x.MaxCount)).ToList();
+            x.MaxCount,
+            x.DisplayNameEn)).ToList();
 
         // 3. Linked Approval Route Stages (for UI-09 Reviews/Workflow tab)
         var approvalStages = await (
@@ -262,7 +273,7 @@ public sealed class IntegrationManagementService(
             join role in dbContext.Roles.AsNoTracking() on s.ResponsibleRoleId equals role.Id
             where s.RouteId == doc.ApprovalRouteId
             orderby s.Position
-            select new IntegrationApprovalStageSummaryDto(s.Position, s.StageName, role.Id, role.Name))
+            select new IntegrationApprovalStageSummaryDto(s.Position, s.StageName, role.Id, role.Name, s.StageNameEn, role.NameEn))
             .ToListAsync(cancellationToken);
 
         // 4. Linked Change Policy Allowed Types (for UI-09 Change Requests tab)
@@ -272,7 +283,7 @@ public sealed class IntegrationManagementService(
             join route in dbContext.ApprovalRoutes.AsNoTracking() on ct.RouteId equals route.Id
             where cpt.PolicyId == doc.ChangePolicyId && ct.IsActive
             orderby ct.Name
-            select new IntegrationChangeTypeSummaryDto(ct.Id, ct.Name, route.Id, route.Name))
+            select new IntegrationChangeTypeSummaryDto(ct.Id, ct.Name, route.Id, route.Name, ct.NameEn, route.NameEn))
             .ToListAsync(cancellationToken);
 
         // 5. Counts & Recent Audit Events (for UI-09 History & Publishing tab)
@@ -289,6 +300,28 @@ public sealed class IntegrationManagementService(
         var changeRequestsCount = await dbContext.ChangeRequests.AsNoTracking()
             .CountAsync(cr => cr.IntegrationId == integration.Id, cancellationToken);
 
+        var revIdsForWorkflow = versionIds.Count == 0
+            ? new List<Guid>()
+            : await dbContext.DocumentRevisions.AsNoTracking()
+                .Where(r => versionIds.Contains(r.ApiVersionId))
+                .Select(r => r.Id)
+                .ToListAsync(cancellationToken);
+
+        var crIdsForWorkflow = changeRequestsCount == 0
+            ? new List<Guid>()
+            : await dbContext.ChangeRequests.AsNoTracking()
+                .Where(cr => cr.IntegrationId == integration.Id)
+                .Select(cr => cr.Id)
+                .ToListAsync(cancellationToken);
+
+        var workflowRunsCount = (revIdsForWorkflow.Count == 0 && crIdsForWorkflow.Count == 0)
+            ? 0
+            : await dbContext.WorkflowRuns.AsNoTracking()
+                .CountAsync(w =>
+                    (w.RevisionId.HasValue && revIdsForWorkflow.Contains(w.RevisionId.Value)) ||
+                    (w.ChangeRequestId.HasValue && crIdsForWorkflow.Contains(w.ChangeRequestId.Value)),
+                    cancellationToken);
+
         var publicationsCount = versionIds.Count == 0
             ? 0
             : await (
@@ -301,7 +334,7 @@ public sealed class IntegrationManagementService(
 
         var canViewAudit = await serverAuthorization.HasGeneralPermissionAsync(
             actorPrincipal,
-            "audit.view",
+            "integrations.audit.view",
             cancellationToken);
 
         var auditRows = !canViewAudit
@@ -314,19 +347,24 @@ public sealed class IntegrationManagementService(
 
         var actorIds = auditRows.Where(a => a.ActorUserId.HasValue).Select(a => a.ActorUserId!.Value).Distinct().ToList();
         var actorNames = actorIds.Count == 0
-            ? new Dictionary<Guid, string>()
+            ? new Dictionary<Guid, (string Ar, string En)>()
             : await dbContext.Users.AsNoTracking()
                 .Where(u => actorIds.Contains(u.Id))
-                .ToDictionaryAsync(u => u.Id, u => u.FullName, cancellationToken);
+                .ToDictionaryAsync(u => u.Id, u => (Ar: u.FullName, En: string.IsNullOrWhiteSpace(u.FullNameEn) ? u.FullName : u.FullNameEn), cancellationToken);
 
-        var recentAudit = auditRows.Select(a => new IntegrationAuditEventSummaryDto(
-            a.Id,
-            a.Operation,
-            a.ResourceKind,
-            a.Result,
-            a.ActorUserId,
-            a.ActorUserId.HasValue ? actorNames.GetValueOrDefault(a.ActorUserId.Value, "System") : "System",
-            a.RecordedAt)).ToList();
+        var recentAudit = auditRows.Select(a =>
+        {
+            (string Ar, string En) actor = a.ActorUserId.HasValue ? actorNames.GetValueOrDefault(a.ActorUserId.Value, (Ar: "System", En: "System")) : (Ar: "System", En: "System");
+            return new IntegrationAuditEventSummaryDto(
+                a.Id,
+                a.Operation,
+                a.ResourceKind,
+                a.Result,
+                a.ActorUserId,
+                actor.Ar,
+                a.RecordedAt,
+                actor.En);
+        }).ToList();
 
         return new IntegrationDetailsDto(
             summary,
@@ -338,7 +376,8 @@ public sealed class IntegrationManagementService(
             changeRequestsCount,
             publicationsCount,
             recentAudit,
-            traceId);
+            traceId,
+            workflowRunsCount);
     }
 
     public async Task<IntegrationDevelopersResponse> GetIntegrationDevelopersAsync(
@@ -683,17 +722,18 @@ public sealed class IntegrationManagementService(
                 HasDocVersionManage: Has(DocumentPermissionCatalog.VersionManage),
                 HasDocFilesManage: Has(DocumentPermissionCatalog.FilesManage),
                 HasDocChange: Has(DocumentPermissionCatalog.Change),
-                HasDocAssign: Has(DocumentPermissionCatalog.Assign)));
+                HasDocAssign: Has(DocumentPermissionCatalog.Assign),
+                FullNameEn: u.FullNameEn));
         }
 
         return result;
     }
 
     private async Task<(
-        Dictionary<Guid, string> CompMap,
-        Dictionary<Guid, string> ExtMap,
-        Dictionary<Guid, string> ConsMap,
-        Dictionary<Guid, string> GroupMap)> LoadPartyLookupsAsync(
+        Dictionary<Guid, (string Ar, string En)> CompMap,
+        Dictionary<Guid, (string Ar, string En)> ExtMap,
+        Dictionary<Guid, (string Ar, string En)> ConsMap,
+        Dictionary<Guid, (string Ar, string En)> GroupMap)> LoadPartyLookupsAsync(
         IReadOnlyCollection<ApiDocumentEntity> documents,
         CancellationToken cancellationToken)
     {
@@ -704,17 +744,17 @@ public sealed class IntegrationManagementService(
         var groupIds = documents.Select(d => d.ApiGroupId).Distinct().ToList();
 
         var compMap = compIds.Count == 0
-            ? new Dictionary<Guid, string>()
-            : await dbContext.CompanySystems.AsNoTracking().Where(c => compIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
+            ? new Dictionary<Guid, (string Ar, string En)>()
+            : await dbContext.CompanySystems.AsNoTracking().Where(c => compIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => (Ar: c.Name, En: string.IsNullOrWhiteSpace(c.NameEn) ? c.Name : c.NameEn), cancellationToken);
         var extMap = extIds.Count == 0
-            ? new Dictionary<Guid, string>()
-            : await dbContext.ExternalProviderSystems.AsNoTracking().Where(e => extIds.Contains(e.Id)).ToDictionaryAsync(e => e.Id, e => e.Name, cancellationToken);
+            ? new Dictionary<Guid, (string Ar, string En)>()
+            : await dbContext.ExternalProviderSystems.AsNoTracking().Where(e => extIds.Contains(e.Id)).ToDictionaryAsync(e => e.Id, e => (Ar: e.Name, En: string.IsNullOrWhiteSpace(e.NameEn) ? e.Name : e.NameEn), cancellationToken);
         var consMap = consIds.Count == 0
-            ? new Dictionary<Guid, string>()
-            : await dbContext.ConsumerEntities.AsNoTracking().Where(c => consIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name, cancellationToken);
+            ? new Dictionary<Guid, (string Ar, string En)>()
+            : await dbContext.ConsumerEntities.AsNoTracking().Where(c => consIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => (Ar: c.Name, En: string.IsNullOrWhiteSpace(c.NameEn) ? c.Name : c.NameEn), cancellationToken);
         var groupMap = groupIds.Count == 0
-            ? new Dictionary<Guid, string>()
-            : await dbContext.ApiGroups.AsNoTracking().Where(g => groupIds.Contains(g.Id)).ToDictionaryAsync(g => g.Id, g => g.Name, cancellationToken);
+            ? new Dictionary<Guid, (string Ar, string En)>()
+            : await dbContext.ApiGroups.AsNoTracking().Where(g => groupIds.Contains(g.Id)).ToDictionaryAsync(g => g.Id, g => (Ar: g.Name, En: string.IsNullOrWhiteSpace(g.NameEn) ? g.Name : g.NameEn), cancellationToken);
 
         return (compMap, extMap, consMap, groupMap);
     }
@@ -746,10 +786,10 @@ public sealed class IntegrationManagementService(
         var policyIds = docs.Select(d => d.ChangePolicyId).Distinct().ToList();
         var creatorIds = integrations.Select(i => i.CreatedBy).Distinct().ToList();
 
-        var tplMap = await dbContext.FileRequirementTemplates.AsNoTracking().Where(t => tplIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Name, cancellationToken);
-        var routeMap = await dbContext.ApprovalRoutes.AsNoTracking().Where(r => routeIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.Name, cancellationToken);
-        var policyMap = await dbContext.ChangePolicies.AsNoTracking().Where(p => policyIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name, cancellationToken);
-        var creatorMap = await dbContext.Users.AsNoTracking().Where(u => creatorIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, cancellationToken);
+        var tplMap = await dbContext.FileRequirementTemplates.AsNoTracking().Where(t => tplIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => (Ar: t.Name, En: string.IsNullOrWhiteSpace(t.NameEn) ? t.Name : t.NameEn), cancellationToken);
+        var routeMap = await dbContext.ApprovalRoutes.AsNoTracking().Where(r => routeIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => (Ar: r.Name, En: string.IsNullOrWhiteSpace(r.NameEn) ? r.Name : r.NameEn), cancellationToken);
+        var policyMap = await dbContext.ChangePolicies.AsNoTracking().Where(p => policyIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => (Ar: p.Name, En: string.IsNullOrWhiteSpace(p.NameEn) ? p.Name : p.NameEn), cancellationToken);
+        var creatorMap = await dbContext.Users.AsNoTracking().Where(u => creatorIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => (Ar: u.FullName, En: string.IsNullOrWhiteSpace(u.FullNameEn) ? u.FullName : u.FullNameEn), cancellationToken);
 
         var versionCounts = await dbContext.ApiVersions.AsNoTracking()
             .Where(v => intIds.Contains(v.IntegrationId))
@@ -783,13 +823,19 @@ public sealed class IntegrationManagementService(
         return integrations.Select(i =>
         {
             var doc = docsMap[i.DocumentId];
-            var providerName = doc.ProviderInternalSystemId.HasValue
-                ? compMap.GetValueOrDefault(doc.ProviderInternalSystemId.Value, string.Empty)
-                : extMap.GetValueOrDefault(doc.ProviderExternalSystemId!.Value, string.Empty);
+            (string Ar, string En) prov = doc.ProviderInternalSystemId.HasValue
+                ? compMap.GetValueOrDefault(doc.ProviderInternalSystemId.Value, (Ar: string.Empty, En: string.Empty))
+                : extMap.GetValueOrDefault(doc.ProviderExternalSystemId!.Value, (Ar: string.Empty, En: string.Empty));
 
-            var consumerName = doc.ConsumerCompanySystemId.HasValue
-                ? compMap.GetValueOrDefault(doc.ConsumerCompanySystemId.Value, string.Empty)
-                : consMap.GetValueOrDefault(doc.ConsumerEntityId!.Value, string.Empty);
+            (string Ar, string En) cons = doc.ConsumerCompanySystemId.HasValue
+                ? compMap.GetValueOrDefault(doc.ConsumerCompanySystemId.Value, (Ar: string.Empty, En: string.Empty))
+                : consMap.GetValueOrDefault(doc.ConsumerEntityId!.Value, (Ar: string.Empty, En: string.Empty));
+
+            (string Ar, string En) grp = groupMap.GetValueOrDefault(doc.ApiGroupId, (Ar: string.Empty, En: string.Empty));
+            (string Ar, string En) tpl = tplMap.GetValueOrDefault(doc.RequirementTemplateId, (Ar: string.Empty, En: string.Empty));
+            (string Ar, string En) rte = routeMap.GetValueOrDefault(doc.ApprovalRouteId, (Ar: string.Empty, En: string.Empty));
+            (string Ar, string En) pol = policyMap.GetValueOrDefault(doc.ChangePolicyId, (Ar: string.Empty, En: string.Empty));
+            (string Ar, string En) crt = creatorMap.GetValueOrDefault(i.CreatedBy, (Ar: string.Empty, En: string.Empty));
 
             var devs = devsByInt.GetValueOrDefault(i.Id, []);
             var isAssigned = devs.Any(d => d.UserId == currentUserId) || docDevAssignedToCurrentSet.Contains(doc.Id);
@@ -802,26 +848,34 @@ public sealed class IntegrationManagementService(
                 i.Id,
                 i.DocumentId,
                 i.ReferenceCode,
-                $"{providerName} ← {consumerName}",
+                $"{prov.Ar} ← {cons.Ar}",
                 doc.ProviderInternalSystemId.HasValue ? "INTERNAL" : "EXTERNAL",
-                providerName,
+                prov.Ar,
                 doc.ConsumerCompanySystemId.HasValue ? "COMPANY_SYSTEM" : "CONSUMER_ENTITY",
-                consumerName,
+                cons.Ar,
                 doc.ApiGroupId,
-                groupMap.GetValueOrDefault(doc.ApiGroupId, string.Empty),
-                tplMap.GetValueOrDefault(doc.RequirementTemplateId, string.Empty),
-                routeMap.GetValueOrDefault(doc.ApprovalRouteId, string.Empty),
-                policyMap.GetValueOrDefault(doc.ChangePolicyId, string.Empty),
+                grp.Ar,
+                tpl.Ar,
+                rte.Ar,
+                pol.Ar,
                 doc.PublicationOption,
                 doc.State,
                 i.CreatedBy,
-                creatorMap.GetValueOrDefault(i.CreatedBy, string.Empty),
+                crt.Ar,
                 i.CreatedAt,
                 versionCounts.GetValueOrDefault(i.Id, 0),
                 isAssigned,
                 devs,
                 myPerms,
-                traceId);
+                traceId,
+                DerivedTitleEn: $"{prov.En} → {cons.En}",
+                ProviderNameEn: prov.En,
+                ConsumerNameEn: cons.En,
+                ApiGroupNameEn: grp.En,
+                RequirementTemplateNameEn: tpl.En,
+                ApprovalRouteNameEn: rte.En,
+                ChangePolicyNameEn: pol.En,
+                CreatedByNameEn: crt.En);
         }).ToList();
     }
 }
