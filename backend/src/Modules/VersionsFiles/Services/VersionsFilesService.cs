@@ -130,6 +130,27 @@ public interface IVersionsFilesService
         bool applyGovernance = true,
         CancellationToken cancellationToken = default);
 
+    Task<RevisionFilePreviewDto> GetGuidePublicationFilePreviewAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid publicationId,
+        Guid revisionFileId,
+        string traceId,
+        CancellationToken cancellationToken = default);
+
+    Task<(Stream ContentStream, string FileName, string ContentType, string Sha256)> StreamGuidePublicationFileInlineAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid publicationId,
+        Guid revisionFileId,
+        bool applyGovernance = true,
+        CancellationToken cancellationToken = default);
+
+    Task<(Stream ContentStream, string FileName, string ContentType, long SizeBytes, string Sha256)> DownloadGuidePublicationFileAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid publicationId,
+        Guid revisionFileId,
+        bool applyGovernance = false,
+        CancellationToken cancellationToken = default);
+
     Task<WordDerivativeRecordDto> GenerateWordDerivativeAsync(
         ClaimsPrincipal actorPrincipal,
         Guid revisionId,
@@ -1871,6 +1892,33 @@ public sealed class VersionsFilesService(
             requireAssignedDeveloper: false,
             cancellationToken: cancellationToken);
 
+        return await ExecuteRevisionFilePreviewCoreAsync(
+            access.Actor.Id, integration.Id, revisionId, revisionFileId, traceId, cancellationToken);
+    }
+
+    public async Task<RevisionFilePreviewDto> GetGuidePublicationFilePreviewAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid publicationId,
+        Guid revisionFileId,
+        string traceId,
+        CancellationToken cancellationToken = default)
+    {
+        var (actorId, integrationId, revisionId) = await ResolveAuthorizedGuideFileAsync(
+            actorPrincipal, publicationId, revisionFileId, "GUIDE_FILE_PREVIEW_DENIED", cancellationToken);
+
+        return await ExecuteRevisionFilePreviewCoreAsync(
+            actorId, integrationId, revisionId, revisionFileId, traceId, cancellationToken);
+    }
+
+    private async Task<RevisionFilePreviewDto> ExecuteRevisionFilePreviewCoreAsync(
+        Guid actorId,
+        Guid integrationId,
+        Guid revisionId,
+        Guid revisionFileId,
+        string traceId,
+        CancellationToken cancellationToken)
+    {
+
         var revFile = await dbContext.RevisionFiles.AsNoTracking()
             .FirstOrDefaultAsync(rf => rf.Id == revisionFileId && rf.RevisionId == revisionId, cancellationToken)
             ?? throw ApiContractException.NotFound(
@@ -2196,12 +2244,12 @@ public sealed class VersionsFilesService(
         }
 
         await serverAuthorization.WriteAuditEventAsync(
-            access.Actor.Id,
+            actorId,
             "REVISION_FILE_PREVIEWED",
             "REVISION_FILE",
             revFile.Id,
             "ALLOWED",
-            new { integrationId = integration.Id, revisionId, revFile.OriginalName, previewKind },
+            new { integrationId, revisionId, revFile.OriginalName, previewKind },
             cancellationToken);
 
         return new RevisionFilePreviewDto(
@@ -2237,6 +2285,36 @@ public sealed class VersionsFilesService(
             requireAssignedDeveloper: false,
             cancellationToken: cancellationToken);
 
+        return await ExecuteStreamRevisionFileInlineCoreAsync(
+            actorPrincipal, access.Actor.Id, integration.Id, revisionId, revisionFileId,
+            applyGovernance, DocumentPermissionCatalog.FilesView, cancellationToken);
+    }
+
+    public async Task<(Stream ContentStream, string FileName, string ContentType, string Sha256)> StreamGuidePublicationFileInlineAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid publicationId,
+        Guid revisionFileId,
+        bool applyGovernance = true,
+        CancellationToken cancellationToken = default)
+    {
+        var (actorId, integrationId, revisionId) = await ResolveAuthorizedGuideFileAsync(
+            actorPrincipal, publicationId, revisionFileId, "GUIDE_FILE_PREVIEW_DENIED", cancellationToken);
+
+        return await ExecuteStreamRevisionFileInlineCoreAsync(
+            actorPrincipal, actorId, integrationId, revisionId, revisionFileId,
+            applyGovernance, DocumentPermissionCatalog.View, cancellationToken);
+    }
+
+    private async Task<(Stream ContentStream, string FileName, string ContentType, string Sha256)> ExecuteStreamRevisionFileInlineCoreAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid actorId,
+        Guid integrationId,
+        Guid revisionId,
+        Guid revisionFileId,
+        bool applyGovernance,
+        string certificateDocPermission,
+        CancellationToken cancellationToken)
+    {
         var revFile = await dbContext.RevisionFiles.AsNoTracking()
             .FirstOrDefaultAsync(rf => rf.Id == revisionFileId && rf.RevisionId == revisionId, cancellationToken)
             ?? throw ApiContractException.NotFound(
@@ -2267,7 +2345,8 @@ public sealed class VersionsFilesService(
             var certificate = await governanceCertificateService.GetCertificateAsync(
                 actorPrincipal,
                 revisionId,
-                cancellationToken);
+                cancellationToken,
+                certificateDocPermission);
 
             await using (stream)
             {
@@ -2280,12 +2359,12 @@ public sealed class VersionsFilesService(
         }
 
         await serverAuthorization.WriteAuditEventAsync(
-            access.Actor.Id,
+            actorId,
             "REVISION_FILE_PREVIEW_STREAMED",
             "REVISION_FILE",
             revFile.Id,
             "ALLOWED",
-            new { integrationId = integration.Id, revisionId, revFile.OriginalName, applyGovernance },
+            new { integrationId, revisionId, revFile.OriginalName, applyGovernance },
             cancellationToken);
 
         var contentType = string.IsNullOrWhiteSpace(fileObject.MediaType) ? "application/octet-stream" : fileObject.MediaType;
@@ -2376,6 +2455,114 @@ public sealed class VersionsFilesService(
             requireAssignedDeveloper: false,
             cancellationToken: cancellationToken);
 
+        return await ExecuteDownloadRevisionFileCoreAsync(
+            actorPrincipal, access.Actor.Id, integration.Id, revisionId, revisionFileId,
+            applyGovernance, DocumentPermissionCatalog.FilesView, cancellationToken);
+    }
+
+    public async Task<(Stream ContentStream, string FileName, string ContentType, long SizeBytes, string Sha256)> DownloadGuidePublicationFileAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid publicationId,
+        Guid revisionFileId,
+        bool applyGovernance = false,
+        CancellationToken cancellationToken = default)
+    {
+        var (actorId, integrationId, revisionId) = await ResolveAuthorizedGuideFileAsync(
+            actorPrincipal, publicationId, revisionFileId, "GUIDE_FILE_DOWNLOAD_DENIED", cancellationToken);
+
+        return await ExecuteDownloadRevisionFileCoreAsync(
+            actorPrincipal, actorId, integrationId, revisionId, revisionFileId,
+            applyGovernance, DocumentPermissionCatalog.View, cancellationToken);
+    }
+
+    private async Task<(Guid ActorId, Guid IntegrationId, Guid RevisionId)> ResolveAuthorizedGuideFileAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid publicationId,
+        Guid revisionFileId,
+        string deniedAuditOperation,
+        CancellationToken cancellationToken)
+    {
+        var actor = await serverAuthorization.RequireGeneralPermissionAsync(
+            actorPrincipal,
+            "guide.view",
+            deniedAuditOperation,
+            publicationId,
+            "PUBLICATION_FILE",
+            cancellationToken);
+
+        var publication = await dbContext.Publications.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == publicationId, cancellationToken)
+            ?? throw ApiContractException.NotFound(
+                messageAr: "حزمة النشر المطلوبة غير موجودة.",
+                messageEn: "Requested publication was not found.");
+
+        var revision = await dbContext.DocumentRevisions.AsNoTracking()
+            .FirstOrDefaultAsync(r => r.Id == publication.RevisionId, cancellationToken)
+            ?? throw ApiContractException.NotFound(
+                messageAr: "المراجعة المرتبطة غير موجودة.",
+                messageEn: "Revision associated with publication was not found.");
+
+        var version = await dbContext.ApiVersions.AsNoTracking()
+            .FirstOrDefaultAsync(v => v.Id == revision.ApiVersionId, cancellationToken)
+            ?? throw ApiContractException.NotFound(
+                messageAr: "إصدار API المرتبط غير موجود.",
+                messageEn: "API version was not found.");
+
+        var integration = await dbContext.Integrations.AsNoTracking()
+            .FirstOrDefaultAsync(i => i.Id == version.IntegrationId, cancellationToken)
+            ?? throw ApiContractException.NotFound(
+                messageAr: "التكامل المرتبط غير موجود.",
+                messageEn: "Integration was not found.");
+
+        await documentAuthorization.RequireDocumentPermissionAsync(
+            actorPrincipal,
+            integration.DocumentId,
+            DocumentPermissionCatalog.View,
+            deniedAuditOperation,
+            cancellationToken);
+
+        if (!string.Equals(publication.State, "PUBLISHED", StringComparison.OrdinalIgnoreCase))
+        {
+            throw ApiContractException.Forbidden(
+                messageAr: "تم إيقاف نشر هذه الحزمة ولم تعد متاحة.",
+                messageEn: "This publication has been withdrawn.");
+        }
+
+        var latestActiveUsage = await dbContext.ConsumerVersionUsage.AsNoTracking()
+            .Where(u => u.IntegrationId == integration.Id && u.ValidTo == null)
+            .OrderByDescending(u => u.ValidFrom)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (latestActiveUsage is null || latestActiveUsage.ApiVersionId != version.Id)
+        {
+            throw ApiContractException.Forbidden(
+                messageAr: "هذا الإصدار ليس الإصدار النشط الأخير المتاح في دليل الربط.",
+                messageEn: "This version is not the latest active consumer version.");
+        }
+
+        var inPublication = await dbContext.PublicationFiles.AsNoTracking()
+            .AnyAsync(pf => pf.PublicationId == publication.Id && pf.RevisionFileId == revisionFileId, cancellationToken);
+
+        if (!inPublication)
+        {
+            throw ApiContractException.NotFound(
+                messageAr: "الملف المطلوب غير مدرج ضمن حزمة النشر المعتمدة.",
+                messageEn: "Requested file is not part of this published package.");
+        }
+
+        return (actor.User.Id, integration.Id, revision.Id);
+    }
+
+    private async Task<(Stream ContentStream, string FileName, string ContentType, long SizeBytes, string Sha256)> ExecuteDownloadRevisionFileCoreAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid actorId,
+        Guid integrationId,
+        Guid revisionId,
+        Guid revisionFileId,
+        bool applyGovernance,
+        string certificateDocPermission,
+        CancellationToken cancellationToken)
+    {
         var revFile = await dbContext.RevisionFiles.AsNoTracking()
             .FirstOrDefaultAsync(rf => rf.Id == revisionFileId && rf.RevisionId == revisionId, cancellationToken);
         if (revFile is null)
@@ -2397,12 +2584,12 @@ public sealed class VersionsFilesService(
         if (!string.Equals(fileObject.ScanStatus, FileScanStatusValues.Clean, StringComparison.OrdinalIgnoreCase))
         {
             await serverAuthorization.WriteAuditEventAsync(
-                access.Actor.Id,
+                actorId,
                 "FILE_DOWNLOAD_BLOCKED",
                 "REVISION_FILE",
                 revFile.Id,
                 "DENIED",
-                new { integrationId = integration.Id, revisionId, objectId = fileObject.Id, fileObject.ScanStatus },
+                new { integrationId, revisionId, objectId = fileObject.Id, fileObject.ScanStatus },
                 cancellationToken);
 
             throw ApiContractException.UnprocessableEntity(
@@ -2423,12 +2610,12 @@ public sealed class VersionsFilesService(
         catch (Exception ex) when (ex is ApiContractException or InvalidOperationException)
         {
             await serverAuthorization.WriteAuditEventAsync(
-                access.Actor.Id,
+                actorId,
                 "FILE_DOWNLOAD_INTEGRITY_FAILED",
                 "REVISION_FILE",
                 revFile.Id,
                 "DENIED",
-                new { integrationId = integration.Id, revisionId, objectId = fileObject.Id, expectedSha256 = fileObject.Sha256, reason = ex.Message },
+                new { integrationId, revisionId, objectId = fileObject.Id, expectedSha256 = fileObject.Sha256, reason = ex.Message },
                 cancellationToken);
             throw;
         }
@@ -2440,7 +2627,8 @@ public sealed class VersionsFilesService(
             var certificate = await governanceCertificateService.GetCertificateAsync(
                 actorPrincipal,
                 revisionId,
-                cancellationToken);
+                cancellationToken,
+                certificateDocPermission);
 
             await using (stream)
             {
@@ -2455,12 +2643,12 @@ public sealed class VersionsFilesService(
         }
 
         await serverAuthorization.WriteAuditEventAsync(
-            access.Actor.Id,
+            actorId,
             "FILE_DOWNLOADED",
             "REVISION_FILE",
             revFile.Id,
             "SUCCESS",
-            new { integrationId = integration.Id, revisionId, objectId = fileObject.Id, revFile.OriginalName, sha256 = resultSha256, sizeBytes, applyGovernance },
+            new { integrationId, revisionId, objectId = fileObject.Id, revFile.OriginalName, sha256 = resultSha256, sizeBytes, applyGovernance },
             cancellationToken);
 
         return (resultStream, revFile.OriginalName, fileObject.MediaType ?? "application/octet-stream", sizeBytes, resultSha256);

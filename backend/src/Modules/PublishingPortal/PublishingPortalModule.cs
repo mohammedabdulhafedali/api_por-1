@@ -217,6 +217,70 @@ public sealed class PublishingPortalModule : IBackendModule
             })
             .RequireActiveSession()
             .WithName("DownloadConsumerPortalPublicationFile");
+
+        // Integration Guide (دليل الربط - Document ACL scoped read-only view, preview & download)
+        var guideGroup = endpoints.MapGroup("/guide")
+            .WithTags("Integration Guide (دليل الربط)")
+            .RequireAuthorization();
+
+        guideGroup.MapGet("/integrations", async (
+                HttpContext httpContext,
+                IPublishingPortalService service,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await service.GetGuideIntegrationsAsync(
+                    httpContext.User, httpContext.TraceIdentifier, cancellationToken);
+                return Results.Ok(result);
+            })
+            .RequireGeneralPermission(
+                PublishingPermissionCodes.GuideView,
+                "GUIDE_INTEGRATIONS_DENIED",
+                "GUIDE")
+            .WithName("GetGuideIntegrations")
+            .Produces<GuideIntegrationsResponse>(StatusCodes.Status200OK);
+
+        guideGroup.MapGet("/publications/{publicationId:guid}/files", async (
+                Guid publicationId,
+                HttpContext httpContext,
+                IPublishingPortalService service,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await service.GetGuidePublicationFilesAsync(
+                    httpContext.User, publicationId, httpContext.TraceIdentifier, cancellationToken);
+                return Results.Ok(result);
+            })
+            .RequireGeneralPermission(
+                PublishingPermissionCodes.GuideView,
+                "GUIDE_FILES_DENIED",
+                "PUBLICATION")
+            .WithName("GetGuidePublicationFiles")
+            .Produces<PortalPublicationFilesResponse>(StatusCodes.Status200OK);
+
+        guideGroup.MapGet("/publications/{publicationId:guid}/files/{fileId:guid}/download", async (
+                Guid publicationId,
+                Guid fileId,
+                bool? inline,
+                HttpContext httpContext,
+                IPublishingPortalService service,
+                CancellationToken cancellationToken) =>
+            {
+                var (stream, fileName, contentType, _, sha256) =
+                    await service.DownloadGuidePublicationFileAsync(
+                        httpContext.User, publicationId, fileId, cancellationToken);
+
+                ApplyDownloadSecurityHeaders(httpContext.Response, sha256);
+                if (inline == true)
+                {
+                    return Results.File(stream, contentType, enableRangeProcessing: false);
+                }
+
+                return Results.File(stream, contentType, fileDownloadName: fileName, enableRangeProcessing: false);
+            })
+            .RequireGeneralPermission(
+                PublishingPermissionCodes.GuideView,
+                "GUIDE_DOWNLOAD_DENIED",
+                "PUBLICATION_FILE")
+            .WithName("DownloadGuidePublicationFile");
     }
 
     private static void ApplyDownloadSecurityHeaders(HttpResponse response, string sha256)

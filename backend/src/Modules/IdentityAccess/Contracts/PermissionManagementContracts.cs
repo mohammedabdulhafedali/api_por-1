@@ -147,8 +147,9 @@ public static class PlatformPermissionCatalog
         new("UI-GROUPS", "documents", "وثائق API", "API Documents", "مجموعة واجهات API", "API Interface Groups", "/api/v1/api-groups", ["view", "create", "edit", "delete"]),
         new("UI-21", "documents", "وثائق API", "API Documents", "وثائق API", "API Documents", "/api/v1/api-documents", ["view", "create", "edit", "delete", "assign"]),
 
-        // 6. Integrations (Main Screen Only)
+        // 6. Integrations (Main Screen & Integration Guide)
         new("UI-22", "integrations", "التكاملات", "Integrations", "التكاملات", "Integrations", "/api/v1/integrations", ["view", "create", "delete", "assign"]),
+        new("UI-GUIDE", "integrations", "التكاملات", "Integrations", "دليل الربط", "Integration Guide", "/api/v1/guide/integrations", ["view"]),
 
         // 7. Integration Details (Tabs shown inside Integration Details view)
         new("UI-10-FILES", "integration_details", "بيانات التكامل", "Integration Details", "الملفات", "Files", "/api/v1/revisions/{revisionId}/files", ["view", "create", "delete", "download"]),
@@ -285,7 +286,8 @@ public static class PlatformPermissionCatalog
         new("publications.withdraw", "publications", "withdraw", "UI-14", "integration_details", "withdraw"),
 
         new("versions.usage.view", "versions.usage", "view", "UI-12-USAGE", "integration_details", "view"),
-        new("versions.usage.manage", "versions.usage", "manage", "UI-12-USAGE", "integration_details", "manage")
+        new("versions.usage.manage", "versions.usage", "manage", "UI-12-USAGE", "integration_details", "manage"),
+        new("guide.view", "integration_guide", "view", "UI-GUIDE", "integrations", "view")
     ];
 
     public static readonly IReadOnlyDictionary<string, string> SplitPermissionToLegacyParent =

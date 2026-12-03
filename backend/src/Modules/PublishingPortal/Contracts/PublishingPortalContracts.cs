@@ -9,6 +9,7 @@ public static class PublishingPermissionCodes
     public const string PublicationsWithdraw = "publications.withdraw";
     public const string VersionsUsageView = "versions.usage.view";
     public const string VersionsUsageManage = "versions.usage.manage";
+    public const string GuideView = "guide.view";
 }
 
 public static class PublicationStateValues
@@ -147,4 +148,28 @@ public sealed record PortalPublicationFilesResponse(
     int RevisionNumber,
     DateTimeOffset PublishedAt,
     IReadOnlyList<PublicationFileDto> Files,
+    string TraceId);
+
+public sealed record GuideVersionItemDto(
+    Guid ApiVersionId,
+    string VersionLabel,
+    bool IsActive,
+    Guid LatestPublicationId,
+    int LatestRevisionNumber,
+    DateTimeOffset LatestPublishedAt,
+    int PublishedFilesCount);
+
+public sealed record GuideIntegrationItemDto(
+    Guid IntegrationId,
+    string ReferenceCode,
+    Guid DocumentId,
+    string DocumentTitle,
+    string ProviderName,
+    string ConsumerName,
+    string ApiGroupName,
+    IReadOnlyList<string> ActiveVersionLabels,
+    IReadOnlyList<GuideVersionItemDto> PublishedVersions);
+
+public sealed record GuideIntegrationsResponse(
+    IReadOnlyList<GuideIntegrationItemDto> Integrations,
     string TraceId);

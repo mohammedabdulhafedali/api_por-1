@@ -149,6 +149,11 @@ export const SIDEBAR_GROUPS: NavGroupSpec[] = [
         label: { ar: 'التكاملات', en: 'Integrations' },
         routePreview: '/integrations',
       },
+      {
+        id: 'UI-GUIDE',
+        label: { ar: 'دليل الربط', en: 'Integration Guide' },
+        routePreview: '/guide',
+      },
     ],
   },
 ];

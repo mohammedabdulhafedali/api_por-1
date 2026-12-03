@@ -3,8 +3,12 @@ import { renderAsync } from 'docx-preview';
 import { AppLanguage } from '../../constants/uiBaseline';
 import {
   downloadBinaryFileVerified,
+  fetchGuideFilePreviewBlobUrl,
+  fetchGuideFileRawBuffer,
   fetchRevisionFilePreviewBlobUrl,
   fetchRevisionFileRawBuffer,
+  getGuideFileDownloadUrl,
+  getGuideFilePreview,
   getRevisionFileDownloadUrl,
   getRevisionFilePreview,
   RevisionFileItem,
@@ -14,6 +18,7 @@ import { Button, StatusBadge } from '../ui';
 
 interface RevisionFilePreviewPanelProps {
   file: RevisionFileItem | null;
+  publicationId?: string;
   canDownload: boolean;
   lang: AppLanguage;
   onClose: () => void;
@@ -176,6 +181,7 @@ function paginateDocxIntoA4Pages(rootContainer: HTMLElement, isAr: boolean): num
 
 export const RevisionFilePreviewModal: React.FC<RevisionFilePreviewPanelProps> = ({
   file,
+  publicationId,
   canDownload,
   lang,
   onClose,
@@ -264,12 +270,16 @@ export const RevisionFilePreviewModal: React.FC<RevisionFilePreviewPanelProps> =
       });
 
       try {
-        const dto = await getRevisionFilePreview(file.revisionId, file.id, lang);
+        const dto = publicationId
+          ? await getGuideFilePreview(publicationId, file.id, lang)
+          : await getRevisionFilePreview(file.revisionId, file.id, lang);
         if (cancelled) return;
         setPreview(dto);
 
         if (dto.previewKind === 'PDF') {
-          const url = await fetchRevisionFilePreviewBlobUrl(file.revisionId, file.id, lang);
+          const url = publicationId
+            ? await fetchGuideFilePreviewBlobUrl(publicationId, file.id, lang)
+            : await fetchRevisionFilePreviewBlobUrl(file.revisionId, file.id, lang);
           if (cancelled) {
             URL.revokeObjectURL(url);
             return;
@@ -277,7 +287,9 @@ export const RevisionFilePreviewModal: React.FC<RevisionFilePreviewPanelProps> =
           createdObjectUrl = url;
           setPdfBlobUrl(url);
         } else if (dto.previewKind === 'DOCX') {
-          const buf = await fetchRevisionFileRawBuffer(file.revisionId, file.id, lang, false);
+          const buf = publicationId
+            ? await fetchGuideFileRawBuffer(publicationId, file.id, lang, false)
+            : await fetchRevisionFileRawBuffer(file.revisionId, file.id, lang, false);
           if (cancelled) return;
           setDocxBuffer(buf);
         }
@@ -307,7 +319,7 @@ export const RevisionFilePreviewModal: React.FC<RevisionFilePreviewPanelProps> =
         URL.revokeObjectURL(createdObjectUrl);
       }
     };
-  }, [file?.id, file?.revisionId, lang, isAr]);
+  }, [file?.id, file?.revisionId, publicationId, lang, isAr]);
 
   useEffect(() => {
     if (!docxBuffer || !docxContainerRef.current || preview?.previewKind !== 'DOCX') {
@@ -387,7 +399,9 @@ export const RevisionFilePreviewModal: React.FC<RevisionFilePreviewPanelProps> =
     if (!file || mode === docxMode || docxModeLoading) return;
     setDocxModeLoading(true);
     try {
-      const buf = await fetchRevisionFileRawBuffer(file.revisionId, file.id, lang, mode === 'raw');
+      const buf = publicationId
+        ? await fetchGuideFileRawBuffer(publicationId, file.id, lang, mode === 'raw')
+        : await fetchRevisionFileRawBuffer(file.revisionId, file.id, lang, mode === 'raw');
       setDocxMode(mode);
       setDocxCurrentPage(1);
       setDocxRenderFailed(false);
@@ -414,8 +428,11 @@ export const RevisionFilePreviewModal: React.FC<RevisionFilePreviewPanelProps> =
     try {
       const isDocx = preview?.previewKind === 'DOCX' || file.originalName.toLowerCase().endsWith('.docx');
       const downloadGoverned = isDocx && docxMode === 'governed';
+      const downloadUrl = publicationId
+        ? getGuideFileDownloadUrl(publicationId, file.id, downloadGoverned)
+        : getRevisionFileDownloadUrl(file.revisionId, file.id, downloadGoverned);
       await downloadBinaryFileVerified(
-        getRevisionFileDownloadUrl(file.revisionId, file.id, downloadGoverned),
+        downloadUrl,
         file.originalName,
         lang
       );

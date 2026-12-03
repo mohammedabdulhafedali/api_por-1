@@ -524,6 +524,56 @@ export async function fetchRevisionFilePreviewBlobUrl(
   return URL.createObjectURL(pdfBlob);
 }
 
+export async function getGuideFilePreview(
+  publicationId: string,
+  fileId: string,
+  lang: AppLanguage
+): Promise<RevisionFilePreviewDto> {
+  const res = await fetch(`/api/v1/guide-files/${publicationId}/${fileId}/preview`, {
+    method: 'GET',
+    credentials: 'include',
+    headers: { 'Accept-Language': lang },
+  });
+  return ensureOk<RevisionFilePreviewDto>(res, lang);
+}
+
+export async function fetchGuideFileRawBuffer(
+  publicationId: string,
+  fileId: string,
+  lang: AppLanguage,
+  raw = false
+): Promise<ArrayBuffer> {
+  const qs = raw ? '?raw=true' : '';
+  const res = await fetch(`/api/v1/guide-files/${publicationId}/${fileId}/preview-raw${qs}`, {
+    method: 'GET',
+    credentials: 'include',
+    headers: { 'Accept-Language': lang },
+  });
+  if (!res.ok) {
+    throw await parseProblemError(res, lang);
+  }
+  return await res.arrayBuffer();
+}
+
+export async function fetchGuideFilePreviewBlobUrl(
+  publicationId: string,
+  fileId: string,
+  lang: AppLanguage
+): Promise<string> {
+  const buf = await fetchGuideFileRawBuffer(publicationId, fileId, lang);
+  const pdfBlob = new Blob([buf], { type: 'application/pdf' });
+  return URL.createObjectURL(pdfBlob);
+}
+
+export function getGuideFileDownloadUrl(
+  publicationId: string,
+  fileId: string,
+  governed = false
+): string {
+  const qs = governed ? '?governed=true' : '';
+  return `/api/v1/guide-files/${publicationId}/${fileId}/download${qs}`;
+}
+
 export function getRevisionPackageDownloadUrl(revisionId: string): string {
   return `/api/v1/revisions/${revisionId}/files/download-package`;
 }

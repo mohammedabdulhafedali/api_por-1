@@ -14,7 +14,8 @@ public interface IGovernanceCertificateService
     Task<GovernanceCertificateDto> GetCertificateAsync(
         ClaimsPrincipal actorPrincipal,
         Guid revisionId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string? requiredDocumentPermissionOverride = null);
 
     Task<(byte[] Bytes, string FileName)> GenerateDocxAsync(
         ClaimsPrincipal actorPrincipal,
@@ -32,13 +33,15 @@ public sealed partial class GovernanceCertificateService(
     public async Task<GovernanceCertificateDto> GetCertificateAsync(
         ClaimsPrincipal actorPrincipal,
         Guid revisionId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? requiredDocumentPermissionOverride = null)
     {
         var (actorId, dto) = await BuildCertificateAsync(
             actorPrincipal,
             revisionId,
             "GOVERNANCE_CERTIFICATE_READ_DENIED",
-            cancellationToken);
+            cancellationToken,
+            requiredDocumentPermissionOverride);
 
         await serverAuthorization.WriteAuditEventAsync(
             actorId,
@@ -87,7 +90,8 @@ public sealed partial class GovernanceCertificateService(
         ClaimsPrincipal actorPrincipal,
         Guid revisionId,
         string deniedAuditOperation,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? requiredDocumentPermissionOverride = null)
     {
         var revision = await dbContext.DocumentRevisions
             .AsNoTracking()
@@ -126,7 +130,7 @@ public sealed partial class GovernanceCertificateService(
         var access = await documentAuthorization.RequireDocumentPermissionAsync(
             actorPrincipal,
             document.Id,
-            DocumentPermissionCatalog.FilesView,
+            requiredDocumentPermissionOverride ?? DocumentPermissionCatalog.FilesView,
             deniedAuditOperation,
             cancellationToken);
 

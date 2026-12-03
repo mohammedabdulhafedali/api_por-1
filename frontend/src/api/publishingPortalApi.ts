@@ -261,3 +261,61 @@ export async function getPortalPublicationFiles(
 export function getPortalPublicationFileDownloadUrl(publicationId: string, revisionFileId: string): string {
   return `/api/v1/portal/publications/${publicationId}/files/${revisionFileId}/download`;
 }
+
+export interface GuideVersionItem {
+  apiVersionId: string;
+  versionLabel: string;
+  isActive: boolean;
+  latestPublicationId: string;
+  latestRevisionNumber: number;
+  latestPublishedAt: string;
+  publishedFilesCount: number;
+}
+
+export interface GuideIntegrationItem {
+  integrationId: string;
+  referenceCode: string;
+  documentId: string;
+  documentTitle: string;
+  providerName: string;
+  consumerName: string;
+  apiGroupName: string;
+  activeVersionLabels: string[];
+  publishedVersions: GuideVersionItem[];
+}
+
+export interface GuideIntegrationsResponse {
+  integrations: GuideIntegrationItem[];
+  traceId: string;
+}
+
+export async function getGuideIntegrations(
+  lang: AppLanguage
+): Promise<GuideIntegrationsResponse> {
+  const res = await fetch('/api/v1/guide/integrations', {
+    method: 'GET',
+    credentials: 'include',
+    headers: { 'Accept-Language': lang },
+  });
+  return ensureOk<GuideIntegrationsResponse>(res, lang);
+}
+
+export async function getGuidePublicationFiles(
+  publicationId: string,
+  lang: AppLanguage
+): Promise<PortalPublicationFilesResponse> {
+  const res = await fetch(`/api/v1/guide/publications/${publicationId}/files`, {
+    method: 'GET',
+    credentials: 'include',
+    headers: { 'Accept-Language': lang },
+  });
+  return ensureOk<PortalPublicationFilesResponse>(res, lang);
+}
+
+export function getGuidePublicationFileDownloadUrl(publicationId: string, revisionFileId: string): string {
+  return `/api/v1/guide/publications/${publicationId}/files/${revisionFileId}/download`;
+}
+
+export function getGuidePublicationFilePreviewUrl(publicationId: string, revisionFileId: string): string {
+  return `/api/v1/guide/publications/${publicationId}/files/${revisionFileId}/download?inline=true`;
+}

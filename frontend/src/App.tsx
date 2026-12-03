@@ -13,6 +13,7 @@ import { ChangeTypesAndPoliciesPage } from './components/configuration/ChangeTyp
 import { RequirementTemplatesPage } from './components/configuration/RequirementTemplatesPage';
 import { ApiDocumentsPage } from './components/documents/ApiDocumentsPage';
 import { IntegrationsPage } from './components/integrations/IntegrationsPage';
+import { IntegrationGuidePage } from './components/guide/IntegrationGuidePage';
 import { AuditLogPage } from './components/monitoring/AuditLogPage';
 import { DashboardPage } from './components/monitoring/DashboardPage';
 import { NotificationBellControl } from './components/monitoring/NotificationBellControl';
@@ -113,6 +114,7 @@ const NAV_REQUIRED_PERMISSIONS: Record<string, string[]> = {
   'UI-21': ['api_documents.view'],
   'UI-04G': ['api_groups.view'],
   'UI-22': ['integrations.view'],
+  'UI-GUIDE': ['guide.view'],
 };
 
 function canAccessNavItem(navId: string, permSet: ReadonlySet<string>): boolean {
@@ -489,6 +491,71 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
     );
   }
 
+  const isGuideOnlyUser =
+    sessionUser.permissions.includes('guide.view') &&
+    sessionUser.permissions.every((code) => code === 'guide.view');
+
+  if (isGuideOnlyUser) {
+    return (
+      <div
+        className="app-root"
+        dir={lang === 'ar' ? 'rtl' : 'ltr'}
+        data-theme={theme}
+        style={{ minHeight: '100vh', background: 'var(--bg-canvas)' }}
+      >
+        <header
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 12,
+            padding: '14px 24px',
+            background: 'var(--bg-surface)',
+            borderBottom: '1px solid var(--border-subtle)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <strong className="heading-font" style={{ fontSize: '1.15rem' }}>
+              {lang === 'ar' ? 'دليل الربط' : 'Integration Guide'}
+            </strong>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.92rem', color: 'var(--text-secondary)' }}>
+              {lang === 'ar'
+                ? `أهلاً، ${pickLocalized(lang, sessionUser.fullName, sessionUser.fullNameEn)}`
+                : `Welcome, ${pickLocalized(lang, sessionUser.fullName, sessionUser.fullNameEn)}`}
+            </span>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
+            >
+              {lang === 'ar' ? 'English' : 'العربية'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => setTheme((current) => (current === 'light' ? 'dark' : 'light'))}
+            >
+              {theme === 'light' ? t.themeDark : t.themeLight}
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              onClick={() => void handleLogout()}
+            >
+              {lang === 'ar' ? 'تسجيل الخروج' : 'Logout'}
+            </button>
+          </div>
+        </header>
+        <main style={{ maxWidth: 1120, margin: '24px auto', padding: '0 20px' }}>
+          <IntegrationGuidePage lang={lang} />
+        </main>
+      </div>
+    );
+  }
+
   return (
     <>
       <AppLayoutShell
@@ -745,6 +812,8 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
               setSessionUser(null);
             }}
           />
+        ) : activeNavItem.id === 'UI-GUIDE' ? (
+          <IntegrationGuidePage lang={lang} />
         ) : activeNavItem.id === 'UI-15' ? (
           <UsersManagementPage
             lang={lang}

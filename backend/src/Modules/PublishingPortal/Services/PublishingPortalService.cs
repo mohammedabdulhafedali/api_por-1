@@ -73,6 +73,24 @@ public interface IPublishingPortalService
             Guid publicationId,
             Guid revisionFileId,
             CancellationToken cancellationToken = default);
+
+    Task<GuideIntegrationsResponse> GetGuideIntegrationsAsync(
+        ClaimsPrincipal actorPrincipal,
+        string traceId,
+        CancellationToken cancellationToken = default);
+
+    Task<PortalPublicationFilesResponse> GetGuidePublicationFilesAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid publicationId,
+        string traceId,
+        CancellationToken cancellationToken = default);
+
+    Task<(Stream ContentStream, string FileName, string ContentType, long SizeBytes, string Sha256)>
+        DownloadGuidePublicationFileAsync(
+            ClaimsPrincipal actorPrincipal,
+            Guid publicationId,
+            Guid revisionFileId,
+            CancellationToken cancellationToken = default);
 }
 
 public sealed class PublishingPortalService(
@@ -891,6 +909,355 @@ public sealed class PublishingPortalService(
             : fileObject.MediaType;
 
         return (stream, revFile.OriginalName, contentType, sizeBytes, fileObject.Sha256);
+    }
+
+    public async Task<GuideIntegrationsResponse> GetGuideIntegrationsAsync(
+        ClaimsPrincipal actorPrincipal,
+        string traceId,
+        CancellationToken cancellationToken = default)
+    {
+        await serverAuthorization.RequireGeneralPermissionAsync(
+            actorPrincipal,
+            PublishingPermissionCodes.GuideView,
+            "GUIDE_INTEGRATIONS_DENIED",
+            null,
+            "GUIDE",
+            cancellationToken);
+
+        var integrations = await dbContext.Integrations
+            .AsNoTracking()
+            .OrderBy(i => i.ReferenceCode)
+            .ToListAsync(cancellationToken);
+
+        if (integrations.Count == 0)
+        {
+            return new GuideIntegrationsResponse([], traceId);
+        }
+
+        var docIds = integrations.Select(i => i.DocumentId).Distinct().ToList();
+        var docs = await dbContext.ApiDocuments
+            .AsNoTracking()
+            .Where(d => docIds.Contains(d.Id))
+            .ToDictionaryAsync(d => d.Id, cancellationToken);
+
+        var accessibleIntegrations = new List<IntegrationEntity>();
+        foreach (var integration in integrations)
+        {
+            if (!docs.ContainsKey(integration.DocumentId))
+            {
+                continue;
+            }
+
+            try
+            {
+                await documentAuthorization.RequireDocumentPermissionAsync(
+                    actorPrincipal,
+                    integration.DocumentId,
+                    DocumentPermissionCatalog.View,
+                    "GUIDE_DOCUMENT_VIEW_DENIED",
+                    cancellationToken);
+                accessibleIntegrations.Add(integration);
+            }
+            catch (ApiContractException)
+            {
+                // Skip integrations whose parent document is not granted doc.view
+            }
+        }
+
+        if (accessibleIntegrations.Count == 0)
+        {
+            return new GuideIntegrationsResponse([], traceId);
+        }
+
+        var integrationIds = accessibleIntegrations.Select(i => i.Id).ToList();
+        var versions = await dbContext.ApiVersions
+            .AsNoTracking()
+            .Where(v => integrationIds.Contains(v.IntegrationId) && !v.IsArchived)
+            .OrderByDescending(v => v.CreatedAt)
+            .ToListAsync(cancellationToken);
+        var versionById = versions.ToDictionary(v => v.Id);
+        var versionIds = versions.Select(v => v.Id).ToList();
+
+        var revisions = versionIds.Count == 0
+            ? []
+            : await dbContext.DocumentRevisions
+                .AsNoTracking()
+                .Where(r => versionIds.Contains(r.ApiVersionId))
+                .ToListAsync(cancellationToken);
+        var revisionById = revisions.ToDictionary(r => r.Id);
+        var revisionIds = revisions.Select(r => r.Id).ToList();
+
+        var publishedRows = revisionIds.Count == 0
+            ? []
+            : await dbContext.Publications
+                .AsNoTracking()
+                .Where(p => revisionIds.Contains(p.RevisionId) && p.State == PublicationStateValues.Published)
+                .OrderByDescending(p => p.PublishedAt)
+                .ToListAsync(cancellationToken);
+
+        if (publishedRows.Count == 0)
+        {
+            return new GuideIntegrationsResponse([], traceId);
+        }
+
+        var pubIds = publishedRows.Select(p => p.Id).ToList();
+        var fileCountsByPub = await dbContext.PublicationFiles
+            .AsNoTracking()
+            .Where(pf => pubIds.Contains(pf.PublicationId))
+            .GroupBy(pf => pf.PublicationId)
+            .Select(g => new { PublicationId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.PublicationId, x => x.Count, cancellationToken);
+
+        var activeUsageRows = await dbContext.ConsumerVersionUsage
+            .AsNoTracking()
+            .Where(u => integrationIds.Contains(u.IntegrationId) && u.ValidTo == null)
+            .OrderByDescending(u => u.ValidFrom)
+            .ToListAsync(cancellationToken);
+        var activeUsagesByInt = activeUsageRows
+            .GroupBy(u => u.IntegrationId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        var items = new List<GuideIntegrationItemDto>();
+        foreach (var integration in accessibleIntegrations)
+        {
+            var doc = docs[integration.DocumentId];
+            var intPubs = publishedRows
+                .Where(p => revisionById.TryGetValue(p.RevisionId, out var rev) &&
+                            versionById.TryGetValue(rev.ApiVersionId, out var ver) &&
+                            ver.IntegrationId == integration.Id)
+                .ToList();
+
+            if (intPubs.Count == 0)
+            {
+                continue;
+            }
+
+            var activeUsagesForInt = activeUsagesByInt.GetValueOrDefault(integration.Id, []);
+            if (activeUsagesForInt.Count == 0)
+            {
+                continue;
+            }
+
+            // Pick ONLY the latest active consumer version (ordered by ValidFrom DESC) that has a PUBLISHED package
+            GuideVersionItemDto? latestActiveDto = null;
+            foreach (var usage in activeUsagesForInt)
+            {
+                if (!versionById.TryGetValue(usage.ApiVersionId, out var ver))
+                {
+                    continue;
+                }
+
+                var latestPubForVer = intPubs.FirstOrDefault(p =>
+                    revisionById.TryGetValue(p.RevisionId, out var rev) &&
+                    rev.ApiVersionId == ver.Id);
+
+                if (latestPubForVer is null)
+                {
+                    continue;
+                }
+
+                var latestRev = revisionById[latestPubForVer.RevisionId];
+                latestActiveDto = new GuideVersionItemDto(
+                    ApiVersionId: ver.Id,
+                    VersionLabel: ver.VersionLabel,
+                    IsActive: true,
+                    LatestPublicationId: latestPubForVer.Id,
+                    LatestRevisionNumber: latestRev.RevisionNumber,
+                    LatestPublishedAt: latestPubForVer.PublishedAt,
+                    PublishedFilesCount: fileCountsByPub.GetValueOrDefault(latestPubForVer.Id, 0));
+                break;
+            }
+
+            if (latestActiveDto is null)
+            {
+                continue;
+            }
+
+            var (providerName, consumerName, apiGroupName) = await ResolveDocumentNamesAsync(doc, cancellationToken);
+
+            items.Add(new GuideIntegrationItemDto(
+                IntegrationId: integration.Id,
+                ReferenceCode: integration.ReferenceCode,
+                DocumentId: doc.Id,
+                DocumentTitle: BuildDocumentTitle(providerName, consumerName, apiGroupName),
+                ProviderName: providerName,
+                ConsumerName: consumerName,
+                ApiGroupName: apiGroupName,
+                ActiveVersionLabels: [latestActiveDto.VersionLabel],
+                PublishedVersions: [latestActiveDto]));
+        }
+
+        return new GuideIntegrationsResponse(items, traceId);
+    }
+
+    public async Task<PortalPublicationFilesResponse> GetGuidePublicationFilesAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid publicationId,
+        string traceId,
+        CancellationToken cancellationToken = default)
+    {
+        await serverAuthorization.RequireGeneralPermissionAsync(
+            actorPrincipal,
+            PublishingPermissionCodes.GuideView,
+            "GUIDE_FILES_DENIED",
+            publicationId,
+            "PUBLICATION",
+            cancellationToken);
+
+        var (publication, revision, version, integration, document) =
+            await LoadGuideScopedPublicationAsync(actorPrincipal, publicationId, cancellationToken);
+
+        var files = await LoadPublicationFilesDtoAsync([publication.Id], cleanOnly: true, cancellationToken);
+        var (providerName, consumerName, apiGroupName) = await ResolveDocumentNamesAsync(document, cancellationToken);
+
+        return new PortalPublicationFilesResponse(
+            PublicationId: publication.Id,
+            IntegrationId: integration.Id,
+            ReferenceCode: integration.ReferenceCode,
+            DocumentTitle: BuildDocumentTitle(providerName, consumerName, apiGroupName),
+            VersionLabel: version.VersionLabel,
+            RevisionNumber: revision.RevisionNumber,
+            PublishedAt: publication.PublishedAt,
+            Files: files.GetValueOrDefault(publication.Id, []),
+            TraceId: traceId);
+    }
+
+    public async Task<(Stream ContentStream, string FileName, string ContentType, long SizeBytes, string Sha256)>
+        DownloadGuidePublicationFileAsync(
+            ClaimsPrincipal actorPrincipal,
+            Guid publicationId,
+            Guid revisionFileId,
+            CancellationToken cancellationToken = default)
+    {
+        var actor = await serverAuthorization.RequireGeneralPermissionAsync(
+            actorPrincipal,
+            PublishingPermissionCodes.GuideView,
+            "GUIDE_DOWNLOAD_DENIED",
+            publicationId,
+            "PUBLICATION",
+            cancellationToken);
+
+        var (publication, _, _, integration, _) =
+            await LoadGuideScopedPublicationAsync(actorPrincipal, publicationId, cancellationToken);
+
+        var pubFile = await dbContext.PublicationFiles
+            .AsNoTracking()
+            .FirstOrDefaultAsync(pf => pf.PublicationId == publication.Id && pf.RevisionFileId == revisionFileId, cancellationToken)
+            ?? throw ApiContractException.NotFound(
+                messageAr: "الملف المطلوب غير مدرج ضمن حزمة النشر المعتمدة.",
+                messageEn: "The requested file is not part of this published package.");
+
+        var revFile = await dbContext.RevisionFiles
+            .AsNoTracking()
+            .FirstOrDefaultAsync(rf => rf.Id == revisionFileId, cancellationToken)
+            ?? throw ApiContractException.NotFound(
+                messageAr: "بيانات الملف غير موجودة.",
+                messageEn: "Revision file metadata was not found.");
+
+        var fileObject = await dbContext.FileObjects
+            .AsNoTracking()
+            .FirstOrDefaultAsync(fo => fo.Id == revFile.ObjectId, cancellationToken)
+            ?? throw ApiContractException.NotFound(
+                messageAr: "كائن الملف غير موجود.",
+                messageEn: "File object was not found.");
+
+        if (!string.Equals(fileObject.ScanStatus, "CLEAN", StringComparison.OrdinalIgnoreCase))
+        {
+            throw ApiContractException.UnprocessableEntity(
+                messageAr: "هذا الملف غير متاح للتنزيل لأن حالته الأمنية ليست سليمة.",
+                messageEn: $"Blocked: file is in '{fileObject.ScanStatus}' status.");
+        }
+
+        var (stream, sizeBytes) = await objectReadAccessor.OpenVerifiedObjectStreamAsync(
+            fileObject.StorageKey,
+            fileObject.Sha256,
+            cancellationToken);
+
+        await serverAuthorization.WriteAuditEventAsync(
+            actor.User.Id,
+            "PORTAL_FILE_DOWNLOADED",
+            "PUBLICATION_FILE",
+            revisionFileId,
+            "SUCCESS",
+            new
+            {
+                integrationId = integration.Id,
+                publicationId = publication.Id,
+                revisionFileId,
+                fileName = revFile.OriginalName,
+                sha256 = fileObject.Sha256,
+                sizeBytes,
+            },
+            cancellationToken);
+
+        var contentType = string.IsNullOrWhiteSpace(fileObject.MediaType)
+            ? "application/octet-stream"
+            : fileObject.MediaType;
+
+        return (stream, revFile.OriginalName, contentType, sizeBytes, fileObject.Sha256);
+    }
+
+    private async Task<(
+        PublicationEntity Publication,
+        DocumentRevisionEntity Revision,
+        ApiVersionEntity Version,
+        IntegrationEntity Integration,
+        ApiDocumentEntity Document)> LoadGuideScopedPublicationAsync(
+        ClaimsPrincipal actorPrincipal,
+        Guid publicationId,
+        CancellationToken cancellationToken)
+    {
+        var publication = await dbContext.Publications
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == publicationId, cancellationToken)
+            ?? throw ApiContractException.NotFound(
+                messageAr: "حزمة النشر المطلوبة غير موجودة.",
+                messageEn: "Requested publication was not found.");
+
+        var revision = await dbContext.DocumentRevisions
+            .AsNoTracking()
+            .FirstOrDefaultAsync(r => r.Id == publication.RevisionId, cancellationToken)
+            ?? throw ApiContractException.NotFound(
+                messageAr: "المراجعة المرتبطة غير موجودة.",
+                messageEn: "Revision associated with the publication was not found.");
+
+        var version = await dbContext.ApiVersions
+            .AsNoTracking()
+            .FirstOrDefaultAsync(v => v.Id == revision.ApiVersionId, cancellationToken)
+            ?? throw ApiContractException.NotFound(
+                messageAr: "إصدار API المرتبط غير موجود.",
+                messageEn: "API version associated with the publication was not found.");
+
+        var (integration, document) = await LoadIntegrationAndDocumentAsync(version.IntegrationId, cancellationToken);
+
+        await documentAuthorization.RequireDocumentPermissionAsync(
+            actorPrincipal,
+            document.Id,
+            DocumentPermissionCatalog.View,
+            "GUIDE_DOCUMENT_VIEW_DENIED",
+            cancellationToken);
+
+        if (!string.Equals(publication.State, PublicationStateValues.Published, StringComparison.OrdinalIgnoreCase))
+        {
+            throw ApiContractException.Forbidden(
+                messageAr: "تم إيقاف نشر هذه الحزمة ولم تعد متاحة.",
+                messageEn: "This publication has been withdrawn and is no longer accessible.");
+        }
+
+        var latestActiveUsage = await dbContext.ConsumerVersionUsage
+            .AsNoTracking()
+            .Where(u => u.IntegrationId == integration.Id && u.ValidTo == null)
+            .OrderByDescending(u => u.ValidFrom)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (latestActiveUsage is null || latestActiveUsage.ApiVersionId != version.Id)
+        {
+            throw ApiContractException.Forbidden(
+                messageAr: "هذا الإصدار ليس الإصدار النشط الأخير المتاح في دليل الربط.",
+                messageEn: "This version is not the latest active consumer version in the Integration Guide.");
+        }
+
+        return (publication, revision, version, integration, document);
     }
 
     private async Task<(UserEntity Actor, ConsumerEntityRecord Consumer)> RequirePortalConsumerActorAsync(

@@ -375,6 +375,63 @@ public sealed class VersionsFilesModule : IBackendModule
             .RequireGeneralPermission("files.download", "REVISION_FILE_DOWNLOAD_DENIED", "REVISION_FILE")
             .WithName("DownloadCleanRevisionFile");
 
+        var guideFilesGroup = endpoints.MapGroup("/guide-files")
+            .WithTags("Integration Guide File Preview & Download")
+            .RequireAuthorization();
+
+        guideFilesGroup.MapGet("/{publicationId:guid}/{fileId:guid}/preview", async (
+                Guid publicationId,
+                Guid fileId,
+                HttpContext httpContext,
+                IVersionsFilesService service,
+                CancellationToken cancellationToken) =>
+            {
+                var preview = await service.GetGuidePublicationFilePreviewAsync(
+                    httpContext.User, publicationId, fileId, httpContext.TraceIdentifier, cancellationToken);
+                return Results.Ok(preview);
+            })
+            .RequireGeneralPermission("guide.view", "GUIDE_FILE_PREVIEW_DENIED", "PUBLICATION_FILE")
+            .WithName("GetGuidePublicationFilePreview")
+            .Produces<RevisionFilePreviewDto>(StatusCodes.Status200OK);
+
+        guideFilesGroup.MapGet("/{publicationId:guid}/{fileId:guid}/preview-raw", async (
+                Guid publicationId,
+                Guid fileId,
+                bool? raw,
+                HttpContext httpContext,
+                IVersionsFilesService service,
+                CancellationToken cancellationToken) =>
+            {
+                var applyGovernance = raw != true;
+                var (stream, _, contentType, sha256) = await service.StreamGuidePublicationFileInlineAsync(
+                    httpContext.User, publicationId, fileId, applyGovernance, cancellationToken);
+                httpContext.Response.Headers.XContentTypeOptions = "nosniff";
+                httpContext.Response.Headers.CacheControl = "no-store, no-cache";
+                httpContext.Response.Headers["X-File-Sha256"] = sha256;
+                httpContext.Response.Headers["X-Governance-Merged"] = applyGovernance ? "true" : "false";
+                return Results.File(stream, contentType, enableRangeProcessing: false);
+            })
+            .RequireGeneralPermission("guide.view", "GUIDE_FILE_PREVIEW_DENIED", "PUBLICATION_FILE")
+            .WithName("StreamGuidePublicationFileInline");
+
+        guideFilesGroup.MapGet("/{publicationId:guid}/{fileId:guid}/download", async (
+                Guid publicationId,
+                Guid fileId,
+                bool? governed,
+                HttpContext httpContext,
+                IVersionsFilesService service,
+                CancellationToken cancellationToken) =>
+            {
+                var applyGovernance = governed == true;
+                var (stream, fileName, contentType, _, sha256) = await service.DownloadGuidePublicationFileAsync(
+                    httpContext.User, publicationId, fileId, applyGovernance, cancellationToken);
+
+                ApplyDownloadSecurityHeaders(httpContext.Response, sha256);
+                return Results.File(stream, contentType, fileDownloadName: fileName, enableRangeProcessing: false);
+            })
+            .RequireGeneralPermission("guide.view", "GUIDE_FILE_DOWNLOAD_DENIED", "PUBLICATION_FILE")
+            .WithName("DownloadGuidePublicationFileGoverned");
+
         // 4. Dynamic Governance Certificate (JSON + OpenXML DOCX Export)
         revisionGroup.MapGet("/{revisionId:guid}/governance-certificate", async (
                 Guid revisionId,
