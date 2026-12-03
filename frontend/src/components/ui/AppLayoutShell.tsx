@@ -359,23 +359,15 @@ export function AppLayoutShell({
         aria-label="Sidebar Navigation"
       >
         <div className="ref-brand-header brand-header brand">
-          <div className="ref-brand-main">
+          <div className="ref-brand-main" title={brandTitle}>
             <div className="brand-mark brand-mark-cube" aria-hidden="true">
-              <ReferenceIcon name="cube" size={22} />
+              <ReferenceIcon name="cube" size={19} />
               <span className="sr-only">AG</span>
             </div>
             {!isMiniRail && (
               <div className="ref-brand-titles">
                 <div className="brand-title brand-name heading-font">
-                  {lang === 'ar' ? (
-                    <>
-                      إدارة توثيق
-                      <br />
-                      وحوكمة API
-                    </>
-                  ) : (
-                    brandTitle
-                  )}
+                  {brandTitle}
                 </div>
                 <div className="brand-subtitle brand-sub sr-only">{brandSubtitle}</div>
               </div>
@@ -398,7 +390,7 @@ export function AppLayoutShell({
                     : 'Pin sidebar'
               }
             >
-              <ReferenceIcon name="pin" size={13} />
+              <ReferenceIcon name="pin" size={12} />
             </button>
             <button
               type="button"
@@ -415,7 +407,7 @@ export function AppLayoutShell({
                     : 'Collapse to icon rail'
               }
             >
-              <ReferenceIcon name={collapseChevronIcon} size={13} />
+              <ReferenceIcon name={collapseChevronIcon} size={12} />
             </button>
           </div>
         </div>
