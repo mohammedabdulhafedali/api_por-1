@@ -1769,11 +1769,11 @@ textarea:focus-visible {
 }
 
 .sidebar-pin-badge {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border-radius: 7px;
-  background: rgba(16, 185, 129, 0.16);
-  border: 1px solid rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.35);
   color: #10b981;
   display: inline-flex;
   align-items: center;
@@ -1790,8 +1790,8 @@ textarea:focus-visible {
 }
 
 .sidebar-collapse-mini-btn {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border-radius: 7px;
   border: 1px solid var(--border-color);
   background: transparent;
@@ -1814,53 +1814,30 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 
 .brand-header-main {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
   min-width: 0;
 }
 
 .brand-mark-cube {
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 10px;
   background: linear-gradient(135deg, #6366f1 0%, #3b82f6 100%) !important;
-  box-shadow: 0 6px 16px rgba(99, 102, 241, 0.32);
+  box-shadow: 0 5px 14px rgba(99, 102, 241, 0.28);
 }
 
 .brand-header-tools {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex-shrink: 0;
-}
-
-.sidebar-pin-badge {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  background: rgba(16, 185, 129, 0.16);
-  border: 1px solid rgba(16, 185, 129, 0.4);
-  color: #10b981;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.sidebar-collapse-mini-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  border: 1px solid var(--border-color);
-  background: transparent;
-  color: var(--text-muted);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
 }
 
 .nav-item-btn.active {
@@ -1971,10 +1948,10 @@ textarea:focus-visible {
    ========================================================================== */
 
 .app-sidebar.ref-sidebar {
-  width: 245px;
+  width: clamp(256px, 18.5vw, 276px);
   scrollbar-width: none;
   -ms-overflow-style: none;
-  padding: 18px 14px 16px;
+  padding: 16px 14px;
   display: flex;
   flex-direction: column;
 }
@@ -1987,8 +1964,9 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 4px 18px;
-  margin-bottom: 14px;
+  gap: 8px;
+  padding: 2px 2px 14px;
+  margin-bottom: 12px;
   border-bottom: 1px solid var(--sidebar-line);
 }
 
@@ -1996,12 +1974,22 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+.ref-brand-titles {
+  flex: 1;
+  min-width: 0;
 }
 
 .ref-brand-titles .brand-title {
-  font-size: 15px;
+  font-size: clamp(13px, 0.92vw, 14px);
   font-weight: 800;
   line-height: 1.35;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  margin: 0;
 }
 
 .ref-sidebar-nav {
