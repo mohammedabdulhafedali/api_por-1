@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiProblemError, BlockingDependencyGroup, pickLocalized } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup, pickLocalized, validateEnglishName } from '../../api/authApi';
 import {
   CompanySystemItem,
   ExternalProviderItem,
@@ -322,8 +322,9 @@ export function ProvidersManagementPage({
         setFieldError(copy.requiredNameError);
         invalid = true;
       }
-      if (extNameEn.trim().length < 2) {
-        setNameEnError(lang === 'ar' ? 'يرجى إدخال الاسم بالإنجليزية (حرفان على الأقل).' : 'English name is required (at least 2 characters).');
+      const enErr = validateEnglishName(extNameEn, lang);
+      if (enErr) {
+        setNameEnError(enErr);
         invalid = true;
       }
       if (invalid) {
@@ -741,6 +742,8 @@ export function ProvidersManagementPage({
                   <TextInput
                     id="external-provider-name-en"
                     ltrCode
+                    englishOnly
+                    placeholder="e.g. AML Provider"
                     value={extNameEn}
                     hasError={Boolean(nameEnError)}
                     onChange={(e) => {

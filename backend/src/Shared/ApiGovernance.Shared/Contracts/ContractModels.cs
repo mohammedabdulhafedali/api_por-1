@@ -2,6 +2,66 @@ using System.ComponentModel.DataAnnotations;
 
 namespace ApiGovernance.Shared.Contracts;
 
+public static class EnglishTextValidation
+{
+    public static bool ContainsArabic(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return false;
+        }
+
+        foreach (var ch in value)
+        {
+            if (ch is (>= '\u0600' and <= '\u06FF')
+                or (>= '\u0750' and <= '\u077F')
+                or (>= '\u08A0' and <= '\u08FF')
+                or (>= '\uFB50' and <= '\uFDFF')
+                or (>= '\uFE70' and <= '\uFEFF'))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static bool HasLatinLetter(string? value)
+        => !string.IsNullOrEmpty(value) && value.Any(ch => ch is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z'));
+
+    public static ValidationResult? ValidateOptionalEnglishName(string? value, string memberName)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var trimmed = value.Trim();
+        if (ContainsArabic(trimmed))
+        {
+            return new ValidationResult(
+                "هذا الحقل مخصص للغة الإنجليزية فقط ولا يقبل الحروف العربية / This field accepts English characters only (Arabic characters are not allowed).",
+                [memberName]);
+        }
+
+        if (trimmed.Length < 2)
+        {
+            return new ValidationResult(
+                "يجب ألا يقل الاسم الإنجليزي عن حرفين / English name must be at least 2 characters.",
+                [memberName]);
+        }
+
+        if (!HasLatinLetter(trimmed))
+        {
+            return new ValidationResult(
+                "يجب أن يحتوي الاسم الإنجليزي على حروف إنجليزية (A-Z) / English name must contain English letters (A-Z).",
+                [memberName]);
+        }
+
+        return null;
+    }
+}
+
 /// <summary>
 /// Standardized pagination request query parameters per Backend API Specification v0.1 Section 3.
 /// </summary>

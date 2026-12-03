@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ApiProblemError, BlockingDependencyGroup, pickLocalized } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup, pickLocalized, validateEnglishName } from '../../api/authApi';
 import {
   ApprovalRouteOption,
   ChangePolicyItem,
@@ -366,8 +366,9 @@ export function ChangeTypesAndPoliciesPage({
       setNameError(c.validationName);
       hasErr = true;
     }
-    if (trimmedNameEn.length < 2) {
-      setNameEnError(c.validationNameEn);
+    const enErr = validateEnglishName(nameEnInput, lang);
+    if (enErr) {
+      setNameEnError(enErr);
       hasErr = true;
     }
     if (hasErr) return;
@@ -804,6 +805,7 @@ export function ChangeTypesAndPoliciesPage({
               <TextInput
                 id="change-config-name-en"
                 ltrCode
+                englishOnly
                 placeholder={tab === 'types' ? 'e.g. Major Breaking Change' : 'e.g. Standard API Change Policy'}
                 value={nameEnInput}
                 hasError={Boolean(nameEnError)}

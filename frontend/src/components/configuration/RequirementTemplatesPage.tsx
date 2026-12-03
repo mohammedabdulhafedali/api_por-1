@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiProblemError, BlockingDependencyGroup, pickLocalized } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup, pickLocalized, validateEnglishName } from '../../api/authApi';
 import {
   FileRequirementTemplateItem,
   RequirementFileTypeOption,
@@ -85,10 +85,10 @@ const COPY = {
     deactivateBtn: 'تعطيل',
     activateBtn: 'تفعيل',
     deleteBtn: 'حذف',
-    deleteTitle: 'تأكيد حذف قالب المتطلبات',
-    deleteConfirmMsg: 'هل أنت متأكد من حذف قالب المتطلبات؟ سيُمنع الحذف إذا كان مرتبطًا بوثائق API قائمة.',
+    deleteTitle: 'تأكيد الحذف',
+    deleteConfirmMsg: 'هل أنت متأكد من حذف هذا القالب؟',
     deleteSuccessTitle: 'تم الحذف بنجاح',
-    deleteSuccessMsg: 'تم حذف قالب متطلبات الملفات.',
+    deleteSuccessMsg: 'تم حذف قالب المتطلبات بنجاح.',
     createBadge: 'إضافة قالب متطلبات',
     editBadge: 'تعديل قالب متطلبات',
     snapshotsBadge: 'اللقطات التاريخية',
@@ -111,15 +111,15 @@ const COPY = {
     maxLabel: 'الحد الأقصى',
     conditionLabel: 'شرط التفعيل (JSON)',
     noActiveFileTypesNotice: 'لا توجد أنواع ملفات نشطة بعد؛ يرجى تعريف أنواع الملفات أولًا.',
-    validationName: 'اسم القالب مطلوب ويجب ألا يقل عن حرفين.',
-    validationRulesEmpty: 'يجب إضافة قاعدة نوع ملف واحدة على الأقل داخل القالب.',
-    validationRuleFields: 'تأكد من اختيار نوع ملف صالح وعدم تكراره، وصحة الحدين الأدنى والأقصى.',
-    createdTitle: 'تم إنشاء قالب المتطلبات',
-    createdMsg: 'تم حفظ قالب متطلبات الملفات وحفظ اللقطة التاريخية الأولى بنجاح.',
-    updatedTitle: 'تم تحديث القالب وحفظ اللقطة',
-    updatedMsg: 'تم حفظ تعديلات القالب وإضافة لقطة تاريخية جديدة في سجل التدقيق.',
-    confirmDeactivateTitle: 'تأكيد تعطيل قالب المتطلبات',
-    confirmDeactivateMsg: 'هل تريد تعطيل القالب المحدد؟ تمنع حماية المراجع التعطيل إذا كان مرتبطًا بوثائق نشطة.',
+    validationName: 'الرجاء إدخال اسم القالب (حرفان على الأقل).',
+    validationRulesEmpty: 'الرجاء إضافة قاعدة نوع ملف واحدة على الأقل.',
+    validationRuleFields: 'الرجاء اختيار نوع ملف صالح وعدم تكراره، والتأكد من صحة الحدين الأدنى والأقصى.',
+    createdTitle: 'تمت الإضافة بنجاح',
+    createdMsg: 'تمت إضافة قالب المتطلبات بنجاح.',
+    updatedTitle: 'تم التحديث بنجاح',
+    updatedMsg: 'تم حفظ تعديلات القالب بنجاح.',
+    confirmDeactivateTitle: 'تأكيد التعطيل',
+    confirmDeactivateMsg: 'هل أنت متأكد من تعطيل هذا القالب؟',
     snapshotsEmpty: 'لا توجد لقطات مسجلة لهذا القالب.',
     snapshotVersion: 'النسخة',
     snapshotDate: 'تاريخ الالتقاط',
@@ -160,10 +160,10 @@ const COPY = {
     deactivateBtn: 'Deactivate',
     activateBtn: 'Activate',
     deleteBtn: 'Delete',
-    deleteTitle: 'Confirm Template Deletion',
-    deleteConfirmMsg: 'Are you sure you want to delete this requirement template? Blocked if referenced by existing API documents.',
+    deleteTitle: 'Confirm Deletion',
+    deleteConfirmMsg: 'Are you sure you want to delete this template?',
     deleteSuccessTitle: 'Deleted Successfully',
-    deleteSuccessMsg: 'Requirement template has been deleted.',
+    deleteSuccessMsg: 'Requirement template has been deleted successfully.',
     createBadge: 'Create Template',
     editBadge: 'Edit Template',
     snapshotsBadge: 'Historical Snapshots',
@@ -186,15 +186,15 @@ const COPY = {
     maxLabel: 'Max Count',
     conditionLabel: 'Condition (JSON)',
     noActiveFileTypesNotice: 'No active file types found; please define file types first.',
-    validationName: 'Template name is required (at least 2 characters).',
-    validationRulesEmpty: 'At least one file requirement rule is required.',
-    validationRuleFields: 'Select unique valid file types with valid min/max counts.',
-    createdTitle: 'Requirement Template Created',
-    createdMsg: 'Template created and initial historical snapshot recorded successfully.',
-    updatedTitle: 'Template Updated & Snapshotted',
-    updatedMsg: 'Template updated and a new immutable snapshot recorded in audit history.',
-    confirmDeactivateTitle: 'Confirm Template Deactivation',
-    confirmDeactivateMsg: 'Deactivate the selected template? Active API document references are protected.',
+    validationName: 'Please enter a template name (at least 2 characters).',
+    validationRulesEmpty: 'Please add at least one file rule.',
+    validationRuleFields: 'Please select unique valid file types with valid min/max counts.',
+    createdTitle: 'Added Successfully',
+    createdMsg: 'Requirement template has been added successfully.',
+    updatedTitle: 'Updated Successfully',
+    updatedMsg: 'Template changes have been saved successfully.',
+    confirmDeactivateTitle: 'Confirm Deactivation',
+    confirmDeactivateMsg: 'Are you sure you want to deactivate this template?',
     snapshotsEmpty: 'No historical snapshots found for this template.',
     snapshotVersion: 'Version',
     snapshotDate: 'Captured At',
@@ -388,13 +388,13 @@ export function RequirementTemplatesPage({
       });
       return;
     }
-    if (trimmedNameEn.length < 2) {
-      const msgEn = lang === 'ar' ? 'يرجى إدخال اسم القالب بالإنجليزية (حرفان على الأقل).' : 'English template name is required (at least 2 characters).';
-      setNameEnError(msgEn);
+    const enErr = validateEnglishName(templateNameEn, lang);
+    if (enErr) {
+      setNameEnError(enErr);
       setModal({
         variant: 'error',
-        title: msgEn,
-        message: msgEn,
+        title: enErr,
+        message: enErr,
       });
       return;
     }
@@ -646,6 +646,8 @@ export function RequirementTemplatesPage({
               <TextInput
                 id="req-template-name-en"
                 ltrCode
+                englishOnly
+                placeholder="e.g. Standard REST API Package"
                 value={templateNameEn}
                 hasError={Boolean(nameEnError)}
                 onChange={(e) => setTemplateNameEn(e.target.value)}

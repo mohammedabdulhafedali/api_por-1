@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiProblemError, BlockingDependencyGroup, pickLocalized } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup, pickLocalized, validateEnglishName } from '../../api/authApi';
 import {
   ConsumerCategoryItem,
   ConsumerItem,
@@ -278,8 +278,9 @@ export function ConsumersManagementPage({
     if (formName.trim().length < 2) {
       errs.name = copy.requiredNameError;
     }
-    if (formNameEn.trim().length < 2) {
-      errs.nameEn = lang === 'ar' ? 'يرجى إدخال الاسم بالإنجليزية (حرفان على الأقل).' : 'English name is required (at least 2 characters).';
+    const enErr = validateEnglishName(formNameEn, lang);
+    if (enErr) {
+      errs.nameEn = enErr;
     }
 
     if (Object.keys(errs).length > 0) {
@@ -714,6 +715,8 @@ export function ConsumersManagementPage({
               <TextInput
                 id="m03-name-en"
                 ltrCode
+                englishOnly
+                placeholder="e.g. Al-Kuraimi Bank"
                 value={formNameEn}
                 hasError={Boolean(fieldErrors.nameEn)}
                 onChange={(e) => {

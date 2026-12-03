@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using ApiGovernance.Shared.Contracts;
 
 namespace ApiGovernance.Modules.Configuration.Contracts;
 
@@ -63,6 +64,11 @@ public sealed record CreateFileTypeRequest : IValidatableObject
                 "الاسم الظاهر مطلوب (حرفان على الأقل) / DisplayName must be at least 2 characters.",
                 [nameof(DisplayName)]);
         }
+
+        if (EnglishTextValidation.ValidateOptionalEnglishName(DisplayNameEn, nameof(DisplayNameEn)) is { } ftEnErr)
+        {
+            yield return ftEnErr;
+        }
     }
 }
 
@@ -94,11 +100,18 @@ public sealed record UpdateFileTypeRequest : IValidatableObject
                 [nameof(DisplayName)]);
         }
 
-        if (DisplayNameEn is not null && DisplayNameEn.Trim().Length < 2)
+        if (DisplayNameEn is not null)
         {
-            yield return new ValidationResult(
-                "يجب ألا يقل الاسم الإنجليزي عن حرفين / DisplayNameEn must be at least 2 characters.",
-                [nameof(DisplayNameEn)]);
+            if (string.IsNullOrWhiteSpace(DisplayNameEn) || DisplayNameEn.Trim().Length < 2)
+            {
+                yield return new ValidationResult(
+                    "يجب ألا يقل الاسم الإنجليزي عن حرفين / DisplayNameEn must be at least 2 characters.",
+                    [nameof(DisplayNameEn)]);
+            }
+            else if (EnglishTextValidation.ValidateOptionalEnglishName(DisplayNameEn, nameof(DisplayNameEn)) is { } ftUpdErr)
+            {
+                yield return ftUpdErr;
+            }
         }
 
         if (DisplayName is null && DisplayNameEn is null && MaxSizeBytes is null && WordTemplateObjectId is null && !ClearWordTemplate && IsActive is null && Extensions is null)

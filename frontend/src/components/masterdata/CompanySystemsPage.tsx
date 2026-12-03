@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiProblemError, BlockingDependencyGroup, pickLocalized } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup, pickLocalized, validateEnglishName } from '../../api/authApi';
 import {
   ApiGroupItem,
   CompanySystemItem,
@@ -305,8 +305,9 @@ export function CompanySystemsPage({
       setNameError(copy.requiredNameError);
       invalid = true;
     }
-    if (formNameEn.trim().length < 2) {
-      setNameEnError(lang === 'ar' ? 'يرجى إدخال الاسم بالإنجليزية (حرفان على الأقل).' : 'English name is required (at least 2 characters).');
+    const enErr = validateEnglishName(formNameEn, lang);
+    if (enErr) {
+      setNameEnError(enErr);
       invalid = true;
     }
     if (invalid) {
@@ -736,6 +737,8 @@ export function CompanySystemsPage({
               <TextInput
                 id="m01-name-en"
                 ltrCode
+                englishOnly
+                placeholder="e.g. Tahseel Platform"
                 value={formNameEn}
                 hasError={Boolean(nameEnError)}
                 onChange={(e) => {

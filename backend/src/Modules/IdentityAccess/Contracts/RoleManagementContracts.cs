@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using ApiGovernance.Shared.Contracts;
 
 namespace ApiGovernance.Modules.IdentityAccess.Contracts;
 
@@ -40,6 +41,11 @@ public sealed record CreateRoleRequest : IValidatableObject
                 "اسم الدور مطلوب (حرفان على الأقل) / Role name must be at least 2 characters.",
                 [nameof(Name)]);
         }
+
+        if (EnglishTextValidation.ValidateOptionalEnglishName(NameEn, nameof(NameEn)) is { } createEnErr)
+        {
+            yield return createEnErr;
+        }
     }
 }
 
@@ -64,11 +70,18 @@ public sealed record UpdateRoleRequest : IValidatableObject
                 [nameof(Name)]);
         }
 
-        if (NameEn is not null && NameEn.Trim().Length < 2)
+        if (NameEn is not null)
         {
-            yield return new ValidationResult(
-                "يجب ألا يقل الاسم الإنجليزي للدور عن حرفين / English role name must be at least 2 characters.",
-                [nameof(NameEn)]);
+            if (string.IsNullOrWhiteSpace(NameEn) || NameEn.Trim().Length < 2)
+            {
+                yield return new ValidationResult(
+                    "يجب ألا يقل الاسم الإنجليزي للدور عن حرفين / English role name must be at least 2 characters.",
+                    [nameof(NameEn)]);
+            }
+            else if (EnglishTextValidation.ValidateOptionalEnglishName(NameEn, nameof(NameEn)) is { } updateEnErr)
+            {
+                yield return updateEnErr;
+            }
         }
 
         if (Name is null && NameEn is null && IsActive is null && IsPinned is null)

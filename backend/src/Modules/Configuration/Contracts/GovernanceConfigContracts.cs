@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ApiGovernance.Shared.Contracts;
 
 namespace ApiGovernance.Modules.Configuration.Contracts;
 
@@ -160,6 +161,11 @@ public sealed record CreateRequirementTemplateRequest : IValidatableObject
             yield return new ValidationResult("اسم القالب مطلوب (حرفان على الأقل).", [nameof(Name)]);
         }
 
+        if (EnglishTextValidation.ValidateOptionalEnglishName(NameEn, nameof(NameEn)) is { } tplEnErr)
+        {
+            yield return tplEnErr;
+        }
+
         if (Rules is null || Rules.Count == 0)
         {
             yield return new ValidationResult(
@@ -194,9 +200,16 @@ public sealed record UpdateRequirementTemplateRequest : IValidatableObject
             yield return new ValidationResult("اسم القالب لا يقل عن حرفين.", [nameof(Name)]);
         }
 
-        if (NameEn is not null && NameEn.Trim().Length < 2)
+        if (NameEn is not null)
         {
-            yield return new ValidationResult("الاسم الإنجليزي للقالب لا يقل عن حرفين.", [nameof(NameEn)]);
+            if (string.IsNullOrWhiteSpace(NameEn) || NameEn.Trim().Length < 2)
+            {
+                yield return new ValidationResult("الاسم الإنجليزي للقالب لا يقل عن حرفين.", [nameof(NameEn)]);
+            }
+            else if (EnglishTextValidation.ValidateOptionalEnglishName(NameEn, nameof(NameEn)) is { } tplUpdErr)
+            {
+                yield return tplUpdErr;
+            }
         }
 
         if (Rules is not null && Rules.Count == 0)
@@ -290,9 +303,16 @@ public sealed record ApprovalRouteStageInput : IValidatableObject
             yield return new ValidationResult("اسم المرحلة مطلوب (حرفان على الأقل).", [nameof(StageName)]);
         }
 
-        if (StageNameEn is not null && StageNameEn.Trim().Length < 2)
+        if (StageNameEn is not null)
         {
-            yield return new ValidationResult("الاسم الإنجليزي للمرحلة لا يقل عن حرفين.", [nameof(StageNameEn)]);
+            if (string.IsNullOrWhiteSpace(StageNameEn) || StageNameEn.Trim().Length < 2)
+            {
+                yield return new ValidationResult("الاسم الإنجليزي للمرحلة لا يقل عن حرفين.", [nameof(StageNameEn)]);
+            }
+            else if (EnglishTextValidation.ValidateOptionalEnglishName(StageNameEn, nameof(StageNameEn)) is { } stgEnErr)
+            {
+                yield return stgEnErr;
+            }
         }
 
         if (ResponsibleRoleId == Guid.Empty)
@@ -343,6 +363,11 @@ public sealed record CreateApprovalRouteRequest : IValidatableObject
             yield return new ValidationResult("اسم مسار الاعتماد مطلوب (حرفان على الأقل).", [nameof(Name)]);
         }
 
+        if (EnglishTextValidation.ValidateOptionalEnglishName(NameEn, nameof(NameEn)) is { } rteEnErr)
+        {
+            yield return rteEnErr;
+        }
+
         if (Stages is not null)
         {
             foreach (var nested in GovernanceValidationHelpers.ValidateItems(Stages, nameof(Stages)))
@@ -370,9 +395,16 @@ public sealed record UpdateApprovalRouteRequest : IValidatableObject
             yield return new ValidationResult("اسم المسار لا يقل عن حرفين.", [nameof(Name)]);
         }
 
-        if (NameEn is not null && NameEn.Trim().Length < 2)
+        if (NameEn is not null)
         {
-            yield return new ValidationResult("الاسم الإنجليزي للمسار لا يقل عن حرفين.", [nameof(NameEn)]);
+            if (string.IsNullOrWhiteSpace(NameEn) || NameEn.Trim().Length < 2)
+            {
+                yield return new ValidationResult("الاسم الإنجليزي للمسار لا يقل عن حرفين.", [nameof(NameEn)]);
+            }
+            else if (EnglishTextValidation.ValidateOptionalEnglishName(NameEn, nameof(NameEn)) is { } rteUpdErr)
+            {
+                yield return rteUpdErr;
+            }
         }
 
         if (Name is null && NameEn is null && IsActive is null)
@@ -448,6 +480,11 @@ public sealed record CreateChangeTypeRequest : IValidatableObject
             yield return new ValidationResult("اسم نوع التغيير مطلوب (حرفان على الأقل).", [nameof(Name)]);
         }
 
+        if (EnglishTextValidation.ValidateOptionalEnglishName(NameEn, nameof(NameEn)) is { } ctEnErr)
+        {
+            yield return ctEnErr;
+        }
+
         if (RouteId == Guid.Empty)
         {
             yield return new ValidationResult("مسار الاعتماد المرتبط مطلوب.", [nameof(RouteId)]);
@@ -474,9 +511,16 @@ public sealed record UpdateChangeTypeRequest : IValidatableObject
             yield return new ValidationResult("اسم نوع التغيير لا يقل عن حرفين.", [nameof(Name)]);
         }
 
-        if (NameEn is not null && NameEn.Trim().Length < 2)
+        if (NameEn is not null)
         {
-            yield return new ValidationResult("الاسم الإنجليزي لنوع التغيير لا يقل عن حرفين.", [nameof(NameEn)]);
+            if (string.IsNullOrWhiteSpace(NameEn) || NameEn.Trim().Length < 2)
+            {
+                yield return new ValidationResult("الاسم الإنجليزي لنوع التغيير لا يقل عن حرفين.", [nameof(NameEn)]);
+            }
+            else if (EnglishTextValidation.ValidateOptionalEnglishName(NameEn, nameof(NameEn)) is { } ctUpdErr)
+            {
+                yield return ctUpdErr;
+            }
         }
 
         if (RouteId is not null && RouteId.Value == Guid.Empty)
@@ -529,6 +573,11 @@ public sealed record CreateChangePolicyRequest : IValidatableObject
             yield return new ValidationResult("اسم سياسة التغيير مطلوب (حرفان على الأقل).", [nameof(Name)]);
         }
 
+        if (EnglishTextValidation.ValidateOptionalEnglishName(NameEn, nameof(NameEn)) is { } polEnErr)
+        {
+            yield return polEnErr;
+        }
+
         if (ChangeTypeIds is null || ChangeTypeIds.Count == 0)
         {
             yield return new ValidationResult(
@@ -557,9 +606,16 @@ public sealed record UpdateChangePolicyRequest : IValidatableObject
             yield return new ValidationResult("اسم سياسة التغيير لا يقل عن حرفين.", [nameof(Name)]);
         }
 
-        if (NameEn is not null && NameEn.Trim().Length < 2)
+        if (NameEn is not null)
         {
-            yield return new ValidationResult("الاسم الإنجليزي لسياسة التغيير لا يقل عن حرفين.", [nameof(NameEn)]);
+            if (string.IsNullOrWhiteSpace(NameEn) || NameEn.Trim().Length < 2)
+            {
+                yield return new ValidationResult("الاسم الإنجليزي لسياسة التغيير لا يقل عن حرفين.", [nameof(NameEn)]);
+            }
+            else if (EnglishTextValidation.ValidateOptionalEnglishName(NameEn, nameof(NameEn)) is { } polUpdErr)
+            {
+                yield return polUpdErr;
+            }
         }
 
         if (ChangeTypeIds is not null && ChangeTypeIds.Count == 0)

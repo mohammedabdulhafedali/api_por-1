@@ -75,17 +75,33 @@ export function FormField({ id, label, required = false, hint, error, children }
 export interface TextInputProps extends InputHTMLAttributes<HTMLInputElement> {
   hasError?: boolean;
   ltrCode?: boolean;
+  englishOnly?: boolean;
 }
 
+const ARABIC_INPUT_STRIP_REGEX = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/g;
+
 export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function TextInput(
-  { hasError = false, ltrCode = false, className = '', ...rest },
+  { hasError = false, ltrCode = false, englishOnly = false, className = '', onChange, dir, lang, ...rest },
   ref
 ) {
   return (
     <input
       ref={ref}
+      dir={englishOnly || ltrCode ? 'ltr' : dir}
+      lang={englishOnly ? 'en' : lang}
       aria-invalid={hasError || undefined}
-      className={`form-input ${hasError ? 'input-error' : ''} ${ltrCode ? 'ltr-code' : ''} ${className}`.trim()}
+      className={`form-input ${hasError ? 'input-error' : ''} ${ltrCode || englishOnly ? 'ltr-code' : ''} ${className}`.trim()}
+      onChange={
+        englishOnly && onChange
+          ? (e) => {
+              const cleaned = e.target.value.replace(ARABIC_INPUT_STRIP_REGEX, '');
+              if (cleaned !== e.target.value) {
+                e.target.value = cleaned;
+              }
+              onChange(e);
+            }
+          : onChange
+      }
       {...rest}
     />
   );

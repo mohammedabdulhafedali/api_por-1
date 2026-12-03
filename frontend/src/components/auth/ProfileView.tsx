@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ApiProblemError, AuthenticatedUser, updateOwnProfile } from '../../api/authApi';
+import { ApiProblemError, AuthenticatedUser, updateOwnProfile, validateEnglishName } from '../../api/authApi';
 import { AppLanguage, UI_STRINGS } from '../../constants/uiBaseline';
 import { CentralModalDialog, FormField, StandaloneFormPage, TextInput } from '../ui';
 
@@ -29,8 +29,8 @@ const COPY = {
     requiredEmail: 'يرجى إدخال البريد الإلكتروني.',
     errorTitle: 'تعذر تحديث البيانات',
     errorMsg: 'يرجى التحقق من الحقول المطلوبة ثم إعادة المحاولة.',
-    successTitle: 'تم تحديث بياناتك الشخصية',
-    successMsg: 'تم حفظ التعديلات بنجاح وتحديث سجل التدقيق.',
+    successTitle: 'تم التحديث بنجاح',
+    successMsg: 'تم حفظ تعديلات بياناتك الشخصية بنجاح.',
   },
   en: {
     badge: 'Personal Profile',
@@ -83,7 +83,8 @@ export function ProfileView({
   const handleSubmit = async () => {
     const nextErrors: Record<string, string> = {};
     if (fullName.trim().length < 2) nextErrors.fullName = copy.requiredFullName;
-    if (fullNameEn.trim().length < 2) nextErrors.fullNameEn = copy.requiredFullNameEn;
+    const enErr = validateEnglishName(fullNameEn, lang);
+    if (enErr) nextErrors.fullNameEn = enErr;
     if (username.trim().length < 2) nextErrors.username = copy.requiredUsername;
     if (!email.trim()) nextErrors.email = copy.requiredEmail;
 
@@ -180,6 +181,7 @@ export function ProfileView({
               ref={fullNameEnRef}
               id="profile-fullname-en"
               ltrCode
+              englishOnly
               placeholder="e.g. Mohammed Al-Maqtari"
               value={fullNameEn}
               hasError={Boolean(errors.fullNameEn)}
