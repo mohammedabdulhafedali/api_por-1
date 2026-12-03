@@ -412,8 +412,10 @@ export const RevisionFilePreviewModal: React.FC<RevisionFilePreviewPanelProps> =
 
   const handleDownload = async () => {
     try {
+      const isDocx = preview?.previewKind === 'DOCX' || file.originalName.toLowerCase().endsWith('.docx');
+      const downloadGoverned = isDocx && docxMode === 'governed';
       await downloadBinaryFileVerified(
-        getRevisionFileDownloadUrl(file.revisionId, file.id),
+        getRevisionFileDownloadUrl(file.revisionId, file.id, downloadGoverned),
         file.originalName,
         lang
       );

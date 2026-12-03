@@ -271,6 +271,7 @@ export function UsersManagementPage({
   const [formUsername, setFormUsername] = useState('');
   const [formEmail, setFormEmail] = useState('');
   const [formInitialPassword, setFormInitialPassword] = useState('');
+  const [showInitialPassword, setShowInitialPassword] = useState(false);
   const [availableRoles, setAvailableRoles] = useState<RoleDetails[]>([]);
   const [rolesLoading, setRolesLoading] = useState(false);
   const [rolesLoadError, setRolesLoadError] = useState<string | null>(null);
@@ -347,6 +348,7 @@ export function UsersManagementPage({
     setFormUsername('');
     setFormEmail('');
     setFormInitialPassword('');
+    setShowInitialPassword(false);
     setSelectedRoleIds([]);
     setRolesLoadError(null);
     setFieldErrors({});
@@ -950,19 +952,58 @@ export function UsersManagementPage({
                       label={lang === 'ar' ? 'كلمة المرور الأولية' : 'Initial Password'}
                       required
                       error={fieldErrors.initialPassword}
-                      hint={lang === 'ar' ? '15 خانة على الأقل تشمل حروفًا كبيرة وصغيرة وأرقامًا ورموزًا.' : 'Minimum 15 characters with upper, lower, digit, and symbol.'}
+                      hint={lang === 'ar' ? '8 خانات على الأقل تشمل حروفًا وأرقامًا ورموزًا (لا يُشترط حالة الأحرف).' : 'Minimum 8 characters with letters, digits, and symbols (case-insensitive).'}
                     >
-                      <TextInput
-                        id="user-initial-password-input"
-                        type="password"
-                        ltrCode
-                        value={formInitialPassword}
-                        hasError={Boolean(fieldErrors.initialPassword)}
-                        onChange={(e) => {
-                          setFormInitialPassword(e.target.value);
-                          setFieldErrors((prev) => ({ ...prev, initialPassword: '' }));
-                        }}
-                      />
+                      <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                        <TextInput
+                          id="user-initial-password-input"
+                          type={showInitialPassword ? 'text' : 'password'}
+                          ltrCode
+                          value={formInitialPassword}
+                          hasError={Boolean(fieldErrors.initialPassword)}
+                          style={{ paddingInlineEnd: '42px', width: '100%' }}
+                          onChange={(e) => {
+                            setFormInitialPassword(e.target.value);
+                            setFieldErrors((prev) => ({ ...prev, initialPassword: '' }));
+                          }}
+                        />
+                        <button
+                          type="button"
+                          aria-label={
+                            showInitialPassword
+                              ? lang === 'ar'
+                                ? 'إخفاء كلمة المرور'
+                                : 'Hide password'
+                              : lang === 'ar'
+                                ? 'إظهار كلمة المرور'
+                                : 'Show password'
+                          }
+                          title={
+                            showInitialPassword
+                              ? lang === 'ar'
+                                ? 'إخفاء كلمة المرور'
+                                : 'Hide password'
+                              : lang === 'ar'
+                                ? 'إظهار كلمة المرور'
+                                : 'Show password'
+                          }
+                          onClick={() => setShowInitialPassword((prev) => !prev)}
+                          style={{
+                            position: 'absolute',
+                            insetInlineEnd: '10px',
+                            background: 'transparent',
+                            border: 'none',
+                            padding: '4px',
+                            cursor: 'pointer',
+                            color: 'var(--text-muted, #94a3b8)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <ReferenceIcon name={showInitialPassword ? 'eye-off' : 'eye'} size={18} />
+                        </button>
+                      </div>
                     </FormField>
 
                     <FormField

@@ -314,7 +314,6 @@ export function PermissionsEditorPage({
     return {
       id: permission.id,
       checked: globalChecked(permission.id),
-      explicit: kind === 'users' && decision != null,
       source:
         kind === 'users'
           ? sourceLabel(
@@ -376,7 +375,6 @@ export function PermissionsEditorPage({
           {
             id,
             checked: decision === 'GRANT' || (decision == null && !!cell?.defaultAllowed),
-            explicit: decision != null,
             disabled: !row.canManage,
             source: sourceLabel(
               changes[id]
@@ -686,7 +684,6 @@ export function PermissionsEditorPage({
                   disabled={!canManageSystem || saving}
                   labels={tableLabels}
                   onChange={setSystemPermissionIds}
-                  onReset={kind === 'users' ? (id) => setDraft((previous) => ({ ...previous, [id]: null })) : undefined}
                 />
               </>
             )}

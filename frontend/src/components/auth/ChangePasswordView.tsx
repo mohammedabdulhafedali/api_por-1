@@ -20,10 +20,10 @@ const COPY = {
     cancelBtn: 'إلغاء',
     currentLabel: 'كلمة المرور الحالية',
     newLabel: 'كلمة المرور الجديدة',
-    newHint: '15 خانة على الأقل تشمل حروفًا كبيرة وصغيرة وأرقامًا ورموزًا.',
+    newHint: '8 خانات على الأقل تشمل حروفًا وأرقامًا ورموزًا (لا يُشترط حالة الأحرف).',
     confirmLabel: 'تأكيد كلمة المرور الجديدة',
     requiredCurrent: 'كلمة المرور الحالية مطلوبة.',
-    minLengthNew: 'يجب ألا تقل كلمة المرور الجديدة عن 15 حرفًا.',
+    minLengthNew: 'يجب ألا تقل كلمة المرور الجديدة عن 8 خانات.',
     mustDiffer: 'يجب أن تختلف كلمة المرور الجديدة عن كلمة المرور الحالية.',
     mismatch: 'كلمتا المرور الجديدتان غير متطابقتين.',
     errorTitle: 'تعذر تغيير كلمة المرور',
@@ -40,10 +40,10 @@ const COPY = {
     cancelBtn: 'Cancel',
     currentLabel: 'Current Password',
     newLabel: 'New Password',
-    newHint: 'Minimum 15 characters with upper, lower, digit, and symbol.',
+    newHint: 'Minimum 8 characters with letters, digits, and symbols (case-insensitive).',
     confirmLabel: 'Confirm New Password',
     requiredCurrent: 'Current password is required.',
-    minLengthNew: 'New password must be at least 15 characters.',
+    minLengthNew: 'New password must be at least 8 characters.',
     mustDiffer: 'New password must differ from current password.',
     mismatch: 'New passwords do not match.',
     errorTitle: 'Password Change Failed',
@@ -78,7 +78,7 @@ export function ChangePasswordView({
   const handleSubmit = async () => {
     const nextErrors: Record<string, string> = {};
     if (!currentPassword) nextErrors.currentPassword = copy.requiredCurrent;
-    if (newPassword.length < 15) nextErrors.newPassword = copy.minLengthNew;
+    if (newPassword.length < 8) nextErrors.newPassword = copy.minLengthNew;
     else if (newPassword === currentPassword) nextErrors.newPassword = copy.mustDiffer;
     if (newPassword !== confirmPassword) nextErrors.confirmPassword = copy.mismatch;
 

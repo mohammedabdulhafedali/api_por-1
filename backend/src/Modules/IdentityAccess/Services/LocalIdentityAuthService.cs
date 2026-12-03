@@ -478,7 +478,7 @@ public sealed class LocalIdentityAuthService(
             {
                 ["newPassword"] = messages
             },
-            messageAr: "كلمة المرور الجديدة لا تستوفي سياسة الأمان المعتمدة (15 حرفًا على الأقل مع أحرف كبيرة وصغيرة وأرقام ورموز).",
-            messageEn: "New password does not meet the configured complexity policy (min 15 chars with upper, lower, digit, and symbol).");
+            messageAr: "كلمة المرور الجديدة لا تستوفي سياسة الأمان المعتمدة (8 خانات على الأقل تشمل حروفًا وأرقامًا ورموزًا).",
+            messageEn: "New password does not meet the configured complexity policy (min 8 chars with letters, digits, and symbols).");
     }
 }

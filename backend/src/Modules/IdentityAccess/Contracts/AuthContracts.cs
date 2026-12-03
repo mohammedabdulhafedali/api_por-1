@@ -80,7 +80,7 @@ public sealed record ChangePasswordRequest : IValidatableObject
     public string CurrentPassword { get; init; } = string.Empty;
 
     [Required(ErrorMessage = "كلمة المرور الجديدة مطلوبة / New password is required.")]
-    [MinLength(15, ErrorMessage = "يجب ألا تقل كلمة المرور الجديدة عن 15 حرفًا / New password must be at least 15 characters.")]
+    [MinLength(8, ErrorMessage = "يجب ألا تقل كلمة المرور الجديدة عن 8 أحرف / New password must be at least 8 characters.")]
     [MaxLength(256)]
     public string NewPassword { get; init; } = string.Empty;
 
@@ -108,7 +108,7 @@ public sealed record CompletePasswordResetRequest
     public string Token { get; init; } = string.Empty;
 
     [Required(ErrorMessage = "كلمة المرور الجديدة مطلوبة / New password is required.")]
-    [MinLength(15, ErrorMessage = "يجب ألا تقل كلمة المرور الجديدة عن 15 حرفًا / New password must be at least 15 characters.")]
+    [MinLength(8, ErrorMessage = "يجب ألا تقل كلمة المرور الجديدة عن 8 أحرف / New password must be at least 8 characters.")]
     [MaxLength(256)]
     public string NewPassword { get; init; } = string.Empty;
 }
