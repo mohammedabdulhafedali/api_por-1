@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ApiProblemError, BlockingDependencyGroup, pickLocalized } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup, pickLocalized, validateEnglishName } from '../../api/authApi';
 import {
   ApprovalRouteItem,
   ApprovalRouteRoleOption,
@@ -390,9 +390,10 @@ export function ApprovalRoutesPage({
       const row = stageRows[i];
       const name = row.stageName.trim();
       const nameEn = row.stageNameEn.trim();
+      const stageEnErr = validateEnglishName(row.stageNameEn, lang);
       const key = name.toLowerCase();
-      if (name.length < 2 || nameEn.length < 2 || !row.responsibleRoleId || seenNames.has(key)) {
-        setStagesError(c.validationStages);
+      if (name.length < 2 || Boolean(stageEnErr) || !row.responsibleRoleId || seenNames.has(key)) {
+        setStagesError(stageEnErr ?? c.validationStages);
         return null;
       }
       seenNames.add(key);
@@ -419,8 +420,9 @@ export function ApprovalRoutesPage({
         setRouteNameError(c.validationRouteName);
         hasErr = true;
       }
-      if (trimmedNameEn.length < 2) {
-        setRouteNameEnError(c.validationRouteNameEn);
+      const routeEnErr = validateEnglishName(routeNameEn, lang);
+      if (routeEnErr) {
+        setRouteNameEnError(routeEnErr);
         hasErr = true;
       }
       if (hasErr) return;
@@ -681,6 +683,7 @@ export function ApprovalRoutesPage({
                 <TextInput
                   id="approval-route-name-en"
                   ltrCode
+                  englishOnly
                   placeholder="e.g. Standard Technical Approval Route"
                   value={routeNameEn}
                   hasError={Boolean(routeNameEnError)}
@@ -746,6 +749,7 @@ export function ApprovalRoutesPage({
                         <TextInput
                           id={`stage-name-en-${idx}`}
                           ltrCode
+                          englishOnly
                           value={row.stageNameEn}
                           placeholder={c.stageNameEnPlaceholder}
                           aria-label={c.stageNameEnPlaceholder}

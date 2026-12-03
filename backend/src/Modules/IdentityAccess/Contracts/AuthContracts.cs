@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using ApiGovernance.Shared.Contracts;
 using ApiGovernance.Shared.Security;
 
 namespace ApiGovernance.Modules.IdentityAccess.Contracts;
@@ -139,6 +140,11 @@ public sealed record UpdateOwnProfileRequest : IValidatableObject
             yield return new ValidationResult(
                 "الاسم الكامل مطلوب (حرفان على الأقل) / Full name must be at least 2 characters.",
                 [nameof(FullName)]);
+        }
+
+        if (EnglishTextValidation.ValidateOptionalEnglishName(FullNameEn, nameof(FullNameEn)) is { } enErr)
+        {
+            yield return enErr;
         }
 
         if (string.IsNullOrWhiteSpace(Username) || Username.Trim().Length < 2)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiProblemError, BlockingDependencyGroup, pickLocalized } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup, pickLocalized, validateEnglishName } from '../../api/authApi';
 import {
   FileTypeCatalogEntry,
   FileTypeItem,
@@ -97,10 +97,10 @@ const COPY = {
     requiredSizeError: 'يرجى إدخال حجم صحيح بالميجابايت (1 إلى 100 MB).',
     validationTitle: 'تعذر الحفظ',
     validationMsg: 'يرجى مراجعة الحقول المطلوبة.',
-    createSuccessTitle: 'تم تعريف نوع الملف بنجاح',
-    createSuccessMsg: 'تم حفظ نوع الملف وامتداداته المعتمدة في قاعدة البيانات وتسجيله في سجل التدقيق.',
-    editSuccessTitle: 'تم تحديث نوع الملف',
-    editSuccessMsg: 'تم حفظ التعديلات وتسجيلها في سجل التدقيق.',
+    createSuccessTitle: 'تمت الإضافة بنجاح',
+    createSuccessMsg: 'تمت إضافة نوع الملف بنجاح.',
+    editSuccessTitle: 'تم التحديث بنجاح',
+    editSuccessMsg: 'تم حفظ تعديلات نوع الملف بنجاح.',
     toggleTitle: 'تأكيد تغيير الحالة',
     deactivateMsg: 'سيتم التحقق من عدم ارتباط نوع الملف بقالب متطلبات فعّال قبل التعطيل. هل تؤكد؟',
     activateMsg: 'هل تريد إعادة تفعيل هذا النوع؟',
@@ -288,8 +288,9 @@ export function FileTypesManagementPage({ lang, permissions, onSessionExpired }:
     const errs: Record<string, string> = {};
     if (mode === 'create' && !formCatalogCode) errs.catalogCode = copy.requiredCatalogError;
     if (formDisplayName.trim().length < 2) errs.displayName = copy.requiredNameError;
-    if (formDisplayNameEn.trim().length < 2) {
-      errs.displayNameEn = lang === 'ar' ? 'يرجى إدخال الاسم الظاهر بالإنجليزية (حرفان على الأقل).' : 'English display name is required (at least 2 characters).';
+    const enErr = validateEnglishName(formDisplayNameEn, lang);
+    if (enErr) {
+      errs.displayNameEn = enErr;
     }
     const sizeNum = Number(formMaxSizeMb);
     if (!Number.isFinite(sizeNum) || sizeNum < 1 || sizeNum > 100) errs.maxSizeMb = copy.requiredSizeError;
@@ -594,6 +595,8 @@ export function FileTypesManagementPage({ lang, permissions, onSessionExpired }:
               <TextInput
                 id="filetype-name-en-input"
                 ltrCode
+                englishOnly
+                placeholder="e.g. OpenAPI / Swagger 3.x"
                 value={formDisplayNameEn}
                 hasError={Boolean(fieldErrors.displayNameEn)}
                 onChange={(e) => {

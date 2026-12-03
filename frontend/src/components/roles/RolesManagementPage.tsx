@@ -1,6 +1,6 @@
 import { PermissionsEditorPage } from '../permissions/PermissionsEditorPage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiProblemError, BlockingDependencyGroup, pickLocalized } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup, pickLocalized, validateEnglishName } from '../../api/authApi';
 import {
   RoleDetails,
   createRole,
@@ -91,15 +91,14 @@ const COPY = {
     requiredNameError: 'يرجى إدخال اسم الدور (حرفان على الأقل).',
     validationTitle: 'تعذر حفظ الدور',
     validationMessage: 'يرجى مراجعة الحقول المطلوبة ثم إعادة المحاولة.',
-    createSuccessTitle: 'تم إنشاء الدور بنجاح',
-    createSuccessMsg: 'تم إنشاء الدور الجديد بدون صلاحيات افتراضية وتسجيله في سجل التدقيق.',
-    editSuccessTitle: 'تم تحديث الدور بنجاح',
-    editSuccessMsg: 'تم حفظ تعديلات الدور في قاعدة البيانات وتسجيلها في سجل التدقيق.',
-    matrixConfirmTitle: 'تأكيد حفظ مصفوفة صلاحيات الدور',
-    matrixConfirmMsg:
-      'سيتم تحديث صلاحيات الدور في قاعدة البيانات وتسجيل العملية في سجل التدقيق (ولا يُحذف أي رمز من قاموس النظام). هل تؤكد الحفظ؟',
-    matrixSuccessTitle: 'تم حفظ مصفوفة الدور بنجاح',
-    matrixSuccessMsg: 'تم تحديث صلاحيات الدور في قاعدة البيانات وتسجيلها في سجل التدقيق.',
+    createSuccessTitle: 'تمت الإضافة بنجاح',
+    createSuccessMsg: 'تمت إضافة الدور الجديد بنجاح.',
+    editSuccessTitle: 'تم التحديث بنجاح',
+    editSuccessMsg: 'تم حفظ تعديلات الدور بنجاح.',
+    matrixConfirmTitle: 'تأكيد حفظ الصلاحيات',
+    matrixConfirmMsg: 'هل أنت متأكد من حفظ صلاحيات الدور؟',
+    matrixSuccessTitle: 'تم التحديث بنجاح',
+    matrixSuccessMsg: 'تم حفظ صلاحيات الدور بنجاح.',
     matrixReadOnlyHint: 'وضع القراءة فقط: يلزم توفر permissions.manage لحفظ تعديلات المصفوفة.',
     matrixSelectedBadge: 'الصلاحيات المحددة للدور:',
     matrixLoadingText: 'جارٍ تحميل قاموس الصلاحيات ومصفوفة الدور...',
@@ -286,8 +285,9 @@ export function RolesManagementPage({
       setNameError(copy.requiredNameError);
       invalid = true;
     }
-    if (formNameEn.trim().length < 2) {
-      setNameEnError(lang === 'ar' ? 'يرجى إدخال اسم الدور بالإنجليزية (حرفان على الأقل).' : 'English role name is required (at least 2 characters).');
+    const enErr = validateEnglishName(formNameEn, lang);
+    if (enErr) {
+      setNameEnError(enErr);
       invalid = true;
     }
     if (invalid) {
@@ -573,6 +573,8 @@ export function RolesManagementPage({
               <TextInput
                 id="role-name-en-input"
                 ltrCode
+                englishOnly
+                placeholder="e.g. API Developer"
                 value={formNameEn}
                 hasError={Boolean(nameEnError)}
                 onChange={(e) => {

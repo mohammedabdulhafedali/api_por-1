@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiProblemError, BlockingDependencyGroup, pickLocalized } from '../../api/authApi';
+import { ApiProblemError, BlockingDependencyGroup, pickLocalized, validateEnglishName } from '../../api/authApi';
 import { RoleDetails, listRoles, replaceUserRoles } from '../../api/rolesApi';
 import {
   UserSummary,
@@ -108,17 +108,17 @@ const COPY = {
     assignRolesLoadingLabel: 'جارٍ تحميل الأدوار النشطة...',
     assignRolesEmptyLabel: 'لا توجد أدوار نشطة متاحة حاليًا.',
     assignRolesPermsHint: 'صلاحيات ممنوحة',
-    assignRolesSuccessTitle: 'تم تحديث الأدوار المسندة',
-    assignRolesSuccessMsg: 'تم استبدال الأدوار المسندة للمستخدم ذريًا وتسجيل التغيير في سجل التدقيق.',
+    assignRolesSuccessTitle: 'تم التحديث بنجاح',
+    assignRolesSuccessMsg: 'تم تحديث أدوار المستخدم بنجاح.',
     requiredNameError: 'يرجى إدخال الاسم الكامل (حرفان على الأقل).',
     requiredUsernameError: 'يرجى إدخال اسم المستخدم (حرفان على الأقل).',
     requiredEmailError: 'يرجى إدخال البريد الإلكتروني.',
     validationTitle: 'تعذر حفظ بيانات المستخدم',
     validationMessage: 'يرجى مراجعة الحقول المطلوبة ثم إعادة المحاولة.',
-    createSuccessTitle: 'تم إنشاء حساب المستخدم',
-    createSuccessMsg: 'تم حفظ حساب المستخدم الجديد وتسجيل العملية في سجل التدقيق الإلحاقي.',
-    editSuccessTitle: 'تم تحديث بيانات المستخدم',
-    editSuccessMsg: 'تم حفظ التعديلات بنجاح وتحديث سجل التدقيق.',
+    createSuccessTitle: 'تمت الإضافة بنجاح',
+    createSuccessMsg: 'تمت إضافة حساب المستخدم بنجاح.',
+    editSuccessTitle: 'تم التحديث بنجاح',
+    editSuccessMsg: 'تم حفظ تعديلات المستخدم بنجاح.',
     deactivateConfirmTitle: 'تأكيد تعطيل الحساب',
     deactivateConfirmMsg:
       'سيؤدي تعطيل هذا الحساب إلى إبطال جميع جلساته النشطة فورًا ومنعه من الدخول. هل تؤكد المتابعة؟',
@@ -384,9 +384,8 @@ export function UsersManagementPage({
   const handleSaveCreate = async () => {
     const errs: Record<string, string> = {};
     if (formFullName.trim().length < 2) errs.fullName = copy.requiredNameError;
-    if (formFullNameEn.trim().length < 2) {
-      errs.fullNameEn = lang === 'ar' ? 'يرجى إدخال الاسم الكامل بالإنجليزية (حرفان على الأقل).' : 'English full name is required (at least 2 characters).';
-    }
+    const enErr = validateEnglishName(formFullNameEn, lang);
+    if (enErr) errs.fullNameEn = enErr;
     if (formUsername.trim().length < 2) errs.username = copy.requiredUsernameError;
     if (!formEmail.trim()) errs.email = copy.requiredEmailError;
     if (!formInitialPassword.trim()) {
@@ -443,9 +442,8 @@ export function UsersManagementPage({
     if (!editingUser) return;
     const errs: Record<string, string> = {};
     if (formFullName.trim().length < 2) errs.fullName = copy.requiredNameError;
-    if (formFullNameEn.trim().length < 2) {
-      errs.fullNameEn = lang === 'ar' ? 'يرجى إدخال الاسم الكامل بالإنجليزية (حرفان على الأقل).' : 'English full name is required (at least 2 characters).';
-    }
+    const enErr = validateEnglishName(formFullNameEn, lang);
+    if (enErr) errs.fullNameEn = enErr;
     if (formUsername.trim().length < 2) errs.username = copy.requiredUsernameError;
 
     if (Object.keys(errs).length > 0) {
@@ -915,6 +913,8 @@ export function UsersManagementPage({
                   <TextInput
                     id="user-fullname-en-input"
                     ltrCode
+                    englishOnly
+                    placeholder="e.g. Salem Al-Harbi"
                     value={formFullNameEn}
                     hasError={Boolean(fieldErrors.fullNameEn)}
                     onChange={(e) => {

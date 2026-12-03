@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using ApiGovernance.Shared.Contracts;
 
 namespace ApiGovernance.Modules.IdentityAccess.Contracts;
 
@@ -76,6 +77,11 @@ public sealed record CreateUserRequest : IValidatableObject
                 [nameof(FullName)]);
         }
 
+        if (EnglishTextValidation.ValidateOptionalEnglishName(FullNameEn, nameof(FullNameEn)) is { } createEnErr)
+        {
+            yield return createEnErr;
+        }
+
         if (Username is not null && Username.Trim().Length < 2)
         {
             yield return new ValidationResult(
@@ -118,11 +124,18 @@ public sealed record UpdateUserRequest : IValidatableObject
                 [nameof(FullName)]);
         }
 
-        if (FullNameEn is not null && FullNameEn.Trim().Length < 2)
+        if (FullNameEn is not null)
         {
-            yield return new ValidationResult(
-                "يجب ألا يقل الاسم الإنجليزي عن حرفين / English full name must be at least 2 characters.",
-                [nameof(FullNameEn)]);
+            if (string.IsNullOrWhiteSpace(FullNameEn) || FullNameEn.Trim().Length < 2)
+            {
+                yield return new ValidationResult(
+                    "يجب ألا يقل الاسم الإنجليزي عن حرفين / English full name must be at least 2 characters.",
+                    [nameof(FullNameEn)]);
+            }
+            else if (EnglishTextValidation.ValidateOptionalEnglishName(FullNameEn, nameof(FullNameEn)) is { } updateEnErr)
+            {
+                yield return updateEnErr;
+            }
         }
 
         if (Username is not null && Username.Trim().Length < 2)

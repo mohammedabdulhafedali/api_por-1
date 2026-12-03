@@ -20,6 +20,34 @@ export interface AuthenticatedUser {
   traceId?: string;
 }
 
+const ARABIC_CHARS_REGEX = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/g;
+const LATIN_LETTER_REGEX = /[A-Za-z]/;
+
+export function stripArabicChars(value: string): string {
+  return value.replace(ARABIC_CHARS_REGEX, '');
+}
+
+export function validateEnglishName(value: string, lang: AppLanguage): string | undefined {
+  if (ARABIC_CHARS_REGEX.test(value)) {
+    ARABIC_CHARS_REGEX.lastIndex = 0;
+    return lang === 'ar'
+      ? 'هذا الحقل مخصص للغة الإنجليزية فقط ولا يقبل الحروف العربية.'
+      : 'This field accepts English characters only (Arabic characters are not allowed).';
+  }
+  const trimmed = value.trim();
+  if (trimmed.length < 2) {
+    return lang === 'ar'
+      ? 'يرجى إدخال الاسم بالإنجليزية (حرفان على الأقل).'
+      : 'English name is required (at least 2 characters).';
+  }
+  if (!LATIN_LETTER_REGEX.test(trimmed)) {
+    return lang === 'ar'
+      ? 'يجب أن يحتوي الاسم الإنجليزي على حروف إنجليزية (A-Z).'
+      : 'English name must contain English letters (A-Z).';
+  }
+  return undefined;
+}
+
 export function pickLocalized(
   lang: AppLanguage,
   ar?: string | null,

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using ApiGovernance.Shared.Contracts;
 
 namespace ApiGovernance.Modules.MasterData.Contracts;
 
@@ -46,6 +47,11 @@ public sealed record CreateCompanySystemRequest : IValidatableObject
                 "اسم النظام مطلوب (حرفان على الأقل) / Company system name must be at least 2 characters.",
                 [nameof(Name)]);
         }
+
+        if (EnglishTextValidation.ValidateOptionalEnglishName(NameEn, nameof(NameEn)) is { } enErr)
+        {
+            yield return enErr;
+        }
     }
 }
 
@@ -73,11 +79,18 @@ public sealed record UpdateCompanySystemRequest : IValidatableObject
                 [nameof(Name)]);
         }
 
-        if (NameEn is not null && NameEn.Trim().Length < 2)
+        if (NameEn is not null)
         {
-            yield return new ValidationResult(
-                "يجب ألا يقل الاسم الإنجليزي عن حرفين / English name must be at least 2 characters.",
-                [nameof(NameEn)]);
+            if (string.IsNullOrWhiteSpace(NameEn) || NameEn.Trim().Length < 2)
+            {
+                yield return new ValidationResult(
+                    "يجب ألا يقل الاسم الإنجليزي عن حرفين / English name must be at least 2 characters.",
+                    [nameof(NameEn)]);
+            }
+            else if (EnglishTextValidation.ValidateOptionalEnglishName(NameEn, nameof(NameEn)) is { } enErr)
+            {
+                yield return enErr;
+            }
         }
 
         if (Name is null && NameEn is null && Description is null && !ClearDescription && IsActive is null)
@@ -145,6 +158,11 @@ public sealed record CreateExternalProviderRequest : IValidatableObject
                 "اسم المزود الخارجي مطلوب (حرفان على الأقل) / External provider name must be at least 2 characters.",
                 [nameof(Name)]);
         }
+
+        if (EnglishTextValidation.ValidateOptionalEnglishName(NameEn, nameof(NameEn)) is { } extEnErr)
+        {
+            yield return extEnErr;
+        }
     }
 }
 
@@ -172,11 +190,18 @@ public sealed record UpdateExternalProviderRequest : IValidatableObject
                 [nameof(Name)]);
         }
 
-        if (NameEn is not null && NameEn.Trim().Length < 2)
+        if (NameEn is not null)
         {
-            yield return new ValidationResult(
-                "يجب ألا يقل الاسم الإنجليزي عن حرفين / English name must be at least 2 characters.",
-                [nameof(NameEn)]);
+            if (string.IsNullOrWhiteSpace(NameEn) || NameEn.Trim().Length < 2)
+            {
+                yield return new ValidationResult(
+                    "يجب ألا يقل الاسم الإنجليزي عن حرفين / English name must be at least 2 characters.",
+                    [nameof(NameEn)]);
+            }
+            else if (EnglishTextValidation.ValidateOptionalEnglishName(NameEn, nameof(NameEn)) is { } enErr)
+            {
+                yield return enErr;
+            }
         }
 
         if (Name is null && NameEn is null && Description is null && !ClearDescription && IsActive is null)
@@ -217,6 +242,11 @@ public sealed record CreateConsumerCategoryRequest : IValidatableObject
                 "اسم التصنيف مطلوب (حرفان على الأقل) / Category name must be at least 2 characters.",
                 [nameof(Name)]);
         }
+
+        if (EnglishTextValidation.ValidateOptionalEnglishName(NameEn, nameof(NameEn)) is { } catEnErr)
+        {
+            yield return catEnErr;
+        }
     }
 }
 
@@ -239,11 +269,18 @@ public sealed record UpdateConsumerCategoryRequest : IValidatableObject
                 [nameof(Name)]);
         }
 
-        if (NameEn is not null && NameEn.Trim().Length < 2)
+        if (NameEn is not null)
         {
-            yield return new ValidationResult(
-                "يجب ألا يقل الاسم الإنجليزي عن حرفين / English name must be at least 2 characters.",
-                [nameof(NameEn)]);
+            if (string.IsNullOrWhiteSpace(NameEn) || NameEn.Trim().Length < 2)
+            {
+                yield return new ValidationResult(
+                    "يجب ألا يقل الاسم الإنجليزي عن حرفين / English name must be at least 2 characters.",
+                    [nameof(NameEn)]);
+            }
+            else if (EnglishTextValidation.ValidateOptionalEnglishName(NameEn, nameof(NameEn)) is { } enErr)
+            {
+                yield return enErr;
+            }
         }
 
         if (Name is null && NameEn is null && IsActive is null)
@@ -296,6 +333,11 @@ public sealed record CreateConsumerRequest : IValidatableObject
                 "اسم الجهة المستهلكة مطلوب (حرفان على الأقل) / Consumer name must be at least 2 characters.",
                 [nameof(Name)]);
         }
+
+        if (EnglishTextValidation.ValidateOptionalEnglishName(NameEn, nameof(NameEn)) is { } consEnErr)
+        {
+            yield return consEnErr;
+        }
     }
 }
 
@@ -320,11 +362,18 @@ public sealed record UpdateConsumerRequest : IValidatableObject
                 [nameof(Name)]);
         }
 
-        if (NameEn is not null && NameEn.Trim().Length < 2)
+        if (NameEn is not null)
         {
-            yield return new ValidationResult(
-                "يجب ألا يقل الاسم الإنجليزي عن حرفين / English consumer name must be at least 2 characters.",
-                [nameof(NameEn)]);
+            if (string.IsNullOrWhiteSpace(NameEn) || NameEn.Trim().Length < 2)
+            {
+                yield return new ValidationResult(
+                    "يجب ألا يقل الاسم الإنجليزي عن حرفين / English consumer name must be at least 2 characters.",
+                    [nameof(NameEn)]);
+            }
+            else if (EnglishTextValidation.ValidateOptionalEnglishName(NameEn, nameof(NameEn)) is { } consUpdErr)
+            {
+                yield return consUpdErr;
+            }
         }
 
         if (CategoryId is not null && CategoryId == Guid.Empty)
@@ -376,6 +425,11 @@ public sealed record CreateApiGroupRequest : IValidatableObject
                 "اسم مجموعة API مطلوب (حرفان على الأقل) / API group name must be at least 2 characters.",
                 [nameof(Name)]);
         }
+
+        if (EnglishTextValidation.ValidateOptionalEnglishName(NameEn, nameof(NameEn)) is { } grpEnErr)
+        {
+            yield return grpEnErr;
+        }
     }
 }
 
@@ -403,11 +457,18 @@ public sealed record UpdateApiGroupRequest : IValidatableObject
                 [nameof(Name)]);
         }
 
-        if (NameEn is not null && NameEn.Trim().Length < 2)
+        if (NameEn is not null)
         {
-            yield return new ValidationResult(
-                "يجب ألا يقل الاسم الإنجليزي عن حرفين / English API group name must be at least 2 characters.",
-                [nameof(NameEn)]);
+            if (string.IsNullOrWhiteSpace(NameEn) || NameEn.Trim().Length < 2)
+            {
+                yield return new ValidationResult(
+                    "يجب ألا يقل الاسم الإنجليزي عن حرفين / English API group name must be at least 2 characters.",
+                    [nameof(NameEn)]);
+            }
+            else if (EnglishTextValidation.ValidateOptionalEnglishName(NameEn, nameof(NameEn)) is { } grpUpdErr)
+            {
+                yield return grpUpdErr;
+            }
         }
 
         if (Name is null && NameEn is null && Description is null && !ClearDescription && IsActive is null)
