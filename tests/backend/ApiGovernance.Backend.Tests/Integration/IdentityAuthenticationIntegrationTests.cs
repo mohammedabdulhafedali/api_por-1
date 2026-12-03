@@ -397,13 +397,13 @@ public sealed class IdentityAuthenticationIntegrationTests
 
                 var authedCsrf = await FetchCsrfHeaderTokenAsync(changeClient);
 
-                // Password policy enforcement: 14-char strong password MUST be rejected (minimum is 15 chars!)
+                // Password policy enforcement: 7-char password MUST be rejected (minimum is 8 chars!)
                 using (var shortPassReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/password/change")
                 {
                     Content = JsonContent.Create(new
                     {
                         currentPassword = activatedPass,
-                        newPassword = "Short14P@ss!99" // exactly 14 chars
+                        newPassword = "Sh0rt!7" // exactly 7 chars
                     })
                 })
                 {

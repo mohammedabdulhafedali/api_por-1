@@ -439,8 +439,9 @@ export async function getWordDerivativeReport(
   return ensureOk<WordDerivativeRecordItem>(res, lang);
 }
 
-export function getRevisionFileDownloadUrl(revisionId: string, fileId: string): string {
-  return `/api/v1/revisions/${revisionId}/files/${fileId}/download`;
+export function getRevisionFileDownloadUrl(revisionId: string, fileId: string, governed = false): string {
+  const qs = governed ? '?governed=true' : '';
+  return `/api/v1/revisions/${revisionId}/files/${fileId}/download${qs}`;
 }
 
 export interface FilePreviewTableDto {

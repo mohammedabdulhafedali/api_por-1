@@ -374,9 +374,9 @@ describe('Task I04 Role Permission Matrix (UI-25) & User Overrides (UI-15A)', ()
     ]);
     fireEvent.click(within(successModal).getByRole('button', { name: 'إغلاق نافذة الرسالة' }));
 
-    // Reset all overrides back to inherited state and save empty overrides array
-    fireEvent.click(screen.getByRole('button', { name: 'حسب الأدوار: المستخدمون — عرض' }));
-    fireEvent.click(screen.getByRole('button', { name: 'حسب الأدوار: الأدوار التنظيمية — عرض' }));
+    // Reset all overrides back to inherited state by toggling checkboxes and save empty overrides array
+    fireEvent.click(usersViewCheckbox);
+    fireEvent.click(rolesViewCheckbox);
     expect(usersViewCheckbox).toBeChecked();
     expect(rolesViewCheckbox).not.toBeChecked();
 

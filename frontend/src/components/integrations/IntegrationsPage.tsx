@@ -4421,6 +4421,8 @@ export function IntegrationsPage({
                                 <th>{lang === 'ar' ? 'تاريخ الإنشاء' : 'Created Date'}</th>
                                 <th>{lang === 'ar' ? 'نسخ التوثيق' : 'Revisions'}</th>
                                 <th>{lang === 'ar' ? 'الحالة' : 'Status'}</th>
+                                <th>{lang === 'ar' ? 'النشر' : 'Publishing'}</th>
+                                <th>{lang === 'ar' ? 'النشط للمستهلك' : 'Active Consumer'}</th>
                                 <th>{c.colActions}</th>
                               </tr>
                             </thead>
@@ -4484,32 +4486,9 @@ export function IntegrationsPage({
                                           <StatusBadge variant="danger">
                                             {lang === 'ar' ? 'مؤرشف' : 'Archived'}
                                           </StatusBadge>
-                                        ) : isPublished ? (
-                                          <>
-                                            <StatusBadge variant="success">
-                                              {lang === 'ar' ? 'منشور' : 'Published'}
-                                            </StatusBadge>
-                                            {isActiveConsumerVer && (
-                                              <StatusBadge variant="info">
-                                                {lang === 'ar'
-                                                  ? 'الإصدار النشط للمستهلك'
-                                                  : 'Active Consumer Version'}
-                                              </StatusBadge>
-                                            )}
-                                          </>
-                                        ) : isWithdrawn ? (
-                                          <StatusBadge variant="warning">
-                                            {lang === 'ar' ? 'متوقف النشر' : 'Publication Withdrawn'}
-                                          </StatusBadge>
                                         ) : hasApproved ? (
                                           <StatusBadge variant="success">
-                                            {canViewPublicationsGlobal && publicationsData
-                                              ? lang === 'ar'
-                                                ? 'معتمد (غير منشور)'
-                                                : 'Approved (Not Published)'
-                                              : lang === 'ar'
-                                                ? 'معتمد'
-                                                : 'Approved'}
+                                            {lang === 'ar' ? 'معتمد' : 'Approved'}
                                           </StatusBadge>
                                         ) : ver.revisionsCount === 0 ? (
                                           <StatusBadge variant="neutral">
@@ -4533,6 +4512,32 @@ export function IntegrationsPage({
                                           </StatusBadge>
                                         )}
                                       </div>
+                                    </td>
+                                    <td>
+                                      {isPublished ? (
+                                        <StatusBadge variant="success">
+                                          {lang === 'ar' ? 'منشور' : 'Published'}
+                                        </StatusBadge>
+                                      ) : isWithdrawn ? (
+                                        <StatusBadge variant="warning">
+                                          {lang === 'ar' ? 'متوقف النشر' : 'Withdrawn'}
+                                        </StatusBadge>
+                                      ) : (
+                                        <StatusBadge variant="neutral">
+                                          {lang === 'ar' ? 'غير منشور' : 'Not Published'}
+                                        </StatusBadge>
+                                      )}
+                                    </td>
+                                    <td>
+                                      {isActiveConsumerVer ? (
+                                        <StatusBadge variant="info">
+                                          {lang === 'ar' ? 'نشط' : 'Active'}
+                                        </StatusBadge>
+                                      ) : (
+                                        <StatusBadge variant="neutral">
+                                          {lang === 'ar' ? 'غير نشط' : 'Inactive'}
+                                        </StatusBadge>
+                                      )}
                                     </td>
                                     <td>
                                       <div className="button-row">
@@ -4563,7 +4568,7 @@ export function IntegrationsPage({
                                   </tr>
                                   {expandedVersionId === ver.id && (
                                     <tr key={`${ver.id}-revs`}>
-                                      <td colSpan={5} style={{ padding: '12px 16px', background: 'rgba(15, 23, 42, 0.35)' }}>
+                                      <td colSpan={7} style={{ padding: '12px 16px', background: 'rgba(15, 23, 42, 0.35)' }}>
                                         {expandedRevisionsLoading ? (
                                           <LoadingState title={commonStrings.tableLoadingTitle} />
                                         ) : expandedVersionRevisions.length === 0 ? (

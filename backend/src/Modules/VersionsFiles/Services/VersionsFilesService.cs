@@ -108,6 +108,7 @@ public interface IVersionsFilesService
         ClaimsPrincipal actorPrincipal,
         Guid revisionId,
         Guid revisionFileId,
+        bool applyGovernance = false,
         CancellationToken cancellationToken = default);
 
     Task<(byte[] ZipBytes, string FileName)> DownloadRevisionPackageZipAsync(
@@ -2364,6 +2365,7 @@ public sealed class VersionsFilesService(
         ClaimsPrincipal actorPrincipal,
         Guid revisionId,
         Guid revisionFileId,
+        bool applyGovernance = false,
         CancellationToken cancellationToken = default)
     {
         var (access, integration, _, _) = await ResolveAuthorizedRevisionAsync(
@@ -2431,16 +2433,37 @@ public sealed class VersionsFilesService(
             throw;
         }
 
+        Stream resultStream = stream;
+        var resultSha256 = fileObject.Sha256;
+        if (applyGovernance && revFile.OriginalName.EndsWith(".docx", StringComparison.OrdinalIgnoreCase))
+        {
+            var certificate = await governanceCertificateService.GetCertificateAsync(
+                actorPrincipal,
+                revisionId,
+                cancellationToken);
+
+            await using (stream)
+            {
+                var mergedBytes = governanceCertificateDocxGenerator.MergeIntoExistingDocx(
+                    stream,
+                    certificate,
+                    isArabic: false);
+                resultStream = new MemoryStream(mergedBytes);
+                sizeBytes = mergedBytes.LongLength;
+                resultSha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(mergedBytes));
+            }
+        }
+
         await serverAuthorization.WriteAuditEventAsync(
             access.Actor.Id,
             "FILE_DOWNLOADED",
             "REVISION_FILE",
             revFile.Id,
             "SUCCESS",
-            new { integrationId = integration.Id, revisionId, objectId = fileObject.Id, revFile.OriginalName, fileObject.Sha256, sizeBytes },
+            new { integrationId = integration.Id, revisionId, objectId = fileObject.Id, revFile.OriginalName, sha256 = resultSha256, sizeBytes, applyGovernance },
             cancellationToken);
 
-        return (stream, revFile.OriginalName, fileObject.MediaType ?? "application/octet-stream", sizeBytes, fileObject.Sha256);
+        return (resultStream, revFile.OriginalName, fileObject.MediaType ?? "application/octet-stream", sizeBytes, resultSha256);
     }
 
     public async Task<WordDerivativeRecordDto> GenerateWordDerivativeAsync(

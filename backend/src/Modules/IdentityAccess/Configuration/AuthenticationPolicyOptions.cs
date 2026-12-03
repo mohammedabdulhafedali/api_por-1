@@ -13,11 +13,11 @@ public sealed class AuthenticationPolicyOptions
     /// </summary>
     public string Provider { get; set; } = "LocalIdentity";
 
-    // Password Policy (Minimum 15 characters per approved enterprise policy)
-    public int PasswordMinLength { get; set; } = 15;
+    // Password Policy (Minimum 8 characters with digit and symbol; case-insensitive)
+    public int PasswordMinLength { get; set; } = 8;
     public bool PasswordRequireDigit { get; set; } = true;
-    public bool PasswordRequireLowercase { get; set; } = true;
-    public bool PasswordRequireUppercase { get; set; } = true;
+    public bool PasswordRequireLowercase { get; set; } = false;
+    public bool PasswordRequireUppercase { get; set; } = false;
     public bool PasswordRequireNonAlphanumeric { get; set; } = true;
     public int PasswordRequiredUniqueChars { get; set; } = 4;
 

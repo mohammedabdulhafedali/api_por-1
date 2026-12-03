@@ -360,12 +360,14 @@ public sealed class VersionsFilesModule : IBackendModule
         revisionGroup.MapGet("/{revisionId:guid}/files/{fileId:guid}/download", async (
                 Guid revisionId,
                 Guid fileId,
+                bool? governed,
                 HttpContext httpContext,
                 IVersionsFilesService service,
                 CancellationToken cancellationToken) =>
             {
+                var applyGovernance = governed == true;
                 var (stream, fileName, contentType, _, sha256) = await service.DownloadCleanRevisionFileAsync(
-                    httpContext.User, revisionId, fileId, cancellationToken);
+                    httpContext.User, revisionId, fileId, applyGovernance, cancellationToken);
 
                 ApplyDownloadSecurityHeaders(httpContext.Response, sha256);
                 return Results.File(stream, contentType, fileDownloadName: fileName, enableRangeProcessing: false);

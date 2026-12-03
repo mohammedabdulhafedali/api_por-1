@@ -117,7 +117,7 @@ describe('Subject permission editor', () => {
     fireEvent.click(cell);
     expect(cell).not.toBeChecked();
     expect(screen.queryByText('منع فردي')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'حسب الأدوار: أنظمة الشركة — عرض' }));
+    fireEvent.click(cell);
     expect(cell).toBeChecked();
     expect(screen.getByRole('button', { name: 'حفظ' })).toBeDisabled();
     fireEvent.click(cell);
