@@ -55,8 +55,8 @@ const SIDEBAR_SCREEN_TITLES: Record<string, { ar: string; en: string; groupId?: 
   'UI-12': { ar: 'الإصدارات', en: 'Versions', groupId: 'integration_details' },
   'UI-13': { ar: 'طلبات التغيير', en: 'Change Requests', groupId: 'integration_details' },
   'UI-11': { ar: 'المراجعات والاعتمادات', en: 'Approval Workflows', groupId: 'integration_details' },
-  'UI-14': { ar: 'حزم النشر', en: 'Publication Packages', groupId: 'integration_details' },
-  'UI-12-USAGE': { ar: 'تعيين الإصدار النشط', en: 'Active Consumer Version', groupId: 'integration_details' },
+  'UI-14': { ar: 'النشر', en: 'Publication Packages', groupId: 'integration_details' },
+  'UI-12-USAGE': { ar: 'الإصدار النشط', en: 'Active Consumer Version', groupId: 'integration_details' },
   'UI-GUIDE': { ar: 'دليل الربط', en: 'Integration Guide', groupId: 'integrations' },
 };
 

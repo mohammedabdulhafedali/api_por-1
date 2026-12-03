@@ -240,7 +240,7 @@ const COPY = {
     tabVersions: 'الإصدارات',
     tabChanges: 'طلبات التغيير',
     tabWorkflows: 'المراجعات والاعتمادات',
-    tabConsumerVersion: 'تعيين الإصدار النشط',
+    tabConsumerVersion: 'الإصدار النشط',
     tabAudit: 'سجل التكامل',
     intDevsTitle: 'المطورون المكلّفون على هذا التكامل',
     docDevsTitle: 'المطورون المكلّفون على الوثيقة الأم',
@@ -477,8 +477,8 @@ const COPY = {
     readTag: 'مقروء',
     unreadTag: 'جديد (غير مقروء)',
     // S12 P01-P03 Publishing & Consumer Version Usage (AR)
-    tabPublishing: 'حزم النشر',
-    publishingWorkspaceTitle: 'حزم النشر للجهة المستهلكة',
+    tabPublishing: 'النشر',
+    publishingWorkspaceTitle: 'النشر للجهة المستهلكة',
     publishRevisionBtn: 'نشر',
     publishBadge: 'نشر انتقائي لنسخة توثيق معتمدة',
     publishTitle: 'نشر حزمة التوثيق',
@@ -1293,7 +1293,7 @@ export function IntegrationsPage({
         setPublishingTabError(
           toTabErrorState(
             err,
-            'حسابك لا يملك صلاحية استعراض حزم النشر لهذا التكامل.',
+            'حسابك لا يملك صلاحية استعراض النشر لهذا التكامل.',
             'Your account does not have permission to view publication packages for this integration.'
           )
         );
@@ -5431,12 +5431,12 @@ export function IntegrationsPage({
                     <ErrorState
                       title={
                         lang === 'ar'
-                          ? 'ليس لديك صلاحية عرض حزم النشر'
+                          ? 'ليس لديك صلاحية عرض النشر'
                           : 'No Permission to View Publications'
                       }
                       message={
                         lang === 'ar'
-                          ? 'حسابك لا يملك صلاحية استعراض حزم النشر المسجلة للجهة المستهلكة.'
+                          ? 'حسابك لا يملك صلاحية استعراض النشر المسجلة للجهة المستهلكة.'
                           : 'Your account does not have permission to view published packages for the consumer.'
                       }
                     />
@@ -5447,7 +5447,7 @@ export function IntegrationsPage({
                       title={
                         publishingTabError.isForbidden
                           ? lang === 'ar'
-                            ? 'ليس لديك صلاحية عرض حزم النشر'
+                            ? 'ليس لديك صلاحية عرض النشر'
                             : 'No Permission to View Publications'
                           : commonStrings.tableErrorTitle
                       }
@@ -5684,7 +5684,7 @@ export function IntegrationsPage({
                         {publishedVersions.length === 0 ? (
                           <p className="card-subtitle" style={{ marginTop: 8 }}>
                             {lang === 'ar'
-                              ? 'لا يوجد إصدار منشور حاليًا؛ انشر إصدارًا من تبويب حزم النشر لتتمكن من تفعيله.'
+                              ? 'لا يوجد إصدار منشور حاليًا؛ انشر إصدارًا من تبويب النشر لتتمكن من تفعيله.'
                               : 'No published version is currently available; publish a package from the Publishing tab first.'}
                           </p>
                         ) : (

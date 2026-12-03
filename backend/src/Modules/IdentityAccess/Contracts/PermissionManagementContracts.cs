@@ -157,8 +157,8 @@ public static class PlatformPermissionCatalog
         new("UI-12", "integration_details", "بيانات التكامل", "Integration Details", "الإصدارات", "Versions", "/api/v1/integrations/{integrationId}/versions", ["view", "create", "archive"]),
         new("UI-13", "integration_details", "بيانات التكامل", "Integration Details", "طلبات التغيير", "Change Requests", "/api/v1/change-requests", ["view", "create", "edit", "submit"]),
         new("UI-11", "integration_details", "بيانات التكامل", "Integration Details", "المراجعات والاعتمادات", "Approval Workflows", "/api/v1/workflows", ["view", "decide"]),
-        new("UI-14", "integration_details", "بيانات التكامل", "Integration Details", "حزم النشر", "Publication Packages", "/api/v1/publications", ["view", "create", "withdraw"]),
-        new("UI-12-USAGE", "integration_details", "بيانات التكامل", "Integration Details", "تعيين الإصدار النشط", "Active Consumer Version", "/api/v1/integrations/{integrationId}/consumer-version", ["view", "manage"])
+        new("UI-14", "integration_details", "بيانات التكامل", "Integration Details", "النشر", "Publication Packages", "/api/v1/publications", ["view", "create", "withdraw"]),
+        new("UI-12-USAGE", "integration_details", "بيانات التكامل", "Integration Details", "الإصدار النشط", "Active Consumer Version", "/api/v1/integrations/{integrationId}/consumer-version", ["view", "manage"])
     ];
 
     public static readonly IReadOnlyList<PermissionCatalogMetadataEntry> CanonicalEntries =
