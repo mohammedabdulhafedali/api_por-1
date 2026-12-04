@@ -180,3 +180,26 @@ export async function replaceUserPermissionOverrides(
   return (await response.json()) as UserPermissionsMatrixResult;
 }
 
+
+export interface GuideVersionOption {
+  apiVersionId: string;
+  versionLabel: string;
+  referenceCode: string;
+  selected: boolean;
+}
+
+export async function getGuideVersionOptions(userId: string, lang: AppLanguage): Promise<GuideVersionOption[]> {
+  const res = await fetch(`/api/v1/users/${userId}/guide-versions`, { headers: { 'Accept-Language': lang } });
+  if (!res.ok) throw await parseProblemError(res, lang);
+  return res.json();
+}
+
+export async function updateGuideVersionOptions(userId: string, options: GuideVersionOption[], lang: AppLanguage) {
+  const csrf = await fetchCsrfToken(lang);
+  const res = await fetch(`/api/v1/users/${userId}/guide-versions`, {
+    method: 'PATCH',
+    headers: { 'Accept-Language': lang, 'Content-Type': 'application/json', [csrf.headerName]: csrf.token },
+    body: JSON.stringify(options.map(({ apiVersionId, selected }) => ({ apiVersionId, selected }))),
+  });
+  if (!res.ok) throw await parseProblemError(res, lang);
+}

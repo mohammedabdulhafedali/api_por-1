@@ -102,10 +102,13 @@ public sealed record CreatePublicationRequest : IValidatableObject
     }
 }
 
+public sealed record UsageReasonRequest(string? Reason);
+
 public sealed record SetConsumerVersionRequest : IValidatableObject
 {
     [Required]
     public Guid ApiVersionId { get; init; }
+    public string? Reason { get; init; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {

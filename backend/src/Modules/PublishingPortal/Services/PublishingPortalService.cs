@@ -46,6 +46,7 @@ public interface IPublishingPortalService
         ClaimsPrincipal actorPrincipal,
         Guid integrationId,
         Guid apiVersionId,
+        string? reason,
         string traceId,
         CancellationToken cancellationToken = default);
 
@@ -53,6 +54,7 @@ public interface IPublishingPortalService
         ClaimsPrincipal actorPrincipal,
         Guid integrationId,
         Guid apiVersionId,
+        string? reason,
         string traceId,
         CancellationToken cancellationToken = default);
 
@@ -465,12 +467,13 @@ public sealed class PublishingPortalService(
         SetConsumerVersionRequest request,
         string traceId,
         CancellationToken cancellationToken = default)
-        => ActivateConsumerVersionAsync(actorPrincipal, integrationId, request.ApiVersionId, traceId, cancellationToken);
+        => ActivateConsumerVersionAsync(actorPrincipal, integrationId, request.ApiVersionId, request.Reason, traceId, cancellationToken);
 
     public async Task<ConsumerVersionResponse> ActivateConsumerVersionAsync(
         ClaimsPrincipal actorPrincipal,
         Guid integrationId,
         Guid apiVersionId,
+        string? reason,
         string traceId,
         CancellationToken cancellationToken = default)
     {
@@ -490,6 +493,9 @@ public sealed class PublishingPortalService(
             DocumentPermissionCatalog.VersionUsage,
             "CONSUMER_VERSION_ACTIVATE_DENIED",
             cancellationToken);
+        if (string.IsNullOrWhiteSpace(reason))
+            throw ApiContractException.UnprocessableEntity("السبب مطلوب.", "A reason is required.");
+
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         await dbContext.Database.ExecuteSqlInterpolatedAsync(
@@ -568,6 +574,7 @@ public sealed class PublishingPortalService(
                 apiVersionId = version.Id,
                 versionLabel = version.VersionLabel,
                 usageId = usage.Id,
+                reason = reason.Trim(),
                 validFrom = now,
             },
             cancellationToken);
@@ -581,6 +588,7 @@ public sealed class PublishingPortalService(
         ClaimsPrincipal actorPrincipal,
         Guid integrationId,
         Guid apiVersionId,
+        string? reason,
         string traceId,
         CancellationToken cancellationToken = default)
     {
@@ -600,6 +608,9 @@ public sealed class PublishingPortalService(
             DocumentPermissionCatalog.VersionUsage,
             "CONSUMER_VERSION_DEACTIVATE_DENIED",
             cancellationToken);
+        if (string.IsNullOrWhiteSpace(reason))
+            throw ApiContractException.UnprocessableEntity("السبب مطلوب.", "A reason is required.");
+
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         await dbContext.Database.ExecuteSqlInterpolatedAsync(
@@ -637,6 +648,7 @@ public sealed class PublishingPortalService(
                 apiVersionId,
                 versionLabel = version?.VersionLabel ?? "—",
                 usageId = activeUsage.Id,
+                reason = reason.Trim(),
                 validTo = now,
             },
             cancellationToken);
@@ -916,7 +928,7 @@ public sealed class PublishingPortalService(
         string traceId,
         CancellationToken cancellationToken = default)
     {
-        await serverAuthorization.RequireGeneralPermissionAsync(
+        var actor = await serverAuthorization.RequireGeneralPermissionAsync(
             actorPrincipal,
             PublishingPermissionCodes.GuideView,
             "GUIDE_INTEGRATIONS_DENIED",
@@ -970,7 +982,7 @@ public sealed class PublishingPortalService(
         }
 
         var integrationIds = accessibleIntegrations.Select(i => i.Id).ToList();
-        var versions = await dbContext.ApiVersions
+        var versions = await dbContext.VisibleGuideVersions(actor.User.Id)
             .AsNoTracking()
             .Where(v => integrationIds.Contains(v.IntegrationId) && !v.IsArchived)
             .OrderByDescending(v => v.CreatedAt)
@@ -1038,40 +1050,18 @@ public sealed class PublishingPortalService(
                 continue;
             }
 
-            // Pick ONLY the latest active consumer version (ordered by ValidFrom DESC) that has a PUBLISHED package
-            GuideVersionItemDto? latestActiveDto = null;
-            foreach (var usage in activeUsagesForInt)
+            var visibleVersions = new List<GuideVersionItemDto>();
+            foreach (var usage in activeUsagesForInt.DistinctBy(u => u.ApiVersionId))
             {
-                if (!versionById.TryGetValue(usage.ApiVersionId, out var ver))
-                {
-                    continue;
-                }
-
-                var latestPubForVer = intPubs.FirstOrDefault(p =>
-                    revisionById.TryGetValue(p.RevisionId, out var rev) &&
-                    rev.ApiVersionId == ver.Id);
-
-                if (latestPubForVer is null)
-                {
-                    continue;
-                }
-
-                var latestRev = revisionById[latestPubForVer.RevisionId];
-                latestActiveDto = new GuideVersionItemDto(
-                    ApiVersionId: ver.Id,
-                    VersionLabel: ver.VersionLabel,
-                    IsActive: true,
-                    LatestPublicationId: latestPubForVer.Id,
-                    LatestRevisionNumber: latestRev.RevisionNumber,
-                    LatestPublishedAt: latestPubForVer.PublishedAt,
-                    PublishedFilesCount: fileCountsByPub.GetValueOrDefault(latestPubForVer.Id, 0));
-                break;
+                if (!versionById.TryGetValue(usage.ApiVersionId, out var ver)) continue;
+                var published = intPubs.FirstOrDefault(pub => revisionById[pub.RevisionId].ApiVersionId == ver.Id);
+                if (published is null) continue;
+                visibleVersions.Add(new GuideVersionItemDto(ver.Id, ver.VersionLabel, true, published.Id,
+                    revisionById[published.RevisionId].RevisionNumber, published.PublishedAt,
+                    fileCountsByPub.GetValueOrDefault(published.Id)));
             }
 
-            if (latestActiveDto is null)
-            {
-                continue;
-            }
+            if (visibleVersions.Count == 0) continue;
 
             var (providerName, consumerName, apiGroupName) = await ResolveDocumentNamesAsync(doc, cancellationToken);
 
@@ -1083,8 +1073,8 @@ public sealed class PublishingPortalService(
                 ProviderName: providerName,
                 ConsumerName: consumerName,
                 ApiGroupName: apiGroupName,
-                ActiveVersionLabels: [latestActiveDto.VersionLabel],
-                PublishedVersions: [latestActiveDto]));
+                ActiveVersionLabels: visibleVersions.Select(v => v.VersionLabel).ToList(),
+                PublishedVersions: visibleVersions));
         }
 
         return new GuideIntegrationsResponse(items, traceId);
@@ -1230,7 +1220,7 @@ public sealed class PublishingPortalService(
 
         var (integration, document) = await LoadIntegrationAndDocumentAsync(version.IntegrationId, cancellationToken);
 
-        await documentAuthorization.RequireDocumentPermissionAsync(
+        var access = await documentAuthorization.RequireDocumentPermissionAsync(
             actorPrincipal,
             document.Id,
             DocumentPermissionCatalog.View,
@@ -1244,18 +1234,8 @@ public sealed class PublishingPortalService(
                 messageEn: "This publication has been withdrawn and is no longer accessible.");
         }
 
-        var latestActiveUsage = await dbContext.ConsumerVersionUsage
-            .AsNoTracking()
-            .Where(u => u.IntegrationId == integration.Id && u.ValidTo == null)
-            .OrderByDescending(u => u.ValidFrom)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (latestActiveUsage is null || latestActiveUsage.ApiVersionId != version.Id)
-        {
-            throw ApiContractException.Forbidden(
-                messageAr: "هذا الإصدار ليس الإصدار النشط الأخير المتاح في دليل الربط.",
-                messageEn: "This version is not the latest active consumer version in the Integration Guide.");
-        }
+        if (!await dbContext.VisibleGuideVersions(access.Actor.Id).AnyAsync(v => v.Id == version.Id, cancellationToken))
+            throw ApiContractException.Forbidden("الإصدار غير متاح في دليل الربط.", "Version unavailable in the integration guide.");
 
         return (publication, revision, version, integration, document);
     }

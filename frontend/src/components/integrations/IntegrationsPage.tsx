@@ -135,7 +135,8 @@ interface ModalState {
   message: string;
   traceId?: string;
   blockingDependencies?: BlockingDependencyGroup[];
-  onConfirmAction?: () => void;
+  requiresReason?: boolean;
+  onConfirmAction?: (reason: string) => void;
 }
 
 function fileRequirementState(req: RevisionRequirementProgress) {
@@ -891,6 +892,7 @@ export function IntegrationsPage({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [usageReason, setUsageReason] = useState('');
   const [modal, setModal] = useState<ModalState | null>(null);
 
   const [eligibleDocs, setEligibleDocs] = useState<EligibleIntegrationDocument[]>([]);
@@ -2271,18 +2273,20 @@ export function IntegrationsPage({
   const handleActivateConsumerVersion = (apiVersionId: string, versionLabel: string) => {
     if (!details || submitting) return;
     const integrationId = details.summary.id;
+    setUsageReason('');
     setModal({
+      requiresReason: true,
       variant: 'confirm',
       title: lang === 'ar' ? `تأكيد تفعيل الإصدار ${versionLabel}` : `Confirm Activate Version ${versionLabel}`,
       message:
         lang === 'ar'
           ? `سيتم تفعيل الإصدار (${versionLabel}) كإصدار نشط للمستهلك مع بقاء أي إصدارات نشطة أخرى مفعّلة كما هي.`
           : `Version (${versionLabel}) will be activated for the consumer while keeping any other currently active versions active.`,
-      onConfirmAction: () => {
+      onConfirmAction: (reason) => {
         void (async () => {
           setSubmitting(true);
           try {
-            const updated = await activateIntegrationConsumerVersion(integrationId, apiVersionId, lang);
+            const updated = await activateIntegrationConsumerVersion(integrationId, apiVersionId, reason, lang);
             setConsumerVersionData(updated);
             setModal({
               variant: 'success',
@@ -2306,18 +2310,20 @@ export function IntegrationsPage({
   const handleDeactivateConsumerVersion = (apiVersionId: string, versionLabel: string) => {
     if (!details || submitting) return;
     const integrationId = details.summary.id;
+    setUsageReason('');
     setModal({
+      requiresReason: true,
       variant: 'confirm',
       title: lang === 'ar' ? `تأكيد إيقاف تفعيل الإصدار ${versionLabel}` : `Confirm Deactivate Version ${versionLabel}`,
       message:
         lang === 'ar'
           ? `سيتم إنهاء فترة التفعيل الحالية للإصدار (${versionLabel}) للمستهلك، مع بقاء سجل الفترة محفوظًا للتدقيق.`
           : `The current active period for version (${versionLabel}) will be ended while preserving its audit history.`,
-      onConfirmAction: () => {
+      onConfirmAction: (reason) => {
         void (async () => {
           setSubmitting(true);
           try {
-            const updated = await deactivateIntegrationConsumerVersion(integrationId, apiVersionId, lang);
+            const updated = await deactivateIntegrationConsumerVersion(integrationId, apiVersionId, reason, lang);
             setConsumerVersionData(updated);
             setModal({
               variant: 'success',
@@ -5955,10 +5961,18 @@ export function IntegrationsPage({
         onConfirm={() => {
           const act = modal?.onConfirmAction;
           setModal(null);
-          if (act) act();
+          if (act) act(usageReason.trim());
         }}
+        confirmDisabled={modal?.requiresReason && !usageReason.trim()}
         onCancel={() => setModal(null)}
-      />
+      >
+        {modal?.requiresReason && (
+          <label>{lang === 'ar' ? 'السبب' : 'Reason'}
+            <textarea className="form-input" required value={usageReason}
+              onChange={(event) => setUsageReason(event.target.value)} />
+          </label>
+        )}
+      </CentralModalDialog>
 
       <GovernanceCertificateModal
         open={certificateRevisionId !== null}

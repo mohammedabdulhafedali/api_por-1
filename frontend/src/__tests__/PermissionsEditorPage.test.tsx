@@ -49,6 +49,7 @@ async function confirmSave() {
 
 describe('Subject permission editor', () => {
   beforeEach(() => {
+    vi.mocked(generalApi.getGuideVersionOptions).mockResolvedValue([]);
     vi.mocked(generalApi.getPermissionsCatalog).mockResolvedValue(catalog);
     vi.mocked(generalApi.getRolePermissions).mockResolvedValue({ roleId: 'role-1', roleName: 'دور تجريبي', isActive: true, isPinned: false,
       permissionIds: ['p-view', 'p-preserve'], permissionCodes: ['company_systems.view', 'doc.view'] });
@@ -59,6 +60,25 @@ describe('Subject permission editor', () => {
     vi.mocked(documentsApi.patchSubjectDocumentPermissions).mockResolvedValue(undefined);
   });
   afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+  it('saves only the selected guide version for the edited user', async () => {
+    const matrix = userMatrix();
+    const guide = { id: 'p-guide', code: 'guide.view', resource: 'guide', action: 'view',
+      screenId: 'UI-GUIDE', groupId: 'integrations', columnId: 'view' };
+    matrix.screens = [...matrix.screens, { id: 'UI-GUIDE', groupId: 'integrations', groupLabelAr: 'التكاملات',
+      groupLabelEn: 'Integrations', titleAr: 'دليل الربط', titleEn: 'Integration Guide', technicalPath: '', applicableColumnIds: ['view'] }];
+    matrix.permissions.push({ ...matrix.permissions[0], ...guide, permissionId: guide.id });
+    vi.mocked(generalApi.getUserPermissionsMatrix).mockResolvedValue(matrix);
+    const options = ['v1', 'v2'].map(version => ({ apiVersionId: version, versionLabel: version, referenceCode: 'INT', selected: false }));
+    vi.mocked(generalApi.getGuideVersionOptions).mockResolvedValue(options);
+    mount('users');
+    fireEvent.click(await screen.findByRole('button', { name: 'التكاملات' }));
+    fireEvent.click(await screen.findByLabelText('INT · v2'));
+    expect(screen.getByLabelText('INT · v1')).not.toBeChecked();
+    await confirmSave();
+    await waitFor(() => expect(generalApi.updateGuideVersionOptions).toHaveBeenCalledWith(
+      'user-1', [{ ...options[1], selected: true }], 'ar'));
+  });
 
   it('opens the selected role without another selector and preserves grants outside the visible section', async () => {
     mount('roles');

@@ -179,6 +179,7 @@ export async function getIntegrationConsumerVersion(
 export async function setIntegrationConsumerVersion(
   integrationId: string,
   apiVersionId: string,
+  reason: string,
   lang: AppLanguage
 ): Promise<ConsumerVersionResponse> {
   const csrf = await fetchCsrfToken(lang);
@@ -190,7 +191,7 @@ export async function setIntegrationConsumerVersion(
       [csrf.headerName]: csrf.token,
       'Accept-Language': lang,
     },
-    body: JSON.stringify({ apiVersionId }),
+    body: JSON.stringify({ apiVersionId, reason }),
   });
   return ensureOk<ConsumerVersionResponse>(res, lang);
 }
@@ -198,6 +199,7 @@ export async function setIntegrationConsumerVersion(
 export async function activateIntegrationConsumerVersion(
   integrationId: string,
   apiVersionId: string,
+  reason: string,
   lang: AppLanguage
 ): Promise<ConsumerVersionResponse> {
   const csrf = await fetchCsrfToken(lang);
@@ -206,7 +208,9 @@ export async function activateIntegrationConsumerVersion(
     {
       method: 'POST',
       credentials: 'include',
+      body: JSON.stringify({ reason }),
       headers: {
+        'Content-Type': 'application/json',
         [csrf.headerName]: csrf.token,
         'Accept-Language': lang,
       },
@@ -218,6 +222,7 @@ export async function activateIntegrationConsumerVersion(
 export async function deactivateIntegrationConsumerVersion(
   integrationId: string,
   apiVersionId: string,
+  reason: string,
   lang: AppLanguage
 ): Promise<ConsumerVersionResponse> {
   const csrf = await fetchCsrfToken(lang);
@@ -226,7 +231,9 @@ export async function deactivateIntegrationConsumerVersion(
     {
       method: 'POST',
       credentials: 'include',
+      body: JSON.stringify({ reason }),
       headers: {
+        'Content-Type': 'application/json',
         [csrf.headerName]: csrf.token,
         'Accept-Language': lang,
       },

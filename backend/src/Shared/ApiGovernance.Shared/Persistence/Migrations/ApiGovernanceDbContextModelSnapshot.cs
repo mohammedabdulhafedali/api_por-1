@@ -1228,6 +1228,23 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                     b.ToTable("file_type_extensions", (string)null);
                 });
 
+            modelBuilder.Entity("ApiGovernance.Shared.Persistence.Entities.GuideVersionGrantEntity", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("ApiVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("api_version_id");
+
+                    b.HasKey("UserId", "ApiVersionId");
+
+                    b.HasIndex("ApiVersionId");
+
+                    b.ToTable("guide_version_grants", (string)null);
+                });
+
             modelBuilder.Entity("ApiGovernance.Shared.Persistence.Entities.IntegrationDeveloperEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2451,6 +2468,21 @@ namespace ApiGovernance.Shared.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_file_type_extensions_file_types_file_type_id");
+                });
+
+            modelBuilder.Entity("ApiGovernance.Shared.Persistence.Entities.GuideVersionGrantEntity", b =>
+                {
+                    b.HasOne("ApiGovernance.Shared.Persistence.Entities.ApiVersionEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ApiVersionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ApiGovernance.Shared.Persistence.Entities.UserEntity", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("ApiGovernance.Shared.Persistence.Entities.IntegrationDeveloperEntity", b =>
