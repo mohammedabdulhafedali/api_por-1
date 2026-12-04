@@ -2528,17 +2528,8 @@ public sealed class VersionsFilesService(
                 messageEn: "This publication has been withdrawn.");
         }
 
-        var latestActiveUsage = await dbContext.ConsumerVersionUsage.AsNoTracking()
-            .Where(u => u.IntegrationId == integration.Id && u.ValidTo == null)
-            .OrderByDescending(u => u.ValidFrom)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (latestActiveUsage is null || latestActiveUsage.ApiVersionId != version.Id)
-        {
-            throw ApiContractException.Forbidden(
-                messageAr: "هذا الإصدار ليس الإصدار النشط الأخير المتاح في دليل الربط.",
-                messageEn: "This version is not the latest active consumer version.");
-        }
+        if (!await dbContext.VisibleGuideVersions(actor.User.Id).AnyAsync(v => v.Id == version.Id, cancellationToken))
+            throw ApiContractException.Forbidden("الإصدار غير متاح في دليل الربط.", "Version unavailable in the integration guide.");
 
         var inPublication = await dbContext.PublicationFiles.AsNoTracking()
             .AnyAsync(pf => pf.PublicationId == publication.Id && pf.RevisionFileId == revisionFileId, cancellationToken);

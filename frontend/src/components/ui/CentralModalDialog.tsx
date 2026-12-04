@@ -15,6 +15,8 @@ export interface CentralModalDialogProps {
   traceId?: string;
   blockingDependencies?: BlockingDependencyGroup[];
   onNavigateScreen?: (navId: string) => void;
+  children?: React.ReactNode;
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel?: () => void;
 }
@@ -34,6 +36,8 @@ export function CentralModalDialog({
   closeAriaLabel,
   traceId,
   blockingDependencies,
+  children,
+  confirmDisabled,
   onNavigateScreen,
   onConfirm,
   onCancel,
@@ -124,6 +128,7 @@ export function CentralModalDialog({
           {message}
         </p>
 
+        {children}
         {hasDependencies && (
           <div className="modal-dependencies-panel" data-testid="blocking-dependencies-panel">
             <div className="modal-dependencies-header">
@@ -196,7 +201,7 @@ export function CentralModalDialog({
           )}
           <Button
             variant={variant === 'error' ? 'danger' : 'primary'}
-            onClick={onConfirm}
+            disabled={confirmDisabled} onClick={onConfirm}
             aria-label={closeAriaLabel || confirmLabel}
             autoFocus
           >

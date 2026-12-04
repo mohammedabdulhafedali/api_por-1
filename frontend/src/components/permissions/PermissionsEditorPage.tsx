@@ -8,6 +8,9 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiProblemError } from '../../api/authApi';
 import {
+  getGuideVersionOptions,
+  updateGuideVersionOptions,
+  GuideVersionOption,
   getPermissionsCatalog,
   getRolePermissions,
   getUserPermissionsMatrix,
@@ -215,9 +218,26 @@ export function PermissionsEditorPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, subjectId, tab, page, docSearch, docReload, canViewDocuments]);
 
+  const [guideOptions, setGuideOptions] = useState<GuideVersionOption[]>([]);
+  const [guideDraft, setGuideDraft] = useState<Record<string, boolean>>({});
+  const [guideError, setGuideError] = useState('');
+  useEffect(() => {
+    let active = true;
+    setGuideOptions([]);
+    setGuideDraft({});
+    setGuideError('');
+    if (kind === 'users' && canManageSystem) {
+      getGuideVersionOptions(subjectId, lang).then((options) => {
+        if (active) setGuideOptions(options);
+      }).catch((error: Error) => { if (active) setGuideError(error.message); });
+    }
+    return () => { active = false; };
+  }, [subjectId, kind, lang, canManageSystem]);
+  const guideChanges = guideOptions.filter(o => o.apiVersionId in guideDraft && guideDraft[o.apiVersionId] !== o.selected)
+    .map(o => ({ ...o, selected: guideDraft[o.apiVersionId] }));
   const systemChanges = Object.keys(draft).filter((id) => draft[id] !== general?.initial[id]).length;
   const documentChanges = Object.keys(changes).length;
-  const totalChanges = systemChanges + documentChanges;
+  const totalChanges = systemChanges + guideChanges.length + documentChanges;
   const dirty = totalChanges > 0;
   useEffect(() => {
     if (!dirty) return;
@@ -557,6 +577,11 @@ export function PermissionsEditorPage({
         setChanges({});
         setDocReload((x) => x + 1);
       }
+      if (guideChanges.length) {
+        await updateGuideVersionOptions(subjectId, guideChanges, lang);
+        setGuideOptions(guideOptions.map(o => ({ ...o, selected: guideDraft[o.apiVersionId] ?? o.selected })));
+        setGuideDraft({});
+      }
       onPermissionsChanged?.();
       setModal({
         variant: 'success',
@@ -576,7 +601,7 @@ export function PermissionsEditorPage({
   }
 
   const canEdit =
-    (systemChanges > 0 && canManageSystem && !generalLoading && !generalError) ||
+    ((systemChanges > 0 || guideChanges.length > 0) && canManageSystem && !generalLoading && !generalError) ||
     (documentChanges > 0 && canManageDocuments && !documentsLoading && !documentError && canViewDocuments);
 
   const tableLabels = {
@@ -604,7 +629,7 @@ export function PermissionsEditorPage({
                 onClick={() => setTab(value)}
               >
                 {value === 'system' ? t('النظام', 'System') : t('الوثائق', 'Documents')}
-                {(value === 'system' ? systemChanges : documentChanges) > 0 && (
+                {(value === 'system' ? systemChanges + guideChanges.length : documentChanges) > 0 && (
                   <span className="permissions-change-dot" aria-label={t('تغييرات غير محفوظة', 'Unsaved changes')}>
                     {' '}•
                   </span>
@@ -686,6 +711,19 @@ export function PermissionsEditorPage({
                   labels={tableLabels}
                   onChange={setSystemPermissionIds}
                 />
+                {kind === 'users' && activeSection === 'integrations' && (guideOptions.length > 0 || guideError) && (
+                  <fieldset disabled={saving || !canManageSystem}>
+                    <legend>{t('الإصدارات المعروضة في دليل الربط', 'Versions visible in the integration guide')}</legend>
+                    {guideError && <p role="alert">{guideError}</p>}
+                    {guideOptions.map(o => (
+                      <label key={o.apiVersionId} style={{ display: 'block' }}>
+                        <input type="checkbox" checked={guideDraft[o.apiVersionId] ?? o.selected}
+                          onChange={e => setGuideDraft({ ...guideDraft, [o.apiVersionId]: e.target.checked })} />
+                        <bdi>{o.referenceCode} · {o.versionLabel}</bdi>
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
               </>
             )}
           </div>

@@ -695,7 +695,7 @@ public sealed class MonitoringAndE2ESuiteS13Tests
 
             Assert.Equal(HttpStatusCode.OK, (await SendJsonAsync(revClient, revCsrf, HttpMethod.Put,
                 $"/api/v1/integrations/{integId}/consumer-version",
-                new { apiVersionId = v1Id })).Status);
+                new { apiVersionId = v1Id, reason = "Consumer rollout" })).Status);
 
             using var dlV1 = await portalClient.GetAsync($"/api/v1/portal/publications/{pub1Id}/files/{fSpec1Id}/download");
             Assert.Equal(HttpStatusCode.OK, dlV1.StatusCode);

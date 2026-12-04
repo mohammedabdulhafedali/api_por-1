@@ -134,12 +134,13 @@ public sealed class PublishingPortalModule : IBackendModule
         integrationGroup.MapPost("/{integrationId:guid}/consumer-versions/{apiVersionId:guid}/activate", async (
                 Guid integrationId,
                 Guid apiVersionId,
+                UsageReasonRequest request,
                 HttpContext httpContext,
                 IPublishingPortalService service,
                 CancellationToken cancellationToken) =>
             {
                 var result = await service.ActivateConsumerVersionAsync(
-                    httpContext.User, integrationId, apiVersionId, httpContext.TraceIdentifier, cancellationToken);
+                    httpContext.User, integrationId, apiVersionId, request.Reason, httpContext.TraceIdentifier, cancellationToken);
                 return Results.Ok(result);
             })
             .WithCsrfValidation()
@@ -153,12 +154,13 @@ public sealed class PublishingPortalModule : IBackendModule
         integrationGroup.MapPost("/{integrationId:guid}/consumer-versions/{apiVersionId:guid}/deactivate", async (
                 Guid integrationId,
                 Guid apiVersionId,
+                UsageReasonRequest request,
                 HttpContext httpContext,
                 IPublishingPortalService service,
                 CancellationToken cancellationToken) =>
             {
                 var result = await service.DeactivateConsumerVersionAsync(
-                    httpContext.User, integrationId, apiVersionId, httpContext.TraceIdentifier, cancellationToken);
+                    httpContext.User, integrationId, apiVersionId, request.Reason, httpContext.TraceIdentifier, cancellationToken);
                 return Results.Ok(result);
             })
             .WithCsrfValidation()
@@ -217,6 +219,8 @@ public sealed class PublishingPortalModule : IBackendModule
             })
             .RequireActiveSession()
             .WithName("DownloadConsumerPortalPublicationFile");
+
+        GuideVersionPermissions.Map(endpoints);
 
         // Integration Guide (دليل الربط - Document ACL scoped read-only view, preview & download)
         var guideGroup = endpoints.MapGroup("/guide")

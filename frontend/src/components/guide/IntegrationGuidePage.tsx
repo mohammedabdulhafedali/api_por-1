@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   getGuideIntegrations,
   getGuidePublicationFiles,
@@ -84,15 +84,19 @@ export function IntegrationGuidePage({ lang }: IntegrationGuidePageProps) {
     void loadList();
   }, [loadList]);
 
+  const fileRequest = useRef(0);
   const loadFiles = useCallback(
     async (publicationId: string) => {
+      const request = ++fileRequest.current;
+      setFilesData(null);
       setFilesLoading(true);
       setFilesError(null);
       setPreviewTargetFile(null);
       try {
         const res = await getGuidePublicationFiles(publicationId, lang);
-        setFilesData(res);
+        if (request === fileRequest.current) setFilesData(res);
       } catch (err) {
+        if (request !== fileRequest.current) return;
         setFilesError(
           err instanceof Error
             ? err.message
@@ -101,7 +105,7 @@ export function IntegrationGuidePage({ lang }: IntegrationGuidePageProps) {
               : 'Failed to load files.'
         );
       } finally {
-        setFilesLoading(false);
+        if (request === fileRequest.current) setFilesLoading(false);
       }
     },
     [lang]
@@ -173,7 +177,7 @@ export function IntegrationGuidePage({ lang }: IntegrationGuidePageProps) {
   }
 
   if (selectedIntegration) {
-    const activeVer = selectedIntegration.publishedVersions[0];
+    const activeVer = selectedIntegration.publishedVersions.find(v => v.latestPublicationId === selectedPublicationId);
     return (
       <div className="surface-card" style={{ padding: 20 }}>
         <div className="card-header-row" style={{ marginBottom: 16 }}>
@@ -200,9 +204,17 @@ export function IntegrationGuidePage({ lang }: IntegrationGuidePageProps) {
               <span style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
                 {lang === 'ar' ? 'الإصدار النشط:' : 'Active Version:'}
               </span>
-              <StatusBadge variant="success">
-                <bdi dir="ltr">{activeVer.versionLabel}</bdi>
-              </StatusBadge>
+              {selectedIntegration.publishedVersions.length > 1 ? (
+                <select className="form-input" aria-label={lang === 'ar' ? 'الإصدار' : 'Version'}
+                  value={selectedPublicationId} onChange={event => {
+                    setSelectedPublicationId(event.target.value);
+                    void loadFiles(event.target.value);
+                  }}>
+                  {selectedIntegration.publishedVersions.map(v => (
+                    <option key={v.latestPublicationId} value={v.latestPublicationId}>{v.versionLabel}</option>
+                  ))}
+                </select>
+              ) : <StatusBadge variant="success"><bdi dir="ltr">{activeVer.versionLabel}</bdi></StatusBadge>}
             </div>
           )}
         </div>
@@ -349,7 +361,7 @@ export function IntegrationGuidePage({ lang }: IntegrationGuidePageProps) {
             <thead>
               <tr>
                 <th>{lang === 'ar' ? 'الخدمة / التكامل' : 'Integration'}</th>
-                <th>{lang === 'ar' ? 'الإصدار النشط' : 'Active Version'}</th>
+                <th>{lang === 'ar' ? 'الإصدارات النشطة' : 'Active Versions'}</th>
                 <th>{lang === 'ar' ? 'آخر تحديث' : 'Last Updated'}</th>
                 <th>{lang === 'ar' ? 'الإجراءات' : 'Actions'}</th>
               </tr>

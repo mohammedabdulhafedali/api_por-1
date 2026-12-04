@@ -97,11 +97,36 @@ public sealed class ApiGovernanceDbContext : DbContext
     // Sprint S09 (V08): Word OpenXML governance derivative & OP-03 verification records
     public DbSet<WordDerivativeRecordEntity> WordDerivativeRecords => Set<WordDerivativeRecordEntity>();
 
+    public DbSet<GuideVersionGrantEntity> GuideVersionGrants => Set<GuideVersionGrantEntity>();
+
+    public IQueryable<ApiVersionEntity> ActivePublishedGuideVersions() =>
+        ApiVersions.Where(v => !v.IsArchived &&
+            ConsumerVersionUsage.Any(u => u.ApiVersionId == v.Id && u.ValidTo == null) &&
+            DocumentRevisions.Any(r => r.ApiVersionId == v.Id &&
+                Publications.Any(p => p.RevisionId == r.Id && p.State == "PUBLISHED")));
+
+    public IQueryable<ApiVersionEntity> VisibleGuideVersions(Guid userId)
+    {
+        var active = ActivePublishedGuideVersions();
+        return active.Where(v => !active.Any(other =>
+            other.IntegrationId == v.IntegrationId && other.Id != v.Id) ||
+            GuideVersionGrants.Any(g => g.UserId == userId && g.ApiVersionId == v.Id));
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
 
         BaselineSchemaConfiguration.ConfigureAll(modelBuilder);
+        modelBuilder.Entity<GuideVersionGrantEntity>(b =>
+        {
+            b.ToTable("guide_version_grants");
+            b.HasKey(x => new { x.UserId, x.ApiVersionId });
+            b.Property(x => x.UserId).HasColumnName("user_id");
+            b.Property(x => x.ApiVersionId).HasColumnName("api_version_id");
+            b.HasOne<UserEntity>().WithMany().HasForeignKey(x => x.UserId);
+            b.HasOne<ApiVersionEntity>().WithMany().HasForeignKey(x => x.ApiVersionId);
+        });
 
         modelBuilder.Entity<DecisionAttachmentEntity>(b =>
         {

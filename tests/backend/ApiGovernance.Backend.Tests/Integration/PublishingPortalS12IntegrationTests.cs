@@ -481,7 +481,7 @@ public sealed class PublishingPortalS12IntegrationTests
             // Negative P03: Unpublished version cannot be set as active consumer version (422)
             var (unpubUsageCode, _) = await SendJsonAsync(pubClient, pubCsrf, HttpMethod.Put,
                 $"/api/v1/integrations/{intAId}/consumer-version",
-                new { apiVersionId = v1Id });
+                new { apiVersionId = v1Id, reason = "Consumer rollout" });
             Assert.Equal(HttpStatusCode.UnprocessableEntity, unpubUsageCode);
 
             // Submit & Approve rev1Id
@@ -557,12 +557,15 @@ public sealed class PublishingPortalS12IntegrationTests
                 new { revisionFileIds = new[] { v2FileId } });
             Assert.Equal(HttpStatusCode.Created, pub2Code);
 
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await SendJsonAsync(pubClient, pubCsrf, HttpMethod.Post,
+                $"/api/v1/integrations/{intAId}/consumer-versions/{v1Id}/activate", new { reason = " " })).Status);
+
             // P03: Activate Consumer Active Version v1.0, then also activate v2.0 -> BOTH active simultaneously!
             Assert.Equal(HttpStatusCode.OK, (await SendJsonAsync(pubClient, pubCsrf, HttpMethod.Post,
-                $"/api/v1/integrations/{intAId}/consumer-versions/{v1Id}/activate")).Status);
+                $"/api/v1/integrations/{intAId}/consumer-versions/{v1Id}/activate", new { reason = "Consumer rollout" })).Status);
 
             var (switchCode, usageDoc) = await SendJsonAsync(pubClient, pubCsrf, HttpMethod.Post,
-                $"/api/v1/integrations/{intAId}/consumer-versions/{v2Id}/activate");
+                $"/api/v1/integrations/{intAId}/consumer-versions/{v2Id}/activate", new { reason = "Consumer rollout" });
             Assert.Equal(HttpStatusCode.OK, switchCode);
             Assert.Equal(v2Id, usageDoc!.RootElement.GetProperty("activeUsage").GetProperty("apiVersionId").GetGuid());
             Assert.Equal(2, usageDoc.RootElement.GetProperty("activeUsages").GetArrayLength());
@@ -570,9 +573,36 @@ public sealed class PublishingPortalS12IntegrationTests
             Assert.Equal(2, historyArr.Count);
             Assert.Equal(2, historyArr.Count(h => h.GetProperty("validTo").ValueKind == JsonValueKind.Null));
 
+            var guideUrl = "/api/v1/guide/integrations";
+            var grantsUrl = $"/api/v1/users/{adminId}/guide-versions";
+            var fileListUrl = $"/api/v1/guide/publications/{pub1Id}/files";
+            var downloadUrl = $"/api/v1/guide-files/{pub1Id}/{selectedFileId}/download";
+            var (guideStatus, emptyGuide) = await SendJsonAsync(adminClient, adminCsrf, HttpMethod.Get, guideUrl);
+            Assert.Equal(HttpStatusCode.OK, guideStatus);
+            Assert.Empty(emptyGuide!.RootElement.GetProperty("integrations").EnumerateArray());
+            Assert.Equal(HttpStatusCode.Forbidden, (await SendJsonAsync(adminClient, adminCsrf, HttpMethod.Get, downloadUrl)).Status);
+            var (optionsStatus, options) = await SendJsonAsync(adminClient, adminCsrf, HttpMethod.Get, grantsUrl);
+            Assert.Equal(HttpStatusCode.OK, optionsStatus);
+            Assert.Equal(2, options!.RootElement.GetArrayLength());
+            foreach (var id in new[] { v1Id, v2Id })
+            {
+                Assert.Equal(HttpStatusCode.NoContent, (await SendJsonAsync(adminClient, adminCsrf, HttpMethod.Patch,
+                    grantsUrl, new[] { new { apiVersionId = id, selected = true } })).Status);
+                var (_, guide) = await SendJsonAsync(adminClient, adminCsrf, HttpMethod.Get, guideUrl);
+                var visible = guide!.RootElement.GetProperty("integrations")[0].GetProperty("publishedVersions");
+                Assert.Equal(id == v1Id ? 1 : 2, visible.GetArrayLength());
+                Assert.Contains(visible.EnumerateArray(), v => v.GetProperty("apiVersionId").GetGuid() == id);
+            }
+            Assert.Equal(HttpStatusCode.OK, (await SendJsonAsync(adminClient, adminCsrf, HttpMethod.Get, fileListUrl)).Status);
+            Assert.Equal(HttpStatusCode.NoContent, (await SendJsonAsync(adminClient, adminCsrf, HttpMethod.Patch,
+                grantsUrl, new[] { new { apiVersionId = v1Id, selected = false } })).Status);
+            Assert.Equal(HttpStatusCode.Forbidden, (await SendJsonAsync(adminClient, adminCsrf, HttpMethod.Get, fileListUrl)).Status);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await SendJsonAsync(pubClient, pubCsrf, HttpMethod.Post,
+                $"/api/v1/integrations/{intAId}/consumer-versions/{v1Id}/deactivate", new { reason = " " })).Status);
+
             // Deactivate v1.0 -> only v2.0 remains active
             var (deactV1Code, deactV1Doc) = await SendJsonAsync(pubClient, pubCsrf, HttpMethod.Post,
-                $"/api/v1/integrations/{intAId}/consumer-versions/{v1Id}/deactivate");
+                $"/api/v1/integrations/{intAId}/consumer-versions/{v1Id}/deactivate", new { reason = "Consumer rollout" });
             Assert.Equal(HttpStatusCode.OK, deactV1Code);
             Assert.Single(deactV1Doc!.RootElement.GetProperty("activeUsages").EnumerateArray());
             Assert.Equal(v2Id, deactV1Doc.RootElement.GetProperty("activeUsage").GetProperty("apiVersionId").GetGuid());
@@ -581,7 +611,7 @@ public sealed class PublishingPortalS12IntegrationTests
             var activeUsageId = deactV1Doc.RootElement.GetProperty("activeUsage").GetProperty("id").GetGuid();
             var repeatedAssignments = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ =>
                 SendJsonAsync(pubClient, pubCsrf, HttpMethod.Put,
-                    $"/api/v1/integrations/{intAId}/consumer-version", new { apiVersionId = v2Id })));
+                    $"/api/v1/integrations/{intAId}/consumer-version", new { apiVersionId = v2Id, reason = "Consumer rollout" })));
             foreach (var repeated in repeatedAssignments)
             {
                 Assert.Equal(HttpStatusCode.OK, repeated.Status);
@@ -591,11 +621,11 @@ public sealed class PublishingPortalS12IntegrationTests
 
             // Deactivate v2.0 -> 0 active versions is allowed; then re-activate v2.0 for portal assertions
             var (deactV2Code, deactV2Doc) = await SendJsonAsync(pubClient, pubCsrf, HttpMethod.Post,
-                $"/api/v1/integrations/{intAId}/consumer-versions/{v2Id}/deactivate");
+                $"/api/v1/integrations/{intAId}/consumer-versions/{v2Id}/deactivate", new { reason = "Consumer rollout" });
             Assert.Equal(HttpStatusCode.OK, deactV2Code);
             Assert.Empty(deactV2Doc!.RootElement.GetProperty("activeUsages").EnumerateArray());
             Assert.Equal(HttpStatusCode.OK, (await SendJsonAsync(pubClient, pubCsrf, HttpMethod.Post,
-                $"/api/v1/integrations/{intAId}/consumer-versions/{v2Id}/activate")).Status);
+                $"/api/v1/integrations/{intAId}/consumer-versions/{v2Id}/activate", new { reason = "Consumer rollout" })).Status);
 
             // P04 Portal Scoping: Staff user without ConsumerEntityId is rejected (403)
             Assert.Equal(HttpStatusCode.Forbidden, (await SendJsonAsync(pubClient, pubCsrf, HttpMethod.Get, "/api/v1/portal/integrations")).Status);

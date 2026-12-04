@@ -481,3 +481,9 @@ public sealed class WordDerivativeRecordEntity
     public DateTimeOffset CreatedAt { get; set; }
 }
 
+
+public sealed class GuideVersionGrantEntity
+{
+    public Guid UserId { get; set; }
+    public Guid ApiVersionId { get; set; }
+}
