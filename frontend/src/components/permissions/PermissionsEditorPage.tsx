@@ -1,11 +1,9 @@
 import { DOCUMENT_SCREEN_GROUPS, DOCUMENT_SCREEN_SECTIONS } from '../../utils/documentPermissionGroups';
 import {
   DOCUMENT_PERMISSION_DEPENDENCIES,
-  DOCUMENT_TO_SYSTEM_PREREQUISITES,
-  SYSTEM_CODE_LABELS_AR,
   SYSTEM_PERMISSION_DEPENDENCIES,
 } from '../../utils/permissionPresets';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiProblemError } from '../../api/authApi';
 import {
   getGuideVersionOptions,
@@ -502,33 +500,6 @@ export function PermissionsEditorPage({
     });
   }
 
-  // Live cross-tab diagnostic: detect enabled document permissions missing their required system permissions
-  const missingSystemPrereqs = useMemo(() => {
-    if (!documents?.items.length || !catalog) return [];
-    const neededCodes = new Set<string>();
-    for (const row of documents.items) {
-      for (const [code, cell] of Object.entries(row.cells)) {
-        const key = cellKey(row.documentId, code);
-        const decision = changes[key] ? changes[key].decision : cell.decision;
-        const effectiveAllowed = decision === 'GRANT' || (decision == null && cell.defaultAllowed);
-        if (!effectiveAllowed) continue;
-        for (const sysCode of DOCUMENT_TO_SYSTEM_PREREQUISITES[code] ?? []) {
-          neededCodes.add(sysCode);
-        }
-      }
-    }
-    const missing: PermissionDictionaryItem[] = [];
-    for (const code of neededCodes) {
-      const perm = permissionByCode.get(code.toLowerCase());
-      if (!perm) continue;
-      const isEnabled = draft[perm.id] === 'GRANT' || (draft[perm.id] == null && !!general?.inherited[perm.id]);
-      if (!isEnabled) {
-        missing.push(perm);
-      }
-    }
-    return missing;
-  }, [catalog, changes, documents, draft, general?.inherited, permissionByCode]);
-
   function leave() {
     if (!dirty) {
       onBack();
@@ -629,7 +600,7 @@ export function PermissionsEditorPage({
                 onClick={() => setTab(value)}
               >
                 {value === 'system' ? t('النظام', 'System') : t('الوثائق', 'Documents')}
-                {(value === 'system' ? systemChanges + guideChanges.length : documentChanges) > 0 && (
+                {(value === 'system' ? systemChanges : documentChanges + guideChanges.length) > 0 && (
                   <span className="permissions-change-dot" aria-label={t('تغييرات غير محفوظة', 'Unsaved changes')}>
                     {' '}•
                   </span>
@@ -711,19 +682,7 @@ export function PermissionsEditorPage({
                   labels={tableLabels}
                   onChange={setSystemPermissionIds}
                 />
-                {kind === 'users' && activeSection === 'integrations' && (guideOptions.length > 0 || guideError) && (
-                  <fieldset disabled={saving || !canManageSystem}>
-                    <legend>{t('الإصدارات المعروضة في دليل الربط', 'Versions visible in the integration guide')}</legend>
-                    {guideError && <p role="alert">{guideError}</p>}
-                    {guideOptions.map(o => (
-                      <label key={o.apiVersionId} style={{ display: 'block' }}>
-                        <input type="checkbox" checked={guideDraft[o.apiVersionId] ?? o.selected}
-                          onChange={e => setGuideDraft({ ...guideDraft, [o.apiVersionId]: e.target.checked })} />
-                        <bdi>{o.referenceCode} · {o.versionLabel}</bdi>
-                      </label>
-                    ))}
-                  </fieldset>
-                )}
+
               </>
             )}
           </div>
@@ -735,54 +694,13 @@ export function PermissionsEditorPage({
               </p>
             ) : (
               <>
-                {missingSystemPrereqs.length > 0 && (
-                  <div
-                    className="slot-stat-box"
-                    role="alert"
-                    style={{
-                      marginBottom: 12,
-                      borderInlineStart: '4px solid var(--brand-gold, #c68d28)',
-                    }}
-                  >
-                    <div className="row between wrap" style={{ alignItems: 'center', gap: 10 }}>
-                      <div style={{ fontSize: '0.88rem' }}>
-                        <strong>
-                          {t(
-                            'تنبيه: هذه الصلاحيات على الوثائق تحتاج أيضاً تفعيل الصلاحيات العامة التالية في (صلاحيات النظام): ',
-                            'Notice: Enabled document permissions also require these System permissions: '
-                          )}
-                        </strong>
-                        {missingSystemPrereqs
-                          .map((p) => (ar ? SYSTEM_CODE_LABELS_AR[p.code] ?? p.code : p.code))
-                          .join('، ')}
-                      </div>
-                      {canManageSystem && (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          disabled={saving}
-                          onClick={() =>
-                            setSystemPermissionIds(
-                              missingSystemPrereqs.map((p) => p.id),
-                              true
-                            )
-                          }
-                        >
-                          {t('تفعيلها تلقائياً في النظام', 'Enable in System automatically')}
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                )}
-
                 <nav className="permissions-document-nav" aria-label={t('مجموعات إجراءات الوثائق', 'Document action groups')}>
                   {DOCUMENT_SCREEN_SECTIONS.map((section) => (
                     <div className="permissions-document-section" role="group"
                       aria-labelledby={`permissions-section-${section.id}`} key={section.id}>
                       <h3 id={`permissions-section-${section.id}`}>{ar ? section.ar : section.en}</h3>
                       <div className="permissions-groups">
-                        {DOCUMENT_SCREEN_GROUPS.filter((g) => g.section === section.id).map((g) => (
+                        {DOCUMENT_SCREEN_GROUPS.filter((g) => g.section === section.id && (g.id !== 'guide' || kind === 'users')).map((g) => (
                           <button
                             type="button"
                             key={g.id}
@@ -828,6 +746,30 @@ export function PermissionsEditorPage({
                     retryLabel={t('إعادة المحاولة', 'Retry')}
                     onRetry={() => setDocReload((x) => x + 1)}
                   />
+                ) : group.id === 'guide' && kind === 'users' ? (
+                  guideError ? <p role="alert">{guideError}</p> :
+                  <div className="permissions-table-scroll">
+                    <table className="data-table permissions-grid">
+                      <thead><tr><th>{t('الوثيقة / مجموعة API', 'Document / API group')}</th>
+                        <th>{t('عرض في دليل الربط', 'View in integration guide')}</th></tr></thead>
+                      <tbody>{(documents?.items ?? []).map(row => (
+                        <Fragment key={row.documentId}>
+                          <tr><th scope="row"><span className="permissions-row-title">{row.title}</span><br />
+                            <small>{row.groupName}</small></th><td /></tr>
+                          {guideOptions.filter(option => option.documentId === row.documentId).map(option => (
+                            <tr key={option.apiVersionId}>
+                              <th scope="row" style={{ paddingInlineStart: 48 }}><bdi dir="ltr">{option.versionLabel}</bdi></th>
+                              <td><input className="perm-check" type="checkbox"
+                                aria-label={`${row.title} — ${option.versionLabel}`}
+                                disabled={saving || !canManageSystem || !row.canManage}
+                                checked={guideDraft[option.apiVersionId] ?? option.selected}
+                                onChange={event => setGuideDraft(previous => ({ ...previous, [option.apiVersionId]: event.target.checked }))} /></td>
+                            </tr>
+                          ))}
+                        </Fragment>
+                      ))}</tbody>
+                    </table>
+                  </div>
                 ) : (
                   <PermissionMatrixTable
                     rows={documentRows}

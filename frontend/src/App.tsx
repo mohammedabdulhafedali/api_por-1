@@ -14,6 +14,7 @@ import { RequirementTemplatesPage } from './components/configuration/Requirement
 import { ApiDocumentsPage } from './components/documents/ApiDocumentsPage';
 import { IntegrationsPage } from './components/integrations/IntegrationsPage';
 import { IntegrationGuidePage } from './components/guide/IntegrationGuidePage';
+import { DocumentationGuidePage } from './components/guide/DocumentationGuidePage';
 import { AuditLogPage } from './components/monitoring/AuditLogPage';
 import { DashboardPage } from './components/monitoring/DashboardPage';
 import { NotificationBellControl } from './components/monitoring/NotificationBellControl';
@@ -115,6 +116,7 @@ const NAV_REQUIRED_PERMISSIONS: Record<string, string[]> = {
   'UI-04G': ['api_groups.view'],
   'UI-22': ['integrations.view'],
   'UI-GUIDE': ['guide.view'],
+  'UI-DOCUMENTATION-GUIDE': ['documentation_guide.view'],
 };
 
 function canAccessNavItem(navId: string, permSet: ReadonlySet<string>): boolean {
@@ -812,6 +814,8 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
               setSessionUser(null);
             }}
           />
+        ) : activeNavItem.id === 'UI-DOCUMENTATION-GUIDE' ? (
+          <DocumentationGuidePage lang={lang} />
         ) : activeNavItem.id === 'UI-GUIDE' ? (
           <IntegrationGuidePage lang={lang} />
         ) : activeNavItem.id === 'UI-15' ? (

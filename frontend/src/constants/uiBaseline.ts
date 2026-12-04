@@ -138,6 +138,11 @@ export const SIDEBAR_GROUPS: NavGroupSpec[] = [
         label: { ar: 'وثائق API', en: 'API Documents' },
         routePreview: '/api-documents',
       },
+      {
+        id: 'UI-DOCUMENTATION-GUIDE',
+        label: { ar: 'دليل التوثيق', en: 'Documentation Guide' },
+        routePreview: '/api-documents/documentation-guide',
+      },
     ],
   },
   {

@@ -69,12 +69,13 @@ describe('Subject permission editor', () => {
       groupLabelEn: 'Integrations', titleAr: 'دليل الربط', titleEn: 'Integration Guide', technicalPath: '', applicableColumnIds: ['view'] }];
     matrix.permissions.push({ ...matrix.permissions[0], ...guide, permissionId: guide.id });
     vi.mocked(generalApi.getUserPermissionsMatrix).mockResolvedValue(matrix);
-    const options = ['v1', 'v2'].map(version => ({ apiVersionId: version, versionLabel: version, referenceCode: 'INT', selected: false }));
+    const options = ['v1', 'v2'].map(version => ({ apiVersionId: version, versionLabel: version, referenceCode: 'INT', documentId: 'doc-1', selected: false }));
     vi.mocked(generalApi.getGuideVersionOptions).mockResolvedValue(options);
     mount('users');
-    fireEvent.click(await screen.findByRole('button', { name: 'التكاملات' }));
-    fireEvent.click(await screen.findByLabelText('INT · v2'));
-    expect(screen.getByLabelText('INT · v1')).not.toBeChecked();
+    fireEvent.click(await screen.findByRole('tab', { name: 'الوثائق' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'دليل الربط' }));
+    fireEvent.click(await screen.findByLabelText('وثيقة تجريبية 1 — v2'));
+    expect(screen.getByLabelText('وثيقة تجريبية 1 — v1')).not.toBeChecked();
     await confirmSave();
     await waitFor(() => expect(generalApi.updateGuideVersionOptions).toHaveBeenCalledWith(
       'user-1', [{ ...options[1], selected: true }], 'ar'));
