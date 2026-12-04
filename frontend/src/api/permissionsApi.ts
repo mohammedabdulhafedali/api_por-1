@@ -182,6 +182,7 @@ export async function replaceUserPermissionOverrides(
 
 
 export interface GuideVersionOption {
+  documentId: string;
   apiVersionId: string;
   versionLabel: string;
   referenceCode: string;

@@ -146,6 +146,7 @@ public static class PlatformPermissionCatalog
         // 5. API Documents
         new("UI-GROUPS", "documents", "وثائق API", "API Documents", "مجموعة واجهات API", "API Interface Groups", "/api/v1/api-groups", ["view", "create", "edit", "delete"]),
         new("UI-21", "documents", "وثائق API", "API Documents", "وثائق API", "API Documents", "/api/v1/api-documents", ["view", "create", "edit", "delete", "assign"]),
+        new("UI-DOCUMENTATION-GUIDE", "documents", "وثائق API", "API Documents", "دليل التوثيق", "Documentation Guide", "/api/v1/documentation-guide", ["view"]),
 
         // 6. Integrations (Main Screen & Integration Guide)
         new("UI-22", "integrations", "التكاملات", "Integrations", "التكاملات", "Integrations", "/api/v1/integrations", ["view", "create", "delete", "assign"]),
@@ -287,7 +288,8 @@ public static class PlatformPermissionCatalog
 
         new("versions.usage.view", "versions.usage", "view", "UI-12-USAGE", "integration_details", "view"),
         new("versions.usage.manage", "versions.usage", "manage", "UI-12-USAGE", "integration_details", "manage"),
-        new("guide.view", "integration_guide", "view", "UI-GUIDE", "integrations", "view")
+        new("guide.view", "integration_guide", "view", "UI-GUIDE", "integrations", "view"),
+        new("documentation_guide.view", "documentation_guide", "view", "UI-DOCUMENTATION-GUIDE", "documents", "view")
     ];
 
     public static readonly IReadOnlyDictionary<string, string> SplitPermissionToLegacyParent =

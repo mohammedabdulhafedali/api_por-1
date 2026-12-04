@@ -57,6 +57,7 @@ export const DOCUMENT_SCREEN_GROUPS = [
     en: 'Document Details',
     codes: ['doc.view', 'doc.edit', 'doc.delete'],
   },
+  { id: 'guide', section: 'documents', ar: 'دليل الربط', en: 'Integration Guide', codes: [] },
   {
     id: 'integration',
     section: 'integrations',

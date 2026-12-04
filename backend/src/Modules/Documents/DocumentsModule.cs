@@ -27,6 +27,7 @@ public sealed class DocumentsModule : IBackendModule
     public void RegisterServices(IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<IDocumentManagementService, DocumentManagementService>();
+        services.AddScoped<IDocumentationGuideService, DocumentationGuideService>();
         services.AddScoped<SubjectDocumentPermissionsService>();
     }
 
@@ -45,6 +46,42 @@ public sealed class DocumentsModule : IBackendModule
                 return Results.NoContent();
             }).WithCsrfValidation()
             .RequireGeneralPermission("documents.permissions.manage", "SUBJECT_DOCUMENT_ACL_WRITE_DENIED", "API_DOCUMENT");
+
+        var guide = endpoints.MapGroup("/documentation-guide")
+            .WithTags("Developer Documentation Guide")
+            .RequireAuthorization();
+
+        guide.MapGet("/", async (
+                [FromQuery] Guid? documentId,
+                HttpContext httpContext,
+                IDocumentationGuideService service,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await service.GetGuideAsync(
+                    httpContext.User, documentId, httpContext.TraceIdentifier, cancellationToken);
+                return Results.Ok(result);
+            })
+            .RequireGeneralPermission("documentation_guide.view", "DOCUMENTATION_GUIDE_READ_DENIED", "DOCUMENTATION_GUIDE")
+            .WithName("GetDocumentationGuide")
+            .Produces<DocumentationGuideResponse>(StatusCodes.Status200OK);
+
+        guide.MapGet("/templates/{templateKey}/download", async (
+                string templateKey,
+                [FromQuery] bool? preview,
+                HttpContext httpContext,
+                IDocumentationGuideService service,
+                CancellationToken cancellationToken) =>
+            {
+                var (stream, fileName, contentType, _) = await service.OpenTemplateAsync(
+                    httpContext.User, templateKey, cancellationToken);
+                httpContext.Response.Headers.XContentTypeOptions = "nosniff";
+                httpContext.Response.Headers.CacheControl = "no-store, no-cache";
+                return preview == true
+                    ? Results.File(stream, contentType, enableRangeProcessing: false)
+                    : Results.File(stream, contentType, fileDownloadName: fileName, enableRangeProcessing: false);
+            })
+            .RequireGeneralPermission("documentation_guide.view", "DOCUMENTATION_GUIDE_TEMPLATE_DENIED", "DOCUMENTATION_GUIDE")
+            .WithName("DownloadDocumentationGuideTemplate");
 
         var docs = endpoints.MapGroup("/api-documents")
             .WithTags("API Documents & Access Control (S06)")
