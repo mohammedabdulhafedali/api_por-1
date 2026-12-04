@@ -1,3 +1,4 @@
+using ApiGovernance.Modules.VersionsFiles.Storage;
 using System.Security.Claims;
 using ApiGovernance.Modules.Documents.Contracts;
 using ApiGovernance.Shared.Contracts;
@@ -24,49 +25,18 @@ public interface IDocumentationGuideService
 public sealed class DocumentationGuideService(
     ApiGovernanceDbContext dbContext,
     IServerAuthorizationService serverAuthorization,
-    IDocumentAuthorizationService documentAuthorization) : IDocumentationGuideService
+    IDocumentAuthorizationService documentAuthorization, IPrivateFileStore fileStore) : IDocumentationGuideService
 {
     private const string DocxContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
-    private sealed record TemplateMeta(
-        string Key,
-        string FileName,
-        string TitleAr,
-        string TitleEn,
-        string DescriptionAr,
-        string DescriptionEn);
-
-    private static readonly IReadOnlyList<TemplateMeta> OfficialTemplates =
-    [
-        new(
-            Key: "blank",
-            FileName: "04_Blank_API_Integration_Documentation_Template.docx",
-            TitleAr: "القالب الفارغ الرسمي للتوثيق",
-            TitleEn: "Blank API Integration Documentation Template",
-            DescriptionAr: "القالب الكامل الفارغ الجاهز للتعبئة بجميع الجداول والأعمدة المعتمدة.",
-            DescriptionEn: "Official blank Word template ready to be filled with all required tables and columns."),
-        new(
-            Key: "structured",
-            FileName: "02_API_Template_Structured_Preview.docx",
-            TitleAr: "القالب المنظّم وقواعد التعبئة",
-            TitleEn: "Structured Template & Completion Rules",
-            DescriptionAr: "يوضح قواعد الإلزام (M / C / O / N/A) وضوابط التسليم لكل حقل.",
-            DescriptionEn: "Explains completion rules (M / C / O / N/A) and mandatory submission controls per field."),
-        new(
-            Key: "example",
-            FileName: "03_Completed_API_Documentation_Example.docx",
-            TitleAr: "مثال تطبيقي مكتمل (Meridian ERP)",
-            TitleEn: "Completed API Documentation Example (Meridian ERP)",
-            DescriptionAr: "نموذج مكتمل يوضّح للمطور كيفية كتابة الأقسام والأمثلة والأخطاء بشكل عملي.",
-            DescriptionEn: "Completed reference example showing how to document endpoints, payloads, errors, and policies."),
-        new(
-            Key: "short",
-            FileName: "01_Short_API_Documentation_Template.docx",
-            TitleAr: "القالب المختصر السريع",
-            TitleEn: "Short API Documentation Template",
-            DescriptionAr: "نسخة مختصرة من 10 أقسام للتكاملات البسيطة.",
-            DescriptionEn: "Concise 10-section template for straightforward API integrations.")
-    ];
+    private static readonly Dictionary<string, string> OfficialFiles = new()
+    {
+        ["blank"] = "04_Blank_API_Integration_Documentation_Template.docx",
+        ["structured"] = "02_API_Template_Structured_Preview.docx",
+        ["example"] = "03_Completed_API_Documentation_Example.docx",
+        ["short"] = "01_Short_API_Documentation_Template.docx",
+    };
+    internal static bool IsOfficial(string? key) => key != null && OfficialFiles.ContainsKey(key);
 
     public async Task<DocumentationGuideResponse> GetGuideAsync(
         ClaimsPrincipal actorPrincipal,
@@ -121,14 +91,35 @@ public sealed class DocumentationGuideService(
             context = await BuildDocumentContextAsync(selectedDoc, selectedOption, cancellationToken);
         }
 
-        var templates = BuildTemplateDtos();
+        var content = GuideEditing.Decode((await GuideEditing.Read(dbContext, cancellationToken)).Published);
+        var steps = content.Steps.Where(s => s.Visible).ToArray();
+        var templates = new List<DocumentationGuideTemplateDto>();
+        foreach (var t in content.Templates.Where(t => t.Visible && steps.Any(s => s.Templates)))
+        {
+            string name;
+            long size;
+            if (OfficialFiles.TryGetValue(t.Source, out var file))
+            {
+                name = file;
+                var info = new FileInfo(ResolveTemplatePath(file));
+                size = info.Exists ? info.Length : 0;
+            }
+            else
+            {
+                var asset = await GuideEditing.FindAsset(dbContext, Guid.Parse(t.Source), cancellationToken);
+                if (asset?.Status != "CLEAN") continue;
+                name = asset.Filename;
+                size = asset.SizeBytes;
+            }
+            templates.Add(new(t.Key, name, t.TitleAr, t.TitleEn, t.BodyAr, t.BodyEn, size));
+        }
 
         return new DocumentationGuideResponse(
             AuthorizedDocuments: docOptions,
             SelectedDocumentId: selectedId,
             DocumentContext: context,
             Templates: templates,
-            TraceId: traceId);
+            TraceId: traceId, Steps: steps);
     }
 
     public async Task<(Stream ContentStream, string FileName, string ContentType, long SizeBytes)> OpenTemplateAsync(
@@ -138,17 +129,18 @@ public sealed class DocumentationGuideService(
     {
         await serverAuthorization.RequireActiveAuthenticatedUserAsync(actorPrincipal, cancellationToken);
 
-        var meta = OfficialTemplates.FirstOrDefault(
-            t => string.Equals(t.Key, templateKey?.Trim(), StringComparison.OrdinalIgnoreCase));
-
-        if (meta is null)
+        var content = GuideEditing.Decode((await GuideEditing.Read(dbContext, cancellationToken)).Published);
+        var template = content.Templates.SingleOrDefault(t => t.Visible && t.Key == templateKey);
+        if (template == null || !content.Steps.Any(s => s.Visible && s.Templates))
+            throw ApiContractException.NotFound("القالب غير متاح.", "Template unavailable.");
+        if (!OfficialFiles.TryGetValue(template.Source, out var fileName))
         {
-            throw ApiContractException.NotFound(
-                messageAr: "القالب المطلوب غير موجود.",
-                messageEn: "The requested documentation template was not found.");
+            var asset = await GuideEditing.FindAsset(dbContext, Guid.Parse(template.Source), cancellationToken);
+            if (asset?.Status != "CLEAN") throw ApiContractException.NotFound("القالب غير متاح.", "Template unavailable.");
+            var result = await fileStore.OpenVerifiedImmutableObjectReadStreamAsync(asset.StorageKey, asset.Sha256, cancellationToken);
+            return (result.Stream, asset.Filename, DocxContentType, result.SizeBytes);
         }
-
-        var fullPath = ResolveTemplatePath(meta.FileName);
+        var fullPath = ResolveTemplatePath(fileName);
         if (!File.Exists(fullPath))
         {
             throw ApiContractException.NotFound(
@@ -158,7 +150,7 @@ public sealed class DocumentationGuideService(
 
         var info = new FileInfo(fullPath);
         Stream stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, useAsync: true);
-        return (stream, meta.FileName, DocxContentType, info.Length);
+        return (stream, fileName, DocxContentType, info.Length);
     }
 
     private async Task<List<DocumentationGuideDocumentOptionDto>> BuildDocumentOptionsAsync(
@@ -309,23 +301,6 @@ public sealed class DocumentationGuideService(
             ChangePolicyName: policy?.Name ?? "—",
             ChangePolicyNameEn: string.IsNullOrWhiteSpace(policy?.NameEn) ? (policy?.Name ?? "—") : policy!.NameEn,
             ChangeTypes: changeTypes);
-    }
-
-    private static List<DocumentationGuideTemplateDto> BuildTemplateDtos()
-    {
-        return OfficialTemplates.Select(t =>
-        {
-            var path = ResolveTemplatePath(t.FileName);
-            var size = File.Exists(path) ? new FileInfo(path).Length : 0L;
-            return new DocumentationGuideTemplateDto(
-                Key: t.Key,
-                FileName: t.FileName,
-                TitleAr: t.TitleAr,
-                TitleEn: t.TitleEn,
-                DescriptionAr: t.DescriptionAr,
-                DescriptionEn: t.DescriptionEn,
-                SizeBytes: size);
-        }).ToList();
     }
 
     private static string ResolveTemplatePath(string fileName)

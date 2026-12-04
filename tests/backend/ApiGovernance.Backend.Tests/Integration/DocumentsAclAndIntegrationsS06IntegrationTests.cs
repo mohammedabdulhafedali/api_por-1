@@ -183,6 +183,39 @@ public sealed class DocumentsAclAndIntegrationsS06IntegrationTests
     }
 
     [Fact]
+    public async Task DocumentationGuide_PublishesOnlySavedDraft_RejectsStaleChanges_AndRestoresPrevious()
+    {
+        await ResetIsolatedDatabaseAsync();
+        var (factory, spy, _) = CreateFactory();
+        await using var host = factory;
+        var (_, client, csrf) = await BootstrapAndLoginAdminAsync(host, spy);
+        using var session = client;
+        session.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf);
+        const string guide = "/api/v1/documentation-guide";
+        var editor = await session.GetFromJsonAsync<System.Text.Json.Nodes.JsonObject>(guide + "/editor/");
+        var content = editor!["content"]!.AsObject();
+        var original = content["steps"]![0]!["titleEn"]!.GetValue<string>();
+        content["steps"]![0]!["titleEn"] = "Changed guide title";
+        var revision = editor["revision"]!.GetValue<long>();
+        async Task<string> PublishedTitle()
+        {
+            var page = await session.GetFromJsonAsync<System.Text.Json.Nodes.JsonObject>(guide);
+            return page!["steps"]![0]!["titleEn"]!.GetValue<string>();
+        }
+        using var saved = await session.PostAsJsonAsync(guide + "/editor/draft", new { revision, content });
+        saved.EnsureSuccessStatusCode();
+        Assert.Equal(original, await PublishedTitle());
+        using var stale = await session.PostAsJsonAsync(guide + "/editor/publish", new { revision });
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        using var published = await session.PostAsJsonAsync(guide + "/editor/publish", new { revision = revision + 1 });
+        published.EnsureSuccessStatusCode();
+        Assert.Equal("Changed guide title", await PublishedTitle());
+        using var restored = await session.PostAsJsonAsync(guide + "/editor/rollback", new { revision = revision + 2 });
+        restored.EnsureSuccessStatusCode();
+        Assert.Equal(original, await PublishedTitle());
+    }
+
+    [Fact]
     public async Task DocumentsAndIntegrations_D01ToD04AndI07_EnforcesDerivedTitleSameSystemBlockDefaultRestrictedAntiIdorAdr01And1To1LinkProtection()
     {
         await ResetIsolatedDatabaseAsync();

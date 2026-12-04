@@ -51,6 +51,8 @@ public sealed class DocumentsModule : IBackendModule
             .WithTags("Developer Documentation Guide")
             .RequireAuthorization();
 
+        GuideEditing.Map(guide);
+
         guide.MapGet("/", async (
                 [FromQuery] Guid? documentId,
                 HttpContext httpContext,

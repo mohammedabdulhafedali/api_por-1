@@ -8,17 +8,18 @@ vi.mock('../api/documentationGuideApi');
 vi.mock('../api/versionsFilesApi');
 vi.mock('docx-preview', () => ({ renderAsync: vi.fn().mockResolvedValue(undefined) }));
 
-const templates = ['blank', 'example', 'structured', 'short'].map(key => ({
+const templates = ['short', 'structured', 'example', 'blank'].map(key => ({
   key, fileName: `${key}.docx`, titleAr: key, titleEn: key,
   descriptionAr: key, descriptionEn: key, sizeBytes: 100,
 }));
+const steps = [{ key: 'files', titleAr: 'القوالب', titleEn: 'Templates', bodyAr: '', bodyEn: '', visible: true, templates: true }];
 const documents = ['a', 'b'].map(id => ({
   id, derivedTitle: `وثيقة ${id}`, derivedTitleEn: `Document ${id}`,
   apiGroupName: 'مجموعة', apiGroupNameEn: 'Group', state: 'ACTIVE',
 }));
 function response(id: string) {
   return {
-    authorizedDocuments: documents, selectedDocumentId: id, templates, traceId: 'test',
+    authorizedDocuments: documents, selectedDocumentId: id, templates, steps, traceId: 'test',
     documentContext: {
       documentId: id, derivedTitle: id, derivedTitleEn: id,
       requirementTemplateName: 'قالب', requirementTemplateNameEn: 'Template',
@@ -40,7 +41,7 @@ describe('Documentation guide', () => {
     vi.mocked(api.getDocumentationGuide).mockImplementation(async id => response(id || 'a'));
     vi.mocked(api.fetchDocumentationGuideTemplateBuffer).mockResolvedValue(new ArrayBuffer(0));
     vi.mocked(api.getDocumentationGuideTemplateDownloadUrl).mockReturnValue('/template');
-    vi.mocked(files.downloadBinaryFileVerified).mockResolvedValue(undefined);
+    vi.mocked(files.downloadBinaryFileVerified).mockResolvedValue({ filename: "short.docx" });
     render(<DocumentationGuidePage lang="ar" />);
     expect(await screen.findByText('ملف a')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'معاينة' })).toHaveLength(4);
@@ -56,10 +57,31 @@ describe('Documentation guide', () => {
 
   it('keeps the guide available when there are no accessible documents', async () => {
     vi.mocked(api.getDocumentationGuide).mockResolvedValue({
-      authorizedDocuments: [], selectedDocumentId: null, documentContext: null, templates, traceId: 'test',
+      authorizedDocuments: [], selectedDocumentId: null, documentContext: null, templates, steps, traceId: 'test',
     });
     render(<DocumentationGuidePage lang="en" />);
+    expect(screen.queryByText('Manage guide')).toBeNull();
     expect(await screen.findByText(/No API documents are currently visible/)).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Preview' })).toHaveLength(4);
   });
+});
+
+it('saves a manager edit as a draft before publishing', async () => {
+  vi.mocked(api.getDocumentationGuide).mockResolvedValue(response('a'));
+  const editor = { revision: 1, content: { steps, templates: [] }, hasDraft: false, canRollback: false };
+  const changed = { ...steps[0], titleEn: 'Updated instructions' };
+  const draft = { ...editor, revision: 2, content: { steps: [changed], templates: [] }, hasDraft: true };
+  vi.mocked(api.guideEditorRequest).mockResolvedValueOnce(editor).mockResolvedValueOnce(draft)
+    .mockResolvedValueOnce({ ...draft, revision: 3, hasDraft: false, canRollback: true });
+  render(<DocumentationGuidePage lang="en" canManage />);
+  fireEvent.click(await screen.findByText('Manage guide'));
+  fireEvent.click(await screen.findByText('1. Templates'));
+  fireEvent.change(screen.getByLabelText('English title'), { target: { value: changed.titleEn } });
+  expect(screen.getByText('Publish draft')).toBeDisabled();
+  fireEvent.click(screen.getByText('Save draft'));
+  await screen.findByText('Draft saved.');
+  expect(api.guideEditorRequest).toHaveBeenCalledWith('en', 'draft', { revision: 1, content: draft.content });
+  fireEvent.click(screen.getByText('Publish draft'));
+  await screen.findByText('Published guide updated.');
+  expect(api.guideEditorRequest).toHaveBeenCalledWith('en', 'publish', { revision: 2, content: undefined });
 });

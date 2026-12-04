@@ -4,6 +4,7 @@
     <AssemblyName>ApiGovernance.Modules.Documents</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\VersionsFiles\ApiGovernance.Modules.VersionsFiles.csproj" />
     <ProjectReference Include="..\..\Shared\ApiGovernance.Shared\ApiGovernance.Shared.csproj" />
   </ItemGroup>
   <ItemGroup>

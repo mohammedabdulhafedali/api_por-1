@@ -815,7 +815,7 @@ export function App({ initialAuthenticatedUser }: AppProps = {}) {
             }}
           />
         ) : activeNavItem.id === 'UI-DOCUMENTATION-GUIDE' ? (
-          <DocumentationGuidePage lang={lang} />
+          <DocumentationGuidePage lang={lang} canManage={sessionUser.permissions.includes('documentation_guide.manage')} />
         ) : activeNavItem.id === 'UI-GUIDE' ? (
           <IntegrationGuidePage lang={lang} />
         ) : activeNavItem.id === 'UI-15' ? (
