@@ -1,3 +1,4 @@
+import { fetchCsrfToken } from './authApi';
 import { AppLanguage } from '../constants/uiBaseline';
 
 async function ensureOk<T>(res: Response, lang: AppLanguage): Promise<T> {
@@ -82,6 +83,7 @@ export interface DocumentationGuideTemplate {
 }
 
 export interface DocumentationGuideResponse {
+  steps: GuideItem[];
   authorizedDocuments: DocumentationGuideDocumentOption[];
   selectedDocumentId?: string | null;
   documentContext?: DocumentationGuideDocumentContext | null;
@@ -122,4 +124,35 @@ export async function fetchDocumentationGuideTemplateBuffer(
     await ensureOk<unknown>(res, lang);
   }
   return res.arrayBuffer();
+}
+
+export interface GuideItem {
+  key: string;
+  titleAr: string;
+  titleEn: string;
+  bodyAr: string;
+  bodyEn: string;
+  visible: boolean;
+  templates?: boolean;
+  source?: string;
+}
+export interface GuideContent { steps: GuideItem[]; templates: GuideItem[] }
+export interface GuideEditorState { revision: number; content: GuideContent; hasDraft: boolean; canRollback: boolean }
+
+export async function guideEditorRequest<T>(lang: AppLanguage, action = '', payload?: object): Promise<T> {
+  const headers: Record<string, string> = { 'Accept-Language': lang };
+  let body: BodyInit | undefined;
+  if (payload) {
+    const csrf = await fetchCsrfToken(lang);
+    headers[csrf.headerName] = csrf.token;
+    if (payload instanceof FormData) body = payload;
+    else {
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify(payload);
+    }
+  }
+  const res = await fetch('/api/v1/documentation-guide/editor/' + action, {
+    method: payload ? 'POST' : 'GET', credentials: 'include', headers, body,
+  });
+  return ensureOk<T>(res, lang);
 }

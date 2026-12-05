@@ -5,7 +5,8 @@ public sealed record DocumentationGuideResponse(
     Guid? SelectedDocumentId,
     DocumentationGuideDocumentContextDto? DocumentContext,
     IReadOnlyList<DocumentationGuideTemplateDto> Templates,
-    string TraceId);
+    string TraceId,
+    IReadOnlyList<GuideStep>? Steps = null);
 
 public sealed record DocumentationGuideDocumentOptionDto(
     Guid Id,

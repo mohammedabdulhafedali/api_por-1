@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { GuideEditor } from './GuideEditor';
 import { renderAsync } from 'docx-preview';
 import { AppLanguage } from '../../constants/uiBaseline';
 import {
@@ -18,7 +19,8 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function DocumentationGuidePage({ lang }: { lang: AppLanguage }) {
+export function DocumentationGuidePage({ lang, canManage = false }: { lang: AppLanguage; canManage?: boolean }) {
+  const [editing, setEditing] = useState(false);
   const ar = lang === 'ar';
   const [data, setData] = useState<DocumentationGuideResponse | null>(null);
   const [selectedDocId, setSelectedDocId] = useState<string>('');
@@ -97,6 +99,8 @@ export function DocumentationGuidePage({ lang }: { lang: AppLanguage }) {
     }
   };
 
+  if (editing && canManage) return <GuideEditor lang={lang} onClose={() => { setEditing(false); void loadGuide(selectedDocId); }} />;
+
   if (loading && !data) {
     return <LoadingState title={ar ? 'جارٍ تحميل دليل التوثيق…' : 'Loading documentation guide…'} />;
   }
@@ -118,6 +122,7 @@ export function DocumentationGuidePage({ lang }: { lang: AppLanguage }) {
   return (
     <div className="stack" style={{ gap: 18 }}>
       {error && data && <ErrorState title={ar ? 'تعذر إتمام العملية' : 'Unable to complete action'} message={error} retryLabel={ar ? 'إعادة المحاولة' : 'Retry'} onRetry={() => void loadGuide(selectedDocId || undefined)} />}
+      {canManage && <Button onClick={() => setEditing(true)}>{ar ? 'إدارة الدليل' : 'Manage guide'}</Button>}
       {/* Header & Authorized Document Selector */}
       <section className="surface-card panel">
         <div className="row between wrap" style={{ gap: 16, alignItems: 'flex-end' }}>
@@ -163,17 +168,13 @@ export function DocumentationGuidePage({ lang }: { lang: AppLanguage }) {
         )}
       </section>
 
-      <section className="surface-card panel">
-        <h3 className="card-title heading-font">{ar ? '1. اختر الوثيقة والتكامل' : '1. Choose the document and integration'}</h3>
-        <p>{ar ? 'اختر الوثيقة أعلاه، ثم من القائمة الجانبية افتح «التكاملات» ← «التكاملات» واضغط «التفاصيل» أمام التكامل المرتبط بها.' : 'Choose the document above. In the sidebar, open Integrations → Integrations and select Details for its integration.'}</p>
-      </section>
-      {/* 4. Official Templates (Preview + Download) */}
-      <section className="surface-card panel">
-        <h3 className="card-title heading-font" style={{ marginBottom: 12 }}>
-          {ar ? '2. اقرأ ملفات التوثيق' : '2. Read the documentation files'}
-        </h3>
+      {data?.steps?.map((step, index) => (
+        <section className="surface-card panel" key={step.key}>
+          <h3 className="card-title heading-font">{index + 1}. {ar ? step.titleAr : step.titleEn}</h3>
+          <p style={{ whiteSpace: 'pre-line' }}>{ar ? step.bodyAr : step.bodyEn}</p>
+          {step.templates && (
         <div className="grid-2" style={{ gap: 12 }}>
-          {['short', 'structured', 'example', 'blank'].map(key => data?.templates.find(tpl => tpl.key === key)).filter((tpl): tpl is DocumentationGuideTemplate => !!tpl).map((tpl) => (
+          {data?.templates.map((tpl) => (
             <div key={tpl.key} className="slot-stat-box">
               <div className="row between wrap" style={{ gap: 8, alignItems: 'flex-start' }}>
                 <div style={{ flex: '1 1 200px' }}>
@@ -197,17 +198,9 @@ export function DocumentationGuidePage({ lang }: { lang: AppLanguage }) {
             </div>
           ))}
         </div>
-      </section>
-
-      <section className="surface-card panel">
-        <h3 className="card-title heading-font">{ar ? '3. جهّز ملفات التوثيق' : '3. Prepare the documentation files'}</h3>
-        <p>{ar ? 'عبّئ القالب الفارغ ببيانات API الفعلية. استعن بالقالب المنظّم والمثال المكتمل، واستخدم بيانات تجريبية في الأمثلة.' : 'Complete the blank template with the actual API details. Consult the structured template and completed example, and use synthetic example data.'}</p>
-        <h3 className="card-title heading-font">{ar ? '4. أنشئ نسخة التوثيق وارفع الملفات' : '4. Create a documentation revision and upload files'}</h3>
-        <p>{ar ? 'في تفاصيل التكامل افتح «الإصدارات»، واختر «ملفات هذا الإصدار». عند الحاجة أنشئ مسودة توثيق، ثم اضغط «رفع ملف جديد» وأكمل «رفع وفحص وحفظ الملف». انتظر نتيجة الفحص وارفع الملفات المطلوبة.' : 'In the integration details, open Versions and select Open Version Files. Create a documentation draft if needed, then choose Upload File and Upload, Scan & Store. Wait for the scan and upload the required files.'}</p>
-        <h3 className="card-title heading-font">{ar ? '5. أرسل للاعتماد وتابع المراجعة' : '5. Submit and follow the review'}</h3>
-        <p>{ar ? 'في تفاصيل التكامل راجع نسخة التوثيق وملفاتها، ثم اضغط «إرسال التوثيق للاعتماد». افتح تبويب «المراجعات والاعتمادات» لمتابعة «المرحلة الحالية» والدور المسؤول.' : 'In the integration details, review the documentation revision and files, then select Submit Revision. Open Approval Workflows to follow the Active Stage and responsible role.'}</p>
-        <p>{ar ? 'إذا كنت مؤهلاً لاتخاذ القرار في المرحلة الحالية وتملك الصلاحية، اضغط «اتخاذ قرار» ثم اختر القرار واضغط «تأكيد وتسجيل القرار». عند الإعادة للعمل أو الرفض، اكتب الملاحظات المطلوبة. إذا أُعيدت النسخة إليك، راجع الملاحظات وعدّل الملفات ثم أعد إرسالها.' : 'If you are eligible and have permission for the current stage, select Decide, choose a decision and select Confirm & Submit Decision. Add the required notes when returning or rejecting. If the revision is returned to you, review the notes, update the files and resubmit.'}</p>
-      </section>
+          )}
+        </section>
+      ))}
       {/* Dynamic Document Context (What to upload, Approval Route, Change Policy) */}
       {ctx && (
         <>
