@@ -122,7 +122,6 @@ export function DocumentationGuidePage({ lang, canManage = false }: { lang: AppL
   return (
     <div className="stack" style={{ gap: 18 }}>
       {error && data && <ErrorState title={ar ? 'تعذر إتمام العملية' : 'Unable to complete action'} message={error} retryLabel={ar ? 'إعادة المحاولة' : 'Retry'} onRetry={() => void loadGuide(selectedDocId || undefined)} />}
-      {canManage && <Button onClick={() => setEditing(true)}>{ar ? 'إدارة الدليل' : 'Manage guide'}</Button>}
       {/* Header & Authorized Document Selector */}
       <section className="surface-card panel">
         <div className="row between wrap" style={{ gap: 16, alignItems: 'flex-end' }}>
@@ -137,26 +136,33 @@ export function DocumentationGuidePage({ lang, canManage = false }: { lang: AppL
             </p>
           </div>
 
-          {docs.length > 0 && (
-            <div style={{ minWidth: 280, flex: '0 1 360px' }}>
-              <label
-                htmlFor="doc-guide-select"
-                style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 6 }}
-              >
-                {ar ? 'الوثيقة المختارة' : 'Selected API Document'}
-              </label>
-              <SelectInput
-                id="doc-guide-select"
-                value={selectedDocId}
-                disabled={loading}
-                onChange={(e) => handleDocumentChange(e.target.value)}
-                options={docs.map((d) => ({
-                  value: d.id,
-                  label: ar ? `${d.derivedTitle} (${d.apiGroupName})` : `${d.derivedTitleEn} (${d.apiGroupNameEn})`,
-                }))}
-              />
-            </div>
-          )}
+          <div className="row wrap" style={{ gap: 12, alignItems: 'flex-end' }}>
+            {docs.length > 0 && (
+              <div style={{ minWidth: 260, flex: '0 1 340px' }}>
+                <label
+                  htmlFor="doc-guide-select"
+                  style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 6 }}
+                >
+                  {ar ? 'الوثيقة المختارة' : 'Selected API Document'}
+                </label>
+                <SelectInput
+                  id="doc-guide-select"
+                  value={selectedDocId}
+                  disabled={loading}
+                  onChange={(e) => handleDocumentChange(e.target.value)}
+                  options={docs.map((d) => ({
+                    value: d.id,
+                    label: ar ? `${d.derivedTitle} (${d.apiGroupName})` : `${d.derivedTitleEn} (${d.apiGroupNameEn})`,
+                  }))}
+                />
+              </div>
+            )}
+            {canManage && (
+              <Button variant="primary" size="sm" onClick={() => setEditing(true)}>
+                {ar ? 'إدارة الدليل' : 'Manage guide'}
+              </Button>
+            )}
+          </div>
         </div>
 
         {docs.length === 0 && (
