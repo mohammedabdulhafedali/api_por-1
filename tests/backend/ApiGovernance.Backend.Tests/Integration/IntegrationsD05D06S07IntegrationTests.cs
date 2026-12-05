@@ -306,7 +306,8 @@ public sealed class IntegrationsD05D06S07IntegrationTests
             Assert.Equal(1, detDoc.RootElement.GetProperty("requirementRules").GetArrayLength());
             Assert.Equal(1, detDoc.RootElement.GetProperty("approvalStages").GetArrayLength());
             Assert.Equal(1, detDoc.RootElement.GetProperty("allowedChangeTypes").GetArrayLength());
-            Assert.True(detDoc.RootElement.GetProperty("recentAuditEvents").GetArrayLength() >= 2);
+            // Integration audit requires its own general permission, even for an assigned developer.
+            Assert.Equal(0, detDoc.RootElement.GetProperty("recentAuditEvents").GetArrayLength());
 
             // devUser cannot modify integration developers (403 Forbidden)
             var (devMutateDevs, _) = await SendAsync(devClient, devCsrf, HttpMethod.Put,

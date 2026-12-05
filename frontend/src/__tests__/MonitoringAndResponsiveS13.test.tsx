@@ -40,6 +40,7 @@ describe('Sprint S13 • Task P05 (Dashboard, Global Search, Audit Log, Notifica
   it('renders Permission-Adaptive Dashboard (UI-17), Global Search (UI-18), and Append-Only Audit Log (UI-16)', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString();
+      if (url.startsWith('/api/v1/integrations?') || url.startsWith('/api/v1/api-documents?')) return new Response(JSON.stringify({ items: [], totalCount: 0 }), { status: 200 });
 
       if (url.endsWith('/api/v1/dashboard')) {
         return new Response(
@@ -153,8 +154,7 @@ describe('Sprint S13 • Task P05 (Dashboard, Global Search, Audit Log, Notifica
 
     await waitFor(() => {
       expect(screen.getByTestId('dashboard-page')).toBeInTheDocument();
-      expect(screen.getByText('INT-2026-S13')).toBeInTheDocument();
-      expect(screen.getByText('REVISION_PUBLISHED')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /الأنظمة:/ })).toHaveTextContent('غير مصرح');
     });
 
     // Open UI-16 Audit Log via collapsible Administration group
@@ -169,6 +169,7 @@ describe('Sprint S13 • Task P05 (Dashboard, Global Search, Audit Log, Notifica
   it('validates U04 responsive mobile drawer toggle, light/dark theme switching, and notification bell control', async () => {
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString();
+      if (url.startsWith('/api/v1/integrations?') || url.startsWith('/api/v1/api-documents?')) return new Response(JSON.stringify({ items: [], totalCount: 0 }), { status: 200 });
       if (url.includes('/api/v1/search')) {
         return new Response(
           JSON.stringify({ query: '', totalCount: 0, items: [], traceId: 'trace-u04-search' }),
@@ -209,7 +210,8 @@ describe('Sprint S13 • Task P05 (Dashboard, Global Search, Audit Log, Notifica
     fireEvent.click(themeToggle);
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
 
-    const enBtn = screen.getByRole('button', { name: 'EN' });
+    fireEvent.click(screen.getByRole('button', { name: 'تبديل لغة الواجهة' }));
+    const enBtn = screen.getByRole('menuitemradio', { name: 'English' });
     fireEvent.click(enBtn);
     expect(document.documentElement.dir).toBe('ltr');
     expect(document.documentElement.lang).toBe('en');

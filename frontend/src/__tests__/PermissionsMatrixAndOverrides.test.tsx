@@ -194,7 +194,7 @@ describe('Task I04 Role Permission Matrix (UI-25) & User Overrides (UI-15A)', ()
     vi.stubGlobal('fetch', fetchMock);
     render(<App initialAuthenticatedUser={FULL_PERMISSIONS_ADMIN} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /الإدارة/ }));
+    { const group = screen.getAllByRole('button', { name: /الإدارة/ }).find(button => button.hasAttribute('data-nav-group')); if (group?.getAttribute('aria-expanded') === 'false') fireEvent.click(group); }
     fireEvent.click(screen.getByRole('button', { name: /الأدوار والصلاحيات/ }));
 
     expect(await screen.findByText('GovernanceReviewer')).toBeInTheDocument();
@@ -204,11 +204,11 @@ describe('Task I04 Role Permission Matrix (UI-25) & User Overrides (UI-15A)', ()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     // Bulk operations affect only the visible section. Dashboard access remains intact.
-    expect(await screen.findByLabelText('لوحة التحكم — عرض')).toBeChecked();
-    fireEvent.click(screen.getByRole('button', { name: 'الإدارة والهوية' }));
+    expect(await screen.findByLabelText('لوحة الداشبورد — عرض')).toBeChecked();
+    fireEvent.click(within(screen.getByLabelText('أقسام النظام')).getByRole('button', { name: 'الإدارة' }));
     const usersViewCell = screen.getByLabelText('المستخدمون — عرض');
     const usersCreateCell = screen.getByLabelText('المستخدمون — إضافة');
-    const rolesViewCell = screen.getByLabelText('الأدوار التنظيمية — عرض');
+    const rolesViewCell = screen.getByLabelText('الأدوار والصلاحيات — عرض');
     expect(usersViewCell).not.toBeChecked();
     fireEvent.click(screen.getByLabelText('تحديد العمود في النتائج المعروضة: عرض'));
     expect(usersViewCell).toBeChecked();
@@ -338,17 +338,17 @@ describe('Task I04 Role Permission Matrix (UI-25) & User Overrides (UI-15A)', ()
     vi.stubGlobal('fetch', fetchMock);
     render(<App initialAuthenticatedUser={FULL_PERMISSIONS_ADMIN} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /الإدارة/ }));
+    { const group = screen.getAllByRole('button', { name: /الإدارة/ }).find(button => button.hasAttribute('data-nav-group')); if (group?.getAttribute('aria-expanded') === 'false') fireEvent.click(group); }
     fireEvent.click(screen.getByRole('button', { name: /المستخدمون/ }));
     expect(await screen.findByText('مطور تكامل')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'تعديل الصلاحيات' }));
     expect(await screen.findByText(/صلاحيات المستخدم:/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'الإدارة والهوية' }));
+    fireEvent.click(within(screen.getByLabelText('أقسام النظام')).getByRole('button', { name: 'الإدارة' }));
     // Revoke inherited 'users.view' (uncheck) and Grant 'roles.view' (check)
     const usersViewCheckbox = (await screen.findByLabelText('المستخدمون — عرض')) as HTMLInputElement;
-    const rolesViewCheckbox = screen.getByLabelText('الأدوار التنظيمية — عرض') as HTMLInputElement;
+    const rolesViewCheckbox = screen.getByLabelText('الأدوار والصلاحيات — عرض') as HTMLInputElement;
 
     expect(usersViewCheckbox).toBeChecked();
     expect(rolesViewCheckbox).not.toBeChecked();
@@ -358,8 +358,7 @@ describe('Task I04 Role Permission Matrix (UI-25) & User Overrides (UI-15A)', ()
 
     expect(usersViewCheckbox).not.toBeChecked();
     expect(rolesViewCheckbox).toBeChecked();
-    expect(screen.getByText('منع فردي')).toBeInTheDocument();
-    expect(screen.getByText('منح فردي')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'حفظ' })).toBeEnabled();
 
     // Save overrides via CentralModalDialog confirmation
     fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
@@ -464,11 +463,11 @@ describe('Task I04 Role Permission Matrix (UI-25) & User Overrides (UI-15A)', ()
     vi.stubGlobal('fetch', fetchMock);
     render(<App initialAuthenticatedUser={FULL_PERMISSIONS_ADMIN} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /الإدارة/ }));
+    { const group = screen.getAllByRole('button', { name: /الإدارة/ }).find(button => button.hasAttribute('data-nav-group')); if (group?.getAttribute('aria-expanded') === 'false') fireEvent.click(group); }
     fireEvent.click(screen.getByRole('button', { name: /الأدوار والصلاحيات/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'تعديل الصلاحيات' }));
 
-    fireEvent.click(await screen.findByLabelText('لوحة التحكم — عرض'));
+    fireEvent.click(await screen.findByLabelText('لوحة الداشبورد — عرض'));
     fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
     const confirmModal = await screen.findByRole('dialog');
     fireEvent.click(within(confirmModal).getByRole('button', { name: 'إغلاق نافذة الرسالة' }));

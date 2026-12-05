@@ -94,7 +94,7 @@ export function DashboardPage({
     setLoading(true);
     setErrorMsg(null);
     const forbiddenResult = () =>
-      Promise.reject(new ApiProblemError('Forbidden', 403, 'Forbidden'));
+      Promise.reject(new ApiProblemError({ status: 403, code: 'Forbidden', title: 'Forbidden', message: 'Forbidden' }));
     try {
       const [
         systemsRes,

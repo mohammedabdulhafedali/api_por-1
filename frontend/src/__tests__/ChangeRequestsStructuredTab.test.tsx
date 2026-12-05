@@ -230,9 +230,10 @@ describe('Structured Change Requests Approval Stages & Inline Decisions', () => 
     fireEvent.click(await screen.findByRole('button', { name: /طلبات التغيير/ }));
 
     // Verify structured card header & requester
-    expect(await screen.findByText('● قيد المراجعة والاعتماد')).toBeInTheDocument();
+    expect(await screen.findByText('● قيد المراجعة')).toBeInTheDocument();
     expect(screen.getByText('أحمد المطوّر')).toBeInTheDocument();
-    expect(screen.getByText('v1.0.0 · Rev #1')).toBeInTheDocument();
+    expect(screen.getByText('v1.0.0')).toBeInTheDocument();
+    expect(screen.getByText('#1')).toBeInTheDocument();
     expect(screen.getByText('يتطلب تمرير رمز الفرع.')).toBeInTheDocument();
 
     // Verify inline approval stages table shows BOTH who approved and who hasn't yet

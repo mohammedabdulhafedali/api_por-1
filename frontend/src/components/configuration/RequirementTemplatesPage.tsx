@@ -222,8 +222,8 @@ export function RequirementTemplatesPage({
   const canDelete = permSet.has('requirements.delete');
 
   const [mode, setMode] = useState<PageMode>('list');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  const [searchQuery] = useState('');
+  const [statusFilter] = useState('');
   const [page, setPage] = useState(1);
   const [items, setItems] = useState<FileRequirementTemplateItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);

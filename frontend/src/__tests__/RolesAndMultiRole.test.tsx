@@ -44,10 +44,8 @@ describe('Task I03 Roles Management (UI-25) & Multi-Role Assignment (UI-15)', ()
   it('denies Roles directory when roles.view permission is absent (ADR-01 dynamic permissions)', () => {
     render(<App initialAuthenticatedUser={LIMITED_USER} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /الإدارة/ }));
-    fireEvent.click(screen.getByRole('button', { name: /الأدوار والصلاحيات/ }));
-
-    expect(screen.getByText('صلاحية عرض الأدوار غير متوفرة')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /الأدوار والصلاحيات/ })).not.toBeInTheDocument();
+    expect(screen.getByText('لا توجد صلاحيات مسندة')).toBeInTheDocument();
   });
 
   it('lists roles, creates a 0-permission role in StandaloneFormPage with CSRF, and deletes unused role via confirm Modal', async () => {
@@ -118,36 +116,38 @@ describe('Task I03 Roles Management (UI-25) & Multi-Role Assignment (UI-15)', ()
 
     render(<App initialAuthenticatedUser={FULL_ADMIN_USER} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /الإدارة/ }));
+    { const group = screen.getAllByRole('button', { name: /الإدارة/ }).find(button => button.hasAttribute('data-nav-group')); if (group?.getAttribute('aria-expanded') === 'false') fireEvent.click(group); }
     fireEvent.click(screen.getByRole('button', { name: /الأدوار والصلاحيات/ }));
 
     expect(await screen.findByText('SystemAdmin')).toBeInTheDocument();
 
     // Open Standalone Create Role page (never inside a dialog/modal)
     fireEvent.click(screen.getByRole('button', { name: /إضافة دور جديد/ }));
-    expect(screen.getByText('إضافة دور تنظيمي جديد')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'إضافة دور جديد' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText(/اسم الدور/), {
+    fireEvent.change(screen.getByLabelText('اسم الدور', { exact: false, selector: '#role-name-input' }), {
       target: { value: 'SecurityReviewer' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'إنشاء الدور' }));
+    fireEvent.change(screen.getByLabelText(/اسم الدور \(إنجليزي\)/), { target: { value: 'Security Reviewer' } });
+    fireEvent.click(screen.getByRole('button', { name: /^حفظ$/ }));
 
     const createDialog = await screen.findByRole('dialog');
-    expect(within(createDialog).getByText('تم إنشاء الدور بنجاح')).toBeInTheDocument();
+    expect(within(createDialog).getByText('تمت الإضافة بنجاح')).toBeInTheDocument();
     fireEvent.click(within(createDialog).getByRole('button', { name: 'إغلاق نافذة الرسالة' }));
 
     expect(await screen.findByText('SecurityReviewer')).toBeInTheDocument();
 
     // Delete unused unpinned role via confirm Modal
-    const deleteButtons = screen.getAllByRole('button', { name: 'حذف' });
-    fireEvent.click(deleteButtons[0]);
+    const createdRoleRow = screen.getByText('SecurityReviewer').closest('tr')!;
+    fireEvent.click(within(createdRoleRow).getByRole('button', { name: 'حذف' }));
 
     const confirmDialog = await screen.findByRole('dialog');
     expect(within(confirmDialog).getByText('تأكيد حذف الدور غير المستخدم')).toBeInTheDocument();
     fireEvent.click(within(confirmDialog).getByRole('button', { name: 'إغلاق نافذة الرسالة' }));
 
-    const deletedDialog = await screen.findByRole('dialog');
+    await screen.findByText('تم حذف الدور');
+    const deletedDialog = screen.getByRole('dialog');
     expect(within(deletedDialog).getByText('تم حذف الدور')).toBeInTheDocument();
   });
 
@@ -256,12 +256,12 @@ describe('Task I03 Roles Management (UI-25) & Multi-Role Assignment (UI-15)', ()
 
     render(<App initialAuthenticatedUser={FULL_ADMIN_USER} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /الإدارة/ }));
+    { const group = screen.getAllByRole('button', { name: /الإدارة/ }).find(button => button.hasAttribute('data-nav-group')); if (group?.getAttribute('aria-expanded') === 'false') fireEvent.click(group); }
     fireEvent.click(screen.getByRole('button', { name: /المستخدمون/ }));
 
     expect(await screen.findByText('مهندسة حوكمة')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'إسناد الأدوار' }));
+    fireEvent.click(screen.getByRole('button', { name: 'الأدوار' }));
     expect(await screen.findByText('إسناد الأدوار للمستخدم')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
@@ -274,10 +274,11 @@ describe('Task I03 Roles Management (UI-25) & Multi-Role Assignment (UI-15)', ()
     fireEvent.click(auditorCheckbox);
     expect(auditorCheckbox).toBeChecked();
 
-    fireEvent.click(screen.getByRole('button', { name: 'حفظ الأدوار المسندة' }));
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ الأدوار' }));
 
-    const successDialog = await screen.findByRole('dialog');
-    expect(within(successDialog).getByText('تم تحديث الأدوار المسندة')).toBeInTheDocument();
+    await screen.findByText('تم التحديث بنجاح');
+    const successDialog = screen.getByRole('dialog');
+    expect(within(successDialog).getByText('تم التحديث بنجاح')).toBeInTheDocument();
     expect(submittedRoleIds).toEqual([
       '20000000-0000-0000-0000-000000000010',
       '20000000-0000-0000-0000-000000000011',
@@ -289,4 +290,3 @@ describe('Task I03 Roles Management (UI-25) & Multi-Role Assignment (UI-15)', ()
     expect(screen.getByText('ComplianceAuditor')).toBeInTheDocument();
   });
 });
-

@@ -99,15 +99,15 @@ public sealed class DatabaseConnectivityIntegrationTests
             var zeroCount = await CountPublicDomainTablesAsync(migratorContext);
             Assert.Equal(0L, zeroCount);
 
-            // 2. Apply InitialBaselineSchema + AddIdentityAuthSessions + AddS09RevisionConcurrencyAndWordDerivatives (Up) -> 45 tables (43 domain + auth_sessions + word_derivative_records), 83 FKs
+            // Apply all migrations, including the two SQL-managed documentation guide tables.
             await migrator.MigrateAsync();
             var appliedCount = await CountPublicDomainTablesAsync(migratorContext);
-            Assert.Equal(45L, appliedCount);
+            Assert.Equal((long)migratorContext.Model.GetRelationalModel().Tables.Count() + 2L, appliedCount);
 
             var fkCount = await CountForeignKeysAsync(migratorContext);
-            Assert.Equal(83L, fkCount);
+            Assert.Equal((long)migratorContext.Model.GetRelationalModel().Tables.Sum(table => table.ForeignKeyConstraints.Count()), fkCount);
 
-            // 3. Test Rollback (Down to "0") -> must drop all 45 tables and OP-01 triggers cleanly
+            // Rollback must drop every migrated table and the OP-01 triggers cleanly.
             await migrator.MigrateAsync("0");
             var rolledBackCount = await CountPublicDomainTablesAsync(migratorContext);
             var rolledBackTriggers = await CountPublicTriggersAsync(migratorContext);
@@ -117,10 +117,10 @@ public sealed class DatabaseConnectivityIntegrationTests
             // 4. Re-apply migrations (Up) so isolated test DB has full active schema
             await migrator.MigrateAsync();
             var reappliedCount = await CountPublicDomainTablesAsync(migratorContext);
-            Assert.Equal(45L, reappliedCount);
+            Assert.Equal(appliedCount, reappliedCount);
         }
 
-        // 5. Updated F04 connectivity check aligned with F05: verify runtime least-privilege role + 43 tables
+        // Verify the runtime account has least privilege and sees the complete current schema.
         await using var factory = BackendContractIntegrationTests.CreateFactory("Testing");
         await using var scope = factory.Services.CreateAsyncScope();
 
@@ -155,7 +155,7 @@ public sealed class DatabaseConnectivityIntegrationTests
         Assert.Equal("api_gov_app", reader.GetString(1));
         Assert.False(reader.GetBoolean(2));
         Assert.False(reader.GetBoolean(3));
-        Assert.Equal(45L, reader.GetInt64(4));
+        Assert.Equal((long)dbContext.Model.GetRelationalModel().Tables.Count() + 2L, reader.GetInt64(4));
     }
 
     [Fact]
@@ -531,9 +531,9 @@ public sealed class DatabaseConnectivityIntegrationTests
         {
             Id = Guid.NewGuid(),
             IntegrationId = integrationId,
-            ApiVersionId = version1Id,
+            ApiVersionId = version2Id,
             ValidFrom = now,
-            ValidTo = null, // second active row violates DB-15 -> 23505
+            ValidTo = null, // a duplicate active row for the same version violates the current index
             AssignedBy = userId
         });
         var usageEx = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());

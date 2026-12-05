@@ -208,7 +208,7 @@ export async function fetchCurrentIdentity(lang: AppLanguage): Promise<Authentic
 }
 
 export async function updateOwnProfile(
-  payload: { fullName: string; username: string; email: string },
+  payload: { fullName: string; fullNameEn?: string; username: string; email: string },
   lang: AppLanguage
 ): Promise<AuthenticatedUser> {
   const csrf = await fetchCsrfToken(lang);
@@ -223,6 +223,7 @@ export async function updateOwnProfile(
     },
     body: JSON.stringify({
       fullName: payload.fullName.trim(),
+      fullNameEn: payload.fullNameEn?.trim(),
       username: payload.username.trim(),
       email: payload.email.trim(),
     }),

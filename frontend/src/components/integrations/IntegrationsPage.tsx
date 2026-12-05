@@ -11,6 +11,7 @@ import {
   listIntegrations,
 } from '../../api/documentsAndIntegrationsApi';
 import {
+  DocumentRevisionItem,
   archiveApiVersion,
   createDraftDocumentRevision,
   createIntegrationVersion,
@@ -71,11 +72,6 @@ import {
 } from '../../api/publishingPortalApi';
 import { AppLanguage, UI_STRINGS } from '../../constants/uiBaseline';
 import {
-  formatLocalDateTime,
-  getAuditOperationLabel,
-  getAuditResultLabel,
-} from '../../utils/auditLabels';
-import {
   BackIconButton,
   Button,
   CentralModalDialog,
@@ -130,7 +126,7 @@ type DetailsTab =
   | 'consumer-version';
 
 interface ModalState {
-  variant: 'success' | 'warning' | 'error' | 'confirm';
+  variant: 'info' | 'success' | 'warning' | 'error' | 'confirm';
   title: string;
   message: string;
   traceId?: string;
@@ -305,6 +301,7 @@ const COPY = {
     colVerRevCount: 'عدد نسخ التوثيق',
     colVerLatestRev: 'حالة أحدث نسخة توثيق',
     openFilesForVersionBtn: 'ملفات هذا الإصدار',
+    emptyRevisions: 'لا توجد مراجعات مسجلة لهذا الإصدار بعد.',
     emptyVersions: 'لا توجد إصدارات API مسجلة لهذا التكامل بعد.',
     filesWorkspaceTitle: 'حزمة ملفات التكامل والفحص الأمني',
     filesSelectVersionLabel: 'الإصدار',
@@ -646,6 +643,7 @@ const COPY = {
     colVerRevCount: 'Revisions',
     colVerLatestRev: 'Latest Revision Status',
     openFilesForVersionBtn: 'Open Version Files',
+    emptyRevisions: 'No revisions recorded for this version yet.',
     emptyVersions: 'No API versions recorded for this integration yet.',
     filesWorkspaceTitle: 'Integration Files & Security Scan',
     filesSelectVersionLabel: 'Version',
@@ -1801,10 +1799,6 @@ export function IntegrationsPage({
     }
   }, [canViewWorkflowsGlobal, c.workflowInboxTitle, handleApiError, lang]);
 
-  const openWorkflowInbox = () => {
-    setMode('workflow-inbox');
-    void loadWorkflowInbox();
-  };
 
   const openDecideStage = async (
     runId: string,
@@ -2049,10 +2043,6 @@ export function IntegrationsPage({
     }
   }, [c.notificationsTitle, handleApiError, lang]);
 
-  const openNotificationsCenter = () => {
-    setMode('notifications');
-    void loadNotificationsCenter();
-  };
 
   const handleMarkNotificationRead = async (notificationId: string) => {
     setSubmitting(true);
@@ -4202,12 +4192,12 @@ export function IntegrationsPage({
                                 );
                                 const targetHistory = !targetStage
                                   ? workflowHistory.find((h) =>
-                                      isRejected ? h.decision === 'REJECT' : h.decision === 'RETURN'
+                                      isRejected ? h.decision.decision === 'REJECT' : h.decision.decision === 'RETURN'
                                     )
                                   : null;
-                                const actorName = targetStage?.decision?.actorUserName ?? targetHistory?.actorUserName;
+                                const actorName = targetStage?.decision?.actorUserName ?? targetHistory?.decision.actorUserName;
                                 const stageName = targetStage?.stageNameSnapshot ?? targetHistory?.stageNameSnapshot;
-                                const notes = targetStage?.decision?.notes ?? targetHistory?.notes;
+                                const notes = targetStage?.decision?.notes ?? targetHistory?.decision.notes;
                                 return (
                                   <div
                                     className={`cr-feedback-banner ${isRejected ? 'cr-feedback-banner--danger' : 'cr-feedback-banner--warn'}`}
