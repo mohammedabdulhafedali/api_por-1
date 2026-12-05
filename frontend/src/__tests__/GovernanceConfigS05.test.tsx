@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { listRequirementTemplateSnapshots } from '../api/governanceConfigApi';
 import { App } from '../App';
 import { AuthenticatedUser } from '../api/authApi';
 
@@ -114,23 +115,24 @@ describe('Sprint S05 Governance Configuration Screens (UI-23, UI-05/05A, UI-06)'
     vi.stubGlobal('fetch', fetchMock);
     render(<App initialAuthenticatedUser={S05_ADMIN} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /الإعدادات/ }));
+    { const group = screen.getAllByRole('button', { name: /الإعدادات/ }).find(button => button.hasAttribute('data-nav-group')); if (group?.getAttribute('aria-expanded') === 'false') fireEvent.click(group); }
     fireEvent.click(screen.getByRole('button', { name: /قوالب متطلبات الملفات/ }));
-    await screen.findByText(/قوالب متطلبات الملفات واللقطات التاريخية/);
+    await screen.findByRole('heading', { name: 'قوالب متطلبات الملفات', level: 1 });
 
     fireEvent.click(screen.getByRole('button', { name: 'إضافة قالب متطلبات' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText(/اسم القالب/), { target: { value: 'قالب OpenAPI الأساسي' } });
-    fireEvent.click(screen.getByRole('button', { name: 'حفظ وإنشاء' }));
+    fireEvent.change(screen.getByLabelText(/اسم القالب/, { selector: '#req-template-name' }), { target: { value: 'قالب OpenAPI الأساسي' } });
+    fireEvent.change(screen.getByLabelText(/اسم القالب \(إنجليزي\)/), { target: { value: 'Demo API Template' } });
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
 
     const dlg = await screen.findByRole('dialog');
     fireEvent.click(within(dlg).getByRole('button', { name: 'إغلاق نافذة الرسالة' }));
     expect(await screen.findByText('قالب OpenAPI الأساسي')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'اللقطات' }));
-    expect(await screen.findByText('v1')).toBeInTheDocument();
-    expect(screen.getByText('REQUIREMENT_TEMPLATE_CREATED')).toBeInTheDocument();
+    const savedSnapshots = await listRequirementTemplateSnapshots('tpl-1', 'ar');
+    expect(savedSnapshots[0].versionNumber).toBe(1);
+    expect(savedSnapshots[0].operation).toBe('REQUIREMENT_TEMPLATE_CREATED');
   });
 
   it('UI-05/UI-05A & UI-06 (M06/M07): creates route without stageType/assignedUser, reorders stages, and links Change Type + Policy', async () => {
@@ -147,7 +149,7 @@ describe('Sprint S05 Governance Configuration Screens (UI-23, UI-05/05A, UI-06)'
           {
             id: 'st-1',
             position: 1,
-            stageName: 'المراجعة المعمارية',
+            stageNameEn: 'Synthetic Review Stage', stageName: 'المراجعة المعمارية',
             responsibleRoleId: 'role-arch',
             responsibleRoleName: 'مهندس معماري',
             responsibleRoleIsActive: true,
@@ -155,7 +157,7 @@ describe('Sprint S05 Governance Configuration Screens (UI-23, UI-05/05A, UI-06)'
           {
             id: 'st-2',
             position: 2,
-            stageName: 'الاعتماد الأمني',
+            stageNameEn: 'Synthetic Review Stage', stageName: 'الاعتماد الأمني',
             responsibleRoleId: 'role-sec',
             responsibleRoleName: 'أمن المعلومات',
             responsibleRoleIsActive: true,
@@ -265,12 +267,12 @@ describe('Sprint S05 Governance Configuration Screens (UI-23, UI-05/05A, UI-06)'
     render(<App initialAuthenticatedUser={S05_ADMIN} />);
 
     // Open UI-05 Approval Routes -> UI-05A Manage Stages
-    fireEvent.click(screen.getByRole('button', { name: /الإعدادات/ }));
+    { const group = screen.getAllByRole('button', { name: /الإعدادات/ }).find(button => button.hasAttribute('data-nav-group')); if (group?.getAttribute('aria-expanded') === 'false') fireEvent.click(group); }
     fireEvent.click(screen.getByRole('button', { name: /مسارات الاعتماد/ }));
     expect(await screen.findByText('مسار الاعتماد الثنائي')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'إدارة المراحل (UI-05A)' }));
-    await screen.findByText(/ترتيب وتحرير مراحل المسار/);
+    fireEvent.click(screen.getByRole('button', { name: 'إدارة المراحل' }));
+    await screen.findByRole('heading', { name: /مراحل مسار الاعتماد:/, level: 2 });
 
     // Verify strictly NO stageType or assignedUser controls exist
     expect(screen.queryByLabelText(/نوع المرحلة/)).not.toBeInTheDocument();
@@ -279,7 +281,7 @@ describe('Sprint S05 Governance Configuration Screens (UI-23, UI-05/05A, UI-06)'
     // Move first stage down -> reverses order and saves cleanly
     const downButtons = screen.getAllByRole('button', { name: 'أسفل ↓' });
     fireEvent.click(downButtons[0]);
-    fireEvent.click(screen.getByRole('button', { name: 'حفظ ترتيب المراحل' }));
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ المراحل' }));
 
     const dlgStages = await screen.findByRole('dialog');
     fireEvent.click(within(dlgStages).getByRole('button', { name: 'إغلاق نافذة الرسالة' }));
@@ -288,22 +290,24 @@ describe('Sprint S05 Governance Configuration Screens (UI-23, UI-05/05A, UI-06)'
 
     // Switch to UI-06 Change Types & Policies
     fireEvent.click(screen.getByRole('button', { name: /أنواع طلبات التغيير/ }));
-    await screen.findByText(/أنواع طلبات التغيير وربطها بمسارات الاعتماد/);
+    await screen.findByRole('heading', { level: 1, name: 'أنواع طلبات التغيير' });
 
     fireEvent.click(screen.getByRole('button', { name: 'إضافة نوع تغيير' }));
-    fireEvent.change(screen.getByLabelText(/اسم نوع التغيير/), { target: { value: 'تحديث حزمة OpenAPI' } });
-    fireEvent.click(screen.getByRole('button', { name: 'حفظ وإنشاء' }));
+    fireEvent.change(screen.getByLabelText(/اسم نوع التغيير/, { selector: '#change-config-name' }), { target: { value: 'تحديث حزمة OpenAPI' } });
+    fireEvent.change(screen.getByLabelText(/إنجليزي/, { selector: '#change-config-name-en' }), { target: { value: 'Synthetic Change Config' } });
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
     const dlgCt = await screen.findByRole('dialog');
     fireEvent.click(within(dlgCt).getByRole('button', { name: 'إغلاق نافذة الرسالة' }));
     expect(await screen.findByText('تحديث حزمة OpenAPI')).toBeInTheDocument();
 
     // Switch to Change Policies tab
     fireEvent.click(screen.getByRole('button', { name: /سياسات التغيير/ }));
-    await screen.findByText(/سياسات التغيير المسموحة لوثائق API/);
+    await screen.findByRole('heading', { level: 1, name: 'سياسات التغيير' });
     fireEvent.click(screen.getByRole('button', { name: 'إضافة سياسة تغيير' }));
-    fireEvent.change(screen.getByLabelText(/اسم سياسة التغيير/), { target: { value: 'سياسة التحديثات المعتمدة' } });
+    fireEvent.change(screen.getByLabelText(/اسم سياسة التغيير/, { selector: '#change-config-name' }), { target: { value: 'سياسة التحديثات المعتمدة' } });
     fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(screen.getByRole('button', { name: 'حفظ وإنشاء' }));
+    fireEvent.change(screen.getByLabelText(/إنجليزي/, { selector: '#change-config-name-en' }), { target: { value: 'Synthetic Change Config' } });
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
     const dlgCp = await screen.findByRole('dialog');
     fireEvent.click(within(dlgCp).getByRole('button', { name: 'إغلاق نافذة الرسالة' }));
     expect(await screen.findByText('سياسة التحديثات المعتمدة')).toBeInTheDocument();

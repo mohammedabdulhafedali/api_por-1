@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthenticatedUser } from '../api/authApi';
 import { IntegrationsPage } from '../components/integrations/IntegrationsPage';
@@ -113,6 +113,7 @@ describe('Sprint S10 Sequential Approval Workflow Engine UI (UI-11 / W01-W04)', 
     vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       const method = (init?.method ?? 'GET').toUpperCase();
+      if (url === '/api/v1/integrations/int-s10-1/workflows') return new Response(JSON.stringify({ items: [{ runId: 'run-s10-1', routeName: 'مسار مرحلتين S10', revisionId: 'rev-s10-1', revisionNumber: 1, versionLabel: '1.0', status: runStatus, startedAt: '2026-11-25T00:00:00Z' }] }), { status: 200 });
 
       if (url === '/api/v1/auth/csrf') {
         return new Response(JSON.stringify({ token: 'csrf-s10', headerName: 'X-CSRF-TOKEN' }), { status: 200 });
@@ -301,8 +302,8 @@ describe('Sprint S10 Sequential Approval Workflow Engine UI (UI-11 / W01-W04)', 
     );
 
     // 1. Open Pending Approvals Inbox (W01-W04)
-    const inboxBtn = await screen.findByRole('button', { name: 'صندوق المراجعات' });
-    fireEvent.click(inboxBtn);
+    fireEvent.click(await screen.findByRole('button', { name: 'التفاصيل' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'نسخ التوثيق' }));
     expect(await screen.findByText('CorePay ← مصرف S10')).toBeInTheDocument();
 
     // 2. Click Decide Stage -> StandaloneFormPage validates mandatory notes for RETURN
@@ -320,15 +321,15 @@ describe('Sprint S10 Sequential Approval Workflow Engine UI (UI-11 / W01-W04)', 
 
     const okBtn = await screen.findByRole('button', { name: 'إغلاق نافذة الرسالة' });
     fireEvent.click(okBtn);
-    expect(await screen.findByText('لا توجد حاليًا مراحل اعتماد نشطة بانتظار قرار من أدوارك.')).toBeInTheDocument();
+    expect((await screen.findAllByText('موافقة المرحلة الأمنية')).length).toBeGreaterThan(0);
 
     // 4. Open Integration -> UI-11 Revisions tab shows frozen run stages + history entry
     fireEvent.click(screen.getByRole('button', { name: 'العودة إلى قائمة التكاملات' }));
     fireEvent.click(await screen.findByRole('button', { name: 'التفاصيل' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'المراجعات' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'المراجعات والاعتمادات' }));
 
-    expect(await screen.findByText('مسار الاعتماد التنفيذي')).toBeInTheDocument();
-    expect(await screen.findByText('موافقة المرحلة الأمنية')).toBeInTheDocument();
-    expect(screen.getByText('المرحلة النشطة حاليًا')).toBeInTheDocument();
+    expect(await screen.findByText('مسار مرحلتين S10')).toBeInTheDocument();
+    expect((await screen.findAllByText('موافقة المرحلة الأمنية')).length).toBeGreaterThan(0);
+    expect(within(screen.getByText('الاعتماد المعماري').closest('tr')!).getByText('قيد المراجعة')).toBeVisible();
   });
 });

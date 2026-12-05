@@ -257,12 +257,12 @@ describe('Sprint S08 Versions (UI-12 / V04) & Files Quarantine/Scan Workspace (U
 
     // 1. Navigate to UI-22 -> UI-09 Details
     fireEvent.click(await screen.findByRole('button', { name: /التكاملات/ }));
-    fireEvent.click(await screen.findByRole('button', { name: /قائمة التكاملات/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'التفاصيل والتبويبات (UI-09)' }));
+    fireEvent.click(await screen.findByRole('button', { name: /التكاملات/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'التفاصيل' }));
 
     // 2. Open Versions tab (UI-12), create manual free-text API version in StandaloneFormPage
-    fireEvent.click(await screen.findByRole('button', { name: 'الإصدارات (UI-12)' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'إنشاء إصدار API (V04)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'الإصدارات' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'إنشاء إصدار API' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/رقم \/ تسمية إصدار API/), {
@@ -276,20 +276,20 @@ describe('Sprint S08 Versions (UI-12 / V04) & Files Quarantine/Scan Workspace (U
     expect(await screen.findByText('V2026-Beta-AR')).toBeInTheDocument();
 
     // 3. Switch to Files tab (UI-10), prepare draft package #1
-    fireEvent.click(screen.getByRole('button', { name: 'الملفات (UI-10)' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'تهيئة مسودة حزمة توثيق (#1)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'الملفات' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'إنشاء مسودة توثيق (#1)' }));
     const draftDlg = await screen.findByRole('dialog');
     fireEvent.click(within(draftDlg).getByRole('button', { name: 'إغلاق نافذة الرسالة' }));
 
     // 4. Open standalone upload page, submit file -> 202 PENDING_SCAN fail-closed quarantine
-    fireEvent.click(await screen.findByRole('button', { name: 'رفع ملف جديد (V02/V03)' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'رفع ملف جديد' }))[0]);
     const fileInput = screen.getByLabelText(/اختيار الملف من جهازك/) as HTMLInputElement;
     const mockFile = new File(['{"openapi":"3.1.0"}'], 'openapi.json', { type: 'application/json' });
     fireEvent.change(fileInput, { target: { files: [mockFile] } });
     fireEvent.click(screen.getByRole('button', { name: 'رفع وفحص وحفظ الملف' }));
 
     const warnDlg = await screen.findByRole('dialog');
-    expect(within(warnDlg).getByText('تم الحجز بانتظار الفحص الأمني (Fail-Closed)')).toBeInTheDocument();
+    expect(within(warnDlg).getByText('تم الحجز بانتظار الفحص الأمني')).toBeInTheDocument();
     fireEvent.click(within(warnDlg).getByRole('button', { name: 'إغلاق نافذة الرسالة' }));
 
     // Verify PENDING_SCAN badge, Re-scan button shown, Download link NOT shown yet

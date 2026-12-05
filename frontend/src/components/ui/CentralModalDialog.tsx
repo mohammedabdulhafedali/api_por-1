@@ -34,7 +34,6 @@ export function CentralModalDialog({
   confirmLabel,
   cancelLabel,
   closeAriaLabel,
-  traceId,
   blockingDependencies,
   children,
   confirmDisabled,

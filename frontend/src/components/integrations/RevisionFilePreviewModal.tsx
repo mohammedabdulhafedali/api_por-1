@@ -206,6 +206,14 @@ export const RevisionFilePreviewModal: React.FC<RevisionFilePreviewPanelProps> =
   const [copied, setCopied] = useState(false);
   const [activeSheetIdx, setActiveSheetIdx] = useState(0);
 
+  useEffect(() => {
+    if (loading || isExpanded || !file) return;
+    const timer = setTimeout(() => {
+      panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [loading, isExpanded, file]);
+
   // Allow Esc key to exit app-viewport expanded mode cleanly
   useEffect(() => {
     if (!isExpanded) return;
@@ -302,11 +310,6 @@ export const RevisionFilePreviewModal: React.FC<RevisionFilePreviewPanelProps> =
       } finally {
         if (!cancelled) {
           setLoading(false);
-          setTimeout(() => {
-            if (!isExpanded) {
-              panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-            }
-          }, 60);
         }
       }
     };
@@ -319,7 +322,7 @@ export const RevisionFilePreviewModal: React.FC<RevisionFilePreviewPanelProps> =
         URL.revokeObjectURL(createdObjectUrl);
       }
     };
-  }, [file?.id, file?.revisionId, publicationId, lang, isAr]);
+  }, [file, publicationId, lang, isAr]);
 
   useEffect(() => {
     if (!docxBuffer || !docxContainerRef.current || preview?.previewKind !== 'DOCX') {

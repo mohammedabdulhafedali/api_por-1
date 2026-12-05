@@ -16,7 +16,6 @@ import {
 } from '../../api/governanceConfigApi';
 import { AppLanguage, UI_STRINGS } from '../../constants/uiBaseline';
 import {
-  Button,
   CentralModalDialog,
   DataTable,
   DataTableColumn,
@@ -213,8 +212,8 @@ export function ChangeTypesAndPoliciesPage({
   const canEdit = permSet.has(`${prefix}.edit`) || permSet.has('changes.config.edit');
   const canDelete = permSet.has(`${prefix}.delete`) || permSet.has('changes.config.delete');
   const [mode, setMode] = useState<PageMode>('list');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  const [searchQuery] = useState('');
+  const [statusFilter] = useState('');
   const [page, setPage] = useState(1);
 
   const [changeTypes, setChangeTypes] = useState<ChangeTypeItem[]>([]);

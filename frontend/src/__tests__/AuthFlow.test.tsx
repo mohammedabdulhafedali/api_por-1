@@ -134,6 +134,7 @@ describe('Task I01 & S01-T02 Authentication & Session Flows (Clean Username Logi
     expect(window.sessionStorage.length).toBe(0);
 
     // Click Logout button -> posts /api/v1/auth/logout with CSRF and returns to Login
+    fireEvent.click(screen.getByTestId('authenticated-user-pill'));
     fireEvent.click(screen.getByRole('button', { name: 'تسجيل الخروج' }));
     await screen.findByRole('heading', { level: 1, name: 'تسجيل الدخول' });
 
@@ -148,6 +149,7 @@ describe('Task I01 & S01-T02 Authentication & Session Flows (Clean Username Logi
     await screen.findByTestId('authenticated-user-pill');
 
     // Navigate to standalone Change Password view (never a Modal)
+    fireEvent.click(screen.getByTestId('authenticated-user-pill'));
     fireEvent.click(screen.getByRole('button', { name: 'تغيير كلمة المرور' }));
     expect(
       screen.getByRole('heading', { level: 2, name: 'تغيير كلمة المرور' })
@@ -157,16 +159,16 @@ describe('Task I01 & S01-T02 Authentication & Session Flows (Clean Username Logi
       target: { value: 'StrongP@ssword!2026' },
     });
 
-    // Reject 14-char password client-side (policy requires 15+ characters)
+    // Reject a password below the current eight-character minimum
     fireEvent.change(screen.getByLabelText(/^كلمة المرور الجديدة/), {
-      target: { value: 'Short14Char!99' },
+      target: { value: 'Short7!' },
     });
     fireEvent.change(screen.getByLabelText(/تأكيد كلمة المرور الجديدة/), {
-      target: { value: 'Short14Char!99' },
+      target: { value: 'Short7!' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'حفظ كلمة المرور الجديدة' }));
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
     expect(
-      screen.getByText('يجب ألا تقل كلمة المرور الجديدة عن 15 حرفًا.')
+      screen.getByText('يجب ألا تقل كلمة المرور الجديدة عن 8 خانات.')
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'إغلاق نافذة الرسالة' }));
 
@@ -176,7 +178,7 @@ describe('Task I01 & S01-T02 Authentication & Session Flows (Clean Username Logi
     fireEvent.change(screen.getByLabelText(/تأكيد كلمة المرور الجديدة/), {
       target: { value: 'NewStrongP@ss!2026' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'حفظ كلمة المرور الجديدة' }));
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
 
     await screen.findByText('تم تغيير كلمة المرور بنجاح');
     fireEvent.click(screen.getByRole('button', { name: 'إغلاق نافذة الرسالة' }));

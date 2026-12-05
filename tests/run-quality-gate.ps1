@@ -1,5 +1,11 @@
 $ErrorActionPreference = 'Stop'
-$env:Path = [System.Environment]::GetEnvironmentVariable("Path","User") + ";" + [System.Environment]::GetEnvironmentVariable("Path","Machine")
+$env:Path = $env:Path + ";" + [System.Environment]::GetEnvironmentVariable("Path","User") + ";" + [System.Environment]::GetEnvironmentVariable("Path","Machine")
+# Prefer the per-user SDK when the machine-wide host has no SDK installed.
+$localDotnetRoot = Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet'
+if ((Test-Path (Join-Path $localDotnetRoot 'dotnet.exe')) -and
+    (Test-Path (Join-Path $localDotnetRoot 'sdk'))) {
+  $env:Path = "$localDotnetRoot;$env:Path"
+}
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
 Write-Host "=========================================================="

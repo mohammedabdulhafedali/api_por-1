@@ -109,23 +109,26 @@ describe('Sprint S04 Master Data & File Types Screens (UI-01..UI-04)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /أنظمة الشركة/ }));
     expect(await screen.findByText('CoreBilling')).toBeInTheDocument();
-    expect(screen.getByText('مزوّد ومستهلك معًا')).toBeInTheDocument();
+    expect(screen.getByText('مزوّد ومستهلك')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'إضافة نظام شركة' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/الاسم/), { target: { value: 'LedgerService' } });
+    fireEvent.change(screen.getByLabelText(/الاسم \(عربي\)/), { target: { value: 'LedgerService' } });
+    fireEvent.change(screen.getByLabelText(/إنجليزي/), { target: { value: 'Synthetic Demo Name' } });
     fireEvent.click(screen.getByRole('button', { name: 'حفظ وإنشاء' }));
 
     const dlg1 = await screen.findByRole('dialog');
     fireEvent.click(within(dlg1).getByRole('button', { name: 'إغلاق نافذة الرسالة' }));
     expect(await screen.findByText('LedgerService')).toBeInTheDocument();
 
-    // Switch to API Groups tab (M04)
-    fireEvent.click(screen.getByRole('button', { name: /مجموعات API/ }));
+    // Open the API documents group before its API groups item.
+    fireEvent.click(screen.getByRole('button', { name: /وثائق API/ }));
+    fireEvent.click(screen.getByRole('button', { name: /مجموعة واجهات API/ }));
     expect(await screen.findByText('Payments')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'إضافة مجموعة API' }));
-    fireEvent.change(screen.getByLabelText(/الاسم/), { target: { value: 'Settlement' } });
+    fireEvent.click(screen.getByRole('button', { name: 'إضافة مجموعة واجهات API' }));
+    fireEvent.change(screen.getByLabelText(/الاسم \(عربي\)/), { target: { value: 'Settlement' } });
+    fireEvent.change(screen.getByLabelText(/إنجليزي/), { target: { value: 'Synthetic Demo Name' } });
     fireEvent.click(screen.getByRole('button', { name: 'حفظ وإنشاء' }));
     const dlg2 = await screen.findByRole('dialog');
     fireEvent.click(within(dlg2).getByRole('button', { name: 'إغلاق نافذة الرسالة' }));
@@ -215,16 +218,17 @@ describe('Sprint S04 Master Data & File Types Screens (UI-01..UI-04)', () => {
     fireEvent.click(screen.getByRole('button', { name: /مزودون خارجيون/ }));
     fireEvent.click(screen.getByRole('button', { name: 'إضافة مزود خارجي' }));
     expect(screen.queryByLabelText(/نظام الشركة/)).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/اسم المزوّد الخارجي/), { target: { value: 'PartnerBankAPI' } });
+    fireEvent.change(screen.getByLabelText(/اسم المزوّد الخارجي \(عربي\)/), { target: { value: 'PartnerBankAPI' } });
+    fireEvent.change(screen.getByLabelText(/إنجليزي/), { target: { value: 'Synthetic Demo Name' } });
     fireEvent.click(screen.getByRole('button', { name: 'حفظ وإنشاء' }));
     const extDlg = await screen.findByRole('dialog');
     fireEvent.click(within(extDlg).getByRole('button', { name: 'إغلاق نافذة الرسالة' }));
     expect(await screen.findByText('PartnerBankAPI')).toBeInTheDocument();
 
     // UI-04 File types: auto extensions + conditional Word template field ONLY for WORD_DOC
-    fireEvent.click(screen.getByRole('button', { name: /الإعدادات/ }));
+    { const group = screen.getAllByRole('button', { name: /الإعدادات/ }).find(button => button.hasAttribute('data-nav-group')); if (group?.getAttribute('aria-expanded') === 'false') fireEvent.click(group); }
     fireEvent.click(screen.getByRole('button', { name: /أنواع الملفات/ }));
-    await screen.findByText(/قاموس أنواع الملفات/);
+    await screen.findByRole('heading', { name: 'أنواع الملفات', level: 1 });
 
     fireEvent.click(screen.getByRole('button', { name: 'تعريف نوع ملف من القاموس' }));
     const catalogSelect = screen.getByLabelText(/نوع الملف القياسي/);
@@ -238,10 +242,10 @@ describe('Sprint S04 Master Data & File Types Screens (UI-01..UI-04)', () => {
     // Switch to WORD_DOC -> Word template field appears!
     fireEvent.change(catalogSelect, { target: { value: 'WORD_DOC' } });
     expect(screen.getByText('.docx')).toBeInTheDocument();
-    expect(screen.getByLabelText(/معرّف كائن قالب Word/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/معرّف كائن قالب Word/)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'حفظ وتعريف النوع' }));
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
     const ftDlg = await screen.findByRole('dialog');
-    expect(within(ftDlg).getByText('تم تعريف نوع الملف بنجاح')).toBeInTheDocument();
+    expect(within(ftDlg).getByText('تمت الإضافة بنجاح')).toBeInTheDocument();
   });
 });

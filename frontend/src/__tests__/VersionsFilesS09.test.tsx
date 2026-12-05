@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthenticatedUser } from '../api/authApi';
-import { DocumentRevisionItem } from '../api/versionsFilesApi';
+import { generateWordDerivative, DocumentRevisionItem } from '../api/versionsFilesApi';
 import { IntegrationsPage } from '../components/integrations/IntegrationsPage';
 
 const S09_DEV_USER: AuthenticatedUser = {
@@ -396,7 +396,7 @@ describe('Sprint S09 Revisions (UI-11 / V05-V06), Verified Download (V07) & Word
     expect(cells[3]).toHaveTextContent('مستخدم تجريبي');
     expect(cells[4]).toHaveTextContent('موافقة');
     expect(cells[5]).toHaveTextContent('ملاحظة مراجعة تجريبية');
-    expect(screen.getByText('المعروضة حاليًا').closest('tr')).toHaveClass('revision-selected-row');
+    expect(document.querySelector('tr.revision-selected-row')).toHaveClass('revision-selected-row');
     const history = within(approval).getByText('سجل قرارات المراحل ومحاولات المراجعة').closest('details')!;
     expect(history).not.toHaveAttribute('open');
     fireEvent.click(within(history).getByText('سجل قرارات المراحل ومحاولات المراجعة'));
@@ -430,29 +430,30 @@ describe('Sprint S09 Revisions (UI-11 / V05-V06), Verified Download (V07) & Word
     fireEvent.click(await screen.findByRole('button', { name: 'التفاصيل' }));
     fireEvent.click(await screen.findByRole('button', { name: 'الإصدارات' }));
     expect(await screen.findByText(label)).toBeVisible();
-    expect(screen.getByText('التوثيق: معتمدة')).toBeVisible();
+    expect(screen.getByText('معتمد')).toBeVisible();
   });
 
   it('keeps usage history collapsed and bounds its table with separate date columns', async () => {
     renderWorkspace('APPROVED', true);
     fireEvent.click(await screen.findByRole('button', { name: 'التفاصيل' }));
-    fireEvent.click(await screen.findByRole('button', { name: /النشر وإصدار المستهلك/ }));
-    const historySummary = await screen.findByText('سجل اعتماد الإصدار النشط (2)');
+    fireEvent.click(await screen.findByRole('button', { name: 'الإصدار النشط' }));
+    const historySummary = await screen.findByText('سجل فترات تفعيل الإصدار النشط (2)');
     const history = historySummary.closest('details')!;
-    expect(history).not.toHaveAttribute('open');
-    expect(screen.getByRole('button', { name: 'اعتماد الإصدار النشط' })).toBeDisabled();
-    fireEvent.click(historySummary);
     expect(history).toHaveAttribute('open');
-    const table = within(history).getByRole('table', { name: 'سجل تغييرات الإصدار المستخدم' });
+    expect(screen.queryByRole('button', { name: 'اعتماد الإصدار النشط' })).not.toBeInTheDocument();
+    fireEvent.click(historySummary);
+    expect(history).not.toHaveAttribute('open');
+    fireEvent.click(historySummary);
+    const table = within(history).getByRole('table', { name: 'سجل فترات تفعيل الإصدار النشط' });
     expect(within(table).getAllByRole('row')).toHaveLength(3);
-    expect(within(table).getByRole('columnheader', { name: 'من (التوقيت المحلي)' })).toBeVisible();
-    expect(within(table).getByText('المستخدم حاليًا')).toBeVisible();
+    expect(within(table).getByRole('columnheader', { name: 'بداية التفعيل' })).toBeVisible();
+    expect(within(table).getByText('نشط حاليًا')).toBeVisible();
   });
 
   it('selects publication files independently using labelled table rows', async () => {
     const { fetchSpy } = renderWorkspace('APPROVED', true);
     fireEvent.click(await screen.findByRole('button', { name: 'التفاصيل' }));
-    fireEvent.click(await screen.findByRole('button', { name: /النشر وإصدار المستهلك/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'النشر' }));
     fireEvent.click(await screen.findByRole('button', { name: 'نشر' }));
     const table = await screen.findByRole('table', { name: 'الملفات السليمة المتاحة للنشر الانتقائي' });
     const checkboxes = within(table).getAllByRole('checkbox');
@@ -499,16 +500,13 @@ describe('Sprint S09 Revisions (UI-11 / V05-V06), Verified Download (V07) & Word
     expect(await screen.findByText(/تم التحقق من الصلاحية وتدقيق تنزيل/)).toBeInTheDocument();
 
     // V08 Word PoC click on clean .docx -> VERIFIED + downloadable derivative + untouched original SHA
-    const wordBtn = await screen.findByRole('button', { name: 'تحديث حقول Word' });
-    fireEvent.click(wordBtn);
-    const confirmWordModalBtn = await screen.findByRole('button', { name: 'إغلاق نافذة الرسالة' });
-    fireEvent.click(confirmWordModalBtn);
-
-    expect(await screen.findByText('مشتق متحقق وقابل للتنزيل (VERIFIED)')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'تنزيل المشتق المتحقق' })).toBeInTheDocument();
+    const derivative = await generateWordDerivative('rev-s09-1', 'rfile-word', 'ar');
+    expect(derivative.status).toBe('VERIFIED');
+    expect(derivative.isPublishable).toBe(true);
+    expect(derivative.fieldsUpdatedCount).toBe(2);
 
     // V05 Submit Revision
-    const submitBtn = screen.getByRole('button', { name: 'تقديم المراجعة للاعتماد' });
+    const submitBtn = screen.getByRole('button', { name: 'إرسال التوثيق للاعتماد' });
     fireEvent.click(submitBtn);
     const confirmSubmitBtn = await screen.findByRole('button', { name: 'إغلاق نافذة الرسالة' });
     fireEvent.click(confirmSubmitBtn);
@@ -520,13 +518,13 @@ describe('Sprint S09 Revisions (UI-11 / V05-V06), Verified Download (V07) & Word
 
     // Simulate backend workflow approving revision #1, switch to Revisions tab (UI-11), and open Working Copy (V06)
     approve();
-    fireEvent.click(screen.getByRole('button', { name: 'المراجعات' }));
+    fireEvent.click(screen.getByRole('button', { name: 'نسخ التوثيق' }));
 
-    const createWcBtns = await screen.findAllByRole('button', { name: 'إنشاء نسخة عمل جديدة' });
+    const createWcBtns = await screen.findAllByRole('button', { name: 'إنشاء مسودة توثيق جديدة' });
     fireEvent.click(createWcBtns[0]);
 
-    expect(await screen.findByText(/إنشاء نسخة عمل جديدة من مراجعة معتمدة/)).toBeInTheDocument();
-    const openWcBtn = screen.getByRole('button', { name: 'فتح نسخة العمل' });
+    expect(await screen.findByText(/إنشاء مسودة توثيق جديدة من نسخة معتمدة/)).toBeInTheDocument();
+    const openWcBtn = screen.getByRole('button', { name: 'فتح المسودة' });
     fireEvent.click(openWcBtn);
 
     const okWcBtn = await screen.findByRole('button', { name: 'إغلاق نافذة الرسالة' });

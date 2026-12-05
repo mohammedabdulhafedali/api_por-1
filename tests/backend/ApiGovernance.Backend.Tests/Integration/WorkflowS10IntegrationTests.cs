@@ -515,7 +515,7 @@ public sealed partial class WorkflowS10IntegrationTests
             Assert.Equal(HttpStatusCode.OK, subCode);
             var runId = subDoc!.RootElement.GetProperty("workflowRunId").GetGuid();
 
-            // W01 Snapshot Isolation test: edit the approval route AFTER submission -> snapshot must remain unchanged!
+            // Routes linked to recorded runs are locked; the submitted snapshot remains unchanged.
             var (routePutCode, _) = await SendJsonAsync(adminClient, adminCsrf, HttpMethod.Put,
                 $"/api/v1/approval-routes/{seed.RouteId}/stages",
                 new
@@ -525,7 +525,7 @@ public sealed partial class WorkflowS10IntegrationTests
                         new { position = 1, stageName = "Completely Renamed Route Stage", responsibleRoleId = seed.BaseViewerRoleId }
                     }
                 });
-            Assert.Equal(HttpStatusCode.OK, routePutCode);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, routePutCode);
 
             var (runGetCode, runDoc) = await SendJsonAsync(revA1Client, revA1Csrf, HttpMethod.Get, $"/api/v1/workflows/{runId}");
             Assert.Equal(HttpStatusCode.OK, runGetCode);

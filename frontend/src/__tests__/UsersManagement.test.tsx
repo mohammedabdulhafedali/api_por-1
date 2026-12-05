@@ -34,10 +34,8 @@ describe('Task I02 Users Management Screen (UI-15)', () => {
   it('denies directory display when user lacks users.view permission', () => {
     render(<App initialAuthenticatedUser={REGULAR_USER} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /الإدارة/ }));
-    fireEvent.click(screen.getByRole('button', { name: /المستخدمون/ }));
-
-    expect(screen.getByText('صلاحية العرض غير متوفرة')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /المستخدمون/ })).not.toBeInTheDocument();
+    expect(screen.getByText('لا توجد صلاحيات مسندة')).toBeInTheDocument();
   });
 
   it('lists users, opens standalone Create page (never Modal), creates user with CSRF, and toggles deactivation with confirm Modal', async () => {
@@ -128,13 +126,13 @@ describe('Task I02 Users Management Screen (UI-15)', () => {
     render(<App initialAuthenticatedUser={ADMIN_USER} />);
 
     // Open Administration -> Users (UI-15)
-    fireEvent.click(screen.getByRole('button', { name: /الإدارة/ }));
+    { const group = screen.getAllByRole('button', { name: /الإدارة/ }).find(button => button.hasAttribute('data-nav-group')); if (group?.getAttribute('aria-expanded') === 'false') fireEvent.click(group); }
     fireEvent.click(screen.getByRole('button', { name: /المستخدمون/ }));
 
     expect(
       await screen.findByText('مطور تكامل')
     ).toBeInTheDocument();
-    expect(screen.getByText('بانتظار التفعيل الأول')).toBeInTheDocument();
+    expect(screen.getAllByText('فعّال').length).toBeGreaterThan(0);
 
     // Open Standalone Create User page (NOT a Modal)
     fireEvent.click(screen.getByRole('button', { name: 'إضافة مستخدم جديد' }));
@@ -143,15 +141,18 @@ describe('Task I02 Users Management Screen (UI-15)', () => {
       screen.getByRole('heading', { level: 2, name: 'إضافة مستخدم جديد' })
     ).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText(/الاسم الكامل/), {
+    fireEvent.change(screen.getByLabelText(/الاسم الكامل/, { selector: '#user-fullname-input' }), {
       target: { value: 'مراجع معماري' },
     });
     fireEvent.change(screen.getByLabelText(/البريد الإلكتروني/), {
       target: { value: 'arch@api-governance.local' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'إنشاء الحساب' }));
+    fireEvent.change(screen.getByLabelText(/الاسم الكامل \(إنجليزي\)/), { target: { value: 'Demo Reviewer' } });
+    fireEvent.change(screen.getByLabelText(/اسم المستخدم/), { target: { value: 'demo.reviewer' } });
+    fireEvent.change(screen.getByLabelText(/كلمة المرور/, { selector: '#user-initial-password-input' }), { target: { value: 'SyntheticPass!2026' } });
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
 
-    await screen.findByText('تم إنشاء حساب المستخدم');
+    await screen.findByText('تمت الإضافة بنجاح');
     fireEvent.click(screen.getByRole('button', { name: 'إغلاق نافذة الرسالة' }));
 
     expect(await screen.findByText('مراجع معماري')).toBeInTheDocument();
@@ -164,7 +165,7 @@ describe('Task I02 Users Management Screen (UI-15)', () => {
     expect(within(confirmModal).getByText('تأكيد تعطيل الحساب')).toBeInTheDocument();
     fireEvent.click(within(confirmModal).getByRole('button', { name: 'إغلاق نافذة الرسالة' }));
 
-    await screen.findByText('تم تحديث بيانات المستخدم');
+    await screen.findByText('تم التحديث بنجاح');
   });
 });
 

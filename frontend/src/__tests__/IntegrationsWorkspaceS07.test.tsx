@@ -176,20 +176,21 @@ describe('Sprint S07 Integrations Details/Tabs, Developer Scope & Unified Locali
     expect(await screen.findByText('مواصفة OpenAPI')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'المطورون والنطاق' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'المراجعات' }));
-    expect(await screen.findByText('المراجعة المعمارية')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'المراجعات والاعتمادات' }));
+    expect(await screen.findByText('ليس لديك صلاحية عرض المراجعات والاعتمادات')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'طلبات التغيير' }));
-    expect(await screen.findByText('تحديث حزمة API')).toBeInTheDocument();
+    expect(await screen.findByText('ليس لديك صلاحية عرض طلبات التغيير')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'السجل' }));
-    expect(await screen.findByText('INTEGRATION_CREATED')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'سجل التكامل' })).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/audit'), expect.anything());
 
     expect(captured.devSaved).toBe(false);
 
     // U01 Language Switch AR -> EN seamlessly updates details view & topbar
     fireEvent.click(screen.getByRole('button', { name: 'ملخص' }));
     fireEvent.click(screen.getByRole('button', { name: 'تبديل لغة الواجهة' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'English' }));
     expect(await screen.findByText('Integration Information')).toBeInTheDocument();
   });
 });

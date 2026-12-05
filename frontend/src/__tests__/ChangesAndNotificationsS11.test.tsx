@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthenticatedUser } from '../api/authApi';
+import { NotificationBellControl } from '../components/monitoring/NotificationBellControl';
 import { IntegrationsPage } from '../components/integrations/IntegrationsPage';
 
 const S11_DEV_USER: AuthenticatedUser = {
@@ -76,7 +77,7 @@ describe('Sprint S11 Change Requests (UI-13 / W05-W06) & Internal Notifications 
           { status: 200 }
         );
       }
-      if (url === '/api/v1/notifications') {
+      if (url.startsWith('/api/v1/notifications?') || url === '/api/v1/notifications') {
         return new Response(
           JSON.stringify({
             unreadCount,
@@ -211,34 +212,37 @@ describe('Sprint S11 Change Requests (UI-13 / W05-W06) & Internal Notifications 
     });
 
     render(
+      <>
+      <NotificationBellControl lang="ar" enabled onNavigateToScreen={vi.fn()} />
       <IntegrationsPage
         lang="ar"
         permissions={S11_DEV_USER.permissions}
         onSessionExpired={vi.fn()}
       />
+      </>
     );
 
     // 1. Open Notifications Center (W07) -> Mark unread notification as read
-    fireEvent.click(await screen.findByRole('button', { name: 'الإشعارات الداخلية (W07)' }));
-    expect(await screen.findByText('غير مقروء: 1')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'تحديد كمقروء' }));
-    expect(await screen.findByText('غير مقروء: 0')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'مركز الإشعارات' }));
+    expect(await screen.findByTestId('notifications-unread-badge')).toHaveTextContent('1');
+    fireEvent.click(screen.getByRole('button', { name: 'تعليم كمقروء' }));
+    expect(await screen.findByText('لا توجد إشعارات حاليًا.')).toBeInTheDocument();
 
     // 2. Navigate to Integration Details -> UI-13 Change Requests tab -> Create & Submit (W05/W06)
-    fireEvent.click(screen.getByRole('button', { name: 'العودة إلى قائمة التكاملات' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'التفاصيل والتبويبات (UI-09)' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'طلبات التغيير (UI-13)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'مركز الإشعارات' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'التفاصيل' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'طلبات التغيير' }));
 
-    fireEvent.click(await screen.findByRole('button', { name: 'إنشاء طلب تغيير (W05)' }));
+    fireEvent.click(await screen.findByRole('button', { name: /إنشاء طلب تغيير/ }));
     fireEvent.change(screen.getByLabelText(/سبب طلب التغيير/), { target: { value: 'إضافة حقل التحقق الثنائي' } });
     fireEvent.click(screen.getByLabelText(/openapi-payments.json/));
-    fireEvent.click(screen.getByRole('button', { name: 'حفظ كمسودة طلب تغيير' }));
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ الطلب' }));
 
     fireEvent.click(await screen.findByRole('button', { name: 'إغلاق نافذة الرسالة' }));
     expect(await screen.findByText('إضافة حقل التحقق الثنائي')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'إرسال للاعتماد (W06)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'إرسال للاعتماد' }));
     fireEvent.click(await screen.findByRole('button', { name: 'إغلاق نافذة الرسالة' }));
-    expect(await screen.findByText('SUBMITTED')).toBeInTheDocument();
+    expect(await screen.findByText('● قيد المراجعة')).toBeInTheDocument();
   });
 });

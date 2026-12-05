@@ -11,7 +11,6 @@ import {
 } from '../../api/masterDataApi';
 import { AppLanguage, UI_STRINGS } from '../../constants/uiBaseline';
 import {
-  Button,
   CentralModalDialog,
   DataTable,
   DataTableColumn,
@@ -203,8 +202,8 @@ export function FileTypesManagementPage({ lang, permissions, onSessionExpired }:
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
-  const [search, setSearch] = useState('');
-  const [activeFilter, setActiveFilter] = useState<'' | 'true' | 'false'>('');
+  const [search] = useState('');
+  const [activeFilter] = useState<'' | 'true' | 'false'>('');
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<{ message: string; traceId?: string } | null>(null);
 
